@@ -1,3 +1,4 @@
+import { preferences } from '../utils/preferences';
 import * as Tone from 'tone';
 import { useMediaStore } from '../stores/mediaStore';
 import { useVoiceChangerStore } from '../stores/voiceChangerStore';
@@ -177,7 +178,7 @@ export async function setupLocalAudioGraph(stream: MediaStream): Promise<void> {
   const g = graph = createGraph(ctx, stream);
   threshold = loadThreshold();
   setMicGain(loadMicGain());
-  setMicMute(localStorage.getItem('vc_muted') === 'true' || useMediaStore.getState().amIServerMuted);
+  setMicMute(preferences.getItem('vc_muted') === 'true' || useMediaStore.getState().amIServerMuted);
 
   await Promise.all([
     setupDynamics(g),
@@ -247,7 +248,7 @@ export async function toggleNoiseSuppressor(enabled: boolean) {
     if (!await syncSuppression(g) || graph !== g) return false;
     reconnectAudioGraph();
   }
-  localStorage.setItem('vc_denoise_enabled', String(enabled));
+  preferences.setItem('vc_denoise_enabled', String(enabled));
   return true;
 }
 

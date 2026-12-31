@@ -1,3 +1,4 @@
+import { preferences } from '../utils/preferences';
 import { useMediaStore } from '../stores/mediaStore';
 import { loadMicGain } from '../utils/audioPreferences';
 import { getUserAudioStream } from './captureService';
@@ -23,7 +24,7 @@ export async function recordSample(signal: AbortSignal, onStart: () => void): Pr
   // A clone can be stopped without disturbing the microphone feeding the call.
   const current = getMicTrack();
   const stream = current?.readyState === 'live' ? new MediaStream([current.clone()])
-    : await getUserAudioStream(localStorage.getItem('vc_selected_input') || undefined);
+    : await getUserAudioStream(preferences.getItem('vc_selected_input') || undefined);
   try {
     signal.throwIfAborted();
     const settings = stream.getAudioTracks()[0].getSettings();

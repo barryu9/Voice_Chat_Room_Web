@@ -1,3 +1,4 @@
+import { preferences } from '../utils/preferences';
 import { io, Socket } from 'socket.io-client';
 import { useRoomStore } from '../stores/roomStore';
 import { useUserStore } from '../stores/userStore';
@@ -75,7 +76,7 @@ export function connectSocket(): Socket {
   }
 
   // Older releases persisted the administrator password in plain text.
-  localStorage.removeItem('vc_admin_pass');
+  preferences.removeItem('vc_admin_pass');
   socket = io(SOCKET_URL, {
     transports: ['polling', 'websocket'],
     reconnection: true,

@@ -1,3 +1,4 @@
+import { preferences } from '../utils/preferences';
 import { useCallback } from 'react';
 import { useUserStore } from '../stores/userStore';
 import { useAdminStore } from '../stores/adminStore';
@@ -10,9 +11,9 @@ function randomId() {
 function fallbackId(): string {
   const id = randomId();
   try {
-    const stored = localStorage.getItem('vc_device_id');
+    const stored = preferences.getItem('vc_device_id');
     if (stored && stored.length <= 128) return stored;
-    localStorage.setItem('vc_device_id', id);
+    preferences.setItem('vc_device_id', id);
   } catch {
     // Private browsing may only allow an in-memory ID.
   }
@@ -21,7 +22,7 @@ function fallbackId(): string {
 
 async function resolveDeviceId() {
   try {
-    if (import.meta.env.DEV && (localStorage.getItem('vc_random_device_id') === 'true' ||
+    if (import.meta.env.DEV && (preferences.getItem('vc_random_device_id') === 'true' ||
         useAdminStore.getState().config.randomDeviceId)) return randomId();
     const { default: FingerprintJS } = await import('@fingerprintjs/fingerprintjs');
     // The installed v4 browser bundle honors monitoring even though its public

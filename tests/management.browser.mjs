@@ -17,7 +17,7 @@ async function login(nickname) {
   });
   await page.goto(fixture.origin + '/?admin');
   await page.getByPlaceholder('输入你的昵称...').fill(nickname);
-  const remember = page.getByRole('checkbox', { name: '在此设备记住昵称并自动进入' });
+  const remember = page.getByRole('checkbox', { name: '记住昵称，30 天内自动进入' });
   assert.ok(!await remember.isChecked());
   assert.equal(await page.evaluate(async () => (await import('/src/stores/userStore.ts')).useUserStore.getState().loginDeviceId), null);
   if (nickname === '访客测试') {
@@ -153,13 +153,61 @@ try {
   await guest.getByTitle('退出登录').click();
   await guest.getByPlaceholder('输入你的昵称...').waitFor();
   assert.equal(await guest.evaluate(() => localStorage.getItem('vc_nickname')), null);
+  assert.equal(await guest.evaluate(() => localStorage.getItem('vc_nickname_expires')), null);
+  await guest.evaluate(() => {
+    document.cookie = 'vc_nickname=' + encodeURIComponent('上次昵称') + '; path=/; SameSite=Lax';
+  });
   await guest.reload();
-  await guest.getByPlaceholder('输入你的昵称...').waitFor();
+  const field = guest.getByPlaceholder('输入你的昵称...');
+  await field.waitFor();
+  assert.equal(await field.inputValue(), '上次昵称');
+  assert.ok(!await guest.getByRole('checkbox', { name: /记住昵称/ }).isChecked());
+  assert.equal(await guest.evaluate(async () => (await import('/src/stores/userStore.ts')).useUserStore.getState().loginDeviceId), null);
+  assert.ok(!await guest.evaluate(() => document.cookie.includes('vc_nickname=')));
+  await guest.evaluate(() => {
+    document.cookie = 'vc_nickname=%ZZ; path=/; SameSite=Lax';
+  });
+  await guest.reload();
+  await field.waitFor();
+  assert.equal(await field.inputValue(), '');
+  await guest.evaluate(() => {
+    localStorage.setItem('vc_nickname', '已过期');
+    localStorage.setItem('vc_nickname_expires', String(Date.now() - 100));
+  });
+  await guest.reload();
+  await field.waitFor();
+  assert.equal(await field.inputValue(), '');
+  assert.equal(await guest.evaluate(() => localStorage.getItem('vc_nickname')), null);
   await admin.getByTitle('退出登录').click();
   await admin.getByPlaceholder('输入你的昵称...').fill('换号');
   await admin.locator('button[type="submit"]').click();
   await admin.getByTitle('管理员', { exact: true }).waitFor();
   assert.equal(await admin.getByTitle('管理面板').count(), 0);
+  const privatePage = await fixture.browser.newPage({ ignoreHTTPSErrors: true, serviceWorkers: 'block' });
+  privatePage.setDefaultTimeout(13000);
+  privatePage.on('pageerror', error => errors.push(error.message));
+  await privatePage.addInitScript(() => Object.defineProperty(window, 'localStorage', {
+    get() { throw new DOMException('Storage is disabled', 'SecurityError'); },
+  }));
+  await privatePage.goto(fixture.origin + '/?channel=lobby');
+  await privatePage.getByPlaceholder('输入你的昵称...').fill('隐私窗口');
+  await privatePage.getByRole('checkbox', { name: /记住昵称/ }).check();
+  await privatePage.locator('button[type=submit]').click();
+  await privatePage.getByText('已进入聊天室，此浏览器无法保存昵称').waitFor();
+  await button(privatePage, '加入语音').click();
+  await button(privatePage, '断开语音').waitFor();
+  await privatePage.getByTitle('静音', { exact: true }).click();
+  await button(privatePage, '断开语音').click();
+  await button(privatePage, '加入语音').click();
+  await button(privatePage, '断开语音').waitFor();
+  assert.ok(await privatePage.evaluate(async () => {
+    const { useMediaStore } = await import('/src/stores/mediaStore.ts');
+    return useMediaStore.getState().isMicMuted && !useMediaStore.getState().producer.track.enabled;
+  }));
+  await button(privatePage, '断开语音').click();
+  await privatePage.reload();
+  await privatePage.getByPlaceholder('输入你的昵称...').waitFor();
+  console.log('PASS: nickname expiry and migration, and muted calls with local storage disabled');
   assert.deepEqual(errors, []);
   console.log('PASS: admin and guest UI, diagnostics, settings, protected channel, ban, reconnect, unban and logout');
 } catch (error) {

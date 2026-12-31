@@ -1,3 +1,4 @@
+import { preferences } from '../utils/preferences';
 import { create } from 'zustand';
 
 export type SoundKey =
@@ -42,7 +43,7 @@ const STORAGE_KEY = 'vc_sound_settings';
 
 function loadSettings(): Record<SoundKey, boolean> {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = preferences.getItem(STORAGE_KEY);
     if (raw) return JSON.parse(raw);
   } catch {}
   return {
@@ -61,7 +62,7 @@ function loadSettings(): Record<SoundKey, boolean> {
 
 function saveSettings(settings: Record<SoundKey, boolean>) {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+    preferences.setItem(STORAGE_KEY, JSON.stringify(settings));
   } catch {}
 }
 

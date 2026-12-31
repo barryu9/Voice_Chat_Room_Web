@@ -4,7 +4,7 @@ import { useRoomStore } from '../../stores/roomStore';
 import { submitAction } from '../../services/actionService';
 import { getSocket } from '../../services/socketService';
 import { EVENTS } from '../../utils/constants';
-import { getSavedNickname, saveNickname } from '../../utils/cookies';
+import { getSavedNickname, readLegacyNickname, removeLegacyCookie, saveNickname } from '../../utils/cookies';
 import { useDeviceId } from '../../hooks/useDeviceId';
 import { showToast } from '../common/Toast';
 import { containsBlockedWord } from '../../utils/blockedWords';
@@ -20,8 +20,8 @@ const connectionStatusConfig: Record<ConnectionState, { text: string; color: str
 };
 
 export const NicknameModal: React.FC = () => {
-  const [nickname, setNickname] = useState(() => getSavedNickname() || '');
-  const [remember, setRemember] = useState(!!nickname);
+  const [nickname, setNickname] = useState(() => getSavedNickname() || readLegacyNickname() || '');
+  const [remember, setRemember] = useState(() => !!getSavedNickname());
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [showPreferences, setShowPreferences] = useState(false);
@@ -42,6 +42,7 @@ export const NicknameModal: React.FC = () => {
   const statusIcon = isLoginError ? '✕' : cfg.icon;
 
   useEffect(() => {
+    removeLegacyCookie();
     getSocket()?.emit('site:info');
   }, []);
 
@@ -118,7 +119,7 @@ export const NicknameModal: React.FC = () => {
             <label className="flex items-center gap-2 text-sm text-gray-300 cursor-pointer">
               <input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)}
                 className="h-4 w-4 shrink-0 rounded accent-primary-500" />
-              在此设备记住昵称并自动进入
+              记住昵称，30 天内自动进入
             </label>
 
             <div role="status" className={`flex items-center gap-2 text-xs ${statusColor} justify-center`}>
@@ -151,7 +152,7 @@ export const NicknameModal: React.FC = () => {
             )}
           </form>
           <p className="text-xs text-gray-500 mt-4 leading-relaxed">
-            昵称可重复。进入时会读取浏览器设备标识，用于限制多开和处理封禁。加入语音前不会自动打开麦克风。
+            昵称可重复。进入时读取设备标识，用于限制多开和处理封禁。仅在加入语音或主动测试时使用麦克风。
           </p>
         </div>
 

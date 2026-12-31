@@ -1,3 +1,4 @@
+import { preferences } from '../utils/preferences';
 import { useCallback, useEffect } from 'react';
 import { Device, type types } from 'mediasoup-client';
 import { useUserStore } from '../stores/userStore';
@@ -78,7 +79,7 @@ export function useMediasoup() {
       const device = new Device();
       await device.load({ routerRtpCapabilities: input?.capabilities ?? await getRtpCapabilities() });
       check();
-      stream ??= await getUserAudioStream(localStorage.getItem('vc_selected_input') || undefined);
+      stream ??= await getUserAudioStream(preferences.getItem('vc_selected_input') || undefined);
       check();
       await setupLocalAudioGraph(stream);
       check();

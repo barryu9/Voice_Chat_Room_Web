@@ -1,3 +1,4 @@
+import { preferences } from '../utils/preferences';
 import type { NoiseStrength } from '../services/rnnoiseService';
 import type { types } from 'mediasoup-client';
 import { create } from 'zustand';
@@ -92,34 +93,34 @@ export const useMediaStore = create<MediaState>((set, get) => ({
   consumingProducerIds: new Set(),
   remoteAudioGains: loadRemoteVolumes(),
   memberGains: new Map(),
-  isMicMuted: localStorage.getItem('vc_muted') === 'true',
+  isMicMuted: preferences.getItem('vc_muted') === 'true',
   isVoiceConnected: false,
   noiseGateThreshold: loadThreshold(),
   myAudioLevel: -100,
   mutedUsers: new Set(),
   isAllMuted: false,
   noiseStatus: 'idle',
-  noiseStrength: localStorage.getItem('vc_noise_strength') === 'gentle' ? 'gentle' : 'strong',
+  noiseStrength: preferences.getItem('vc_noise_strength') === 'gentle' ? 'gentle' : 'strong',
   noiseSuppressionEnabled: (() => {
-    const saved = localStorage.getItem('vc_denoise_enabled');
+    const saved = preferences.getItem('vc_denoise_enabled');
     return saved !== null ? saved === 'true' : true;
   })(),
   echoCancellationEnabled: (() => {
-    const saved = localStorage.getItem('vc_echo_cancellation_enabled');
+    const saved = preferences.getItem('vc_echo_cancellation_enabled');
     return saved !== null ? saved === 'true' : true;
   })(),
   autoGainControlEnabled: (() => {
-    const saved = localStorage.getItem('vc_auto_gain_control_enabled');
+    const saved = preferences.getItem('vc_auto_gain_control_enabled');
     return saved !== null ? saved === 'true' : true;
   })(),
   vocalEnhancerEnabled: (() => {
-    const saved = localStorage.getItem('vc_vocal_enhancer_enabled');
+    const saved = preferences.getItem('vc_vocal_enhancer_enabled');
     return saved !== null ? saved === 'true' : false;
   })(),
   masterVolume: loadMasterVolume(),
-  playbackBalanceEnabled: localStorage.getItem('vc_playback_balance') !== 'false',
+  playbackBalanceEnabled: preferences.getItem('vc_playback_balance') !== 'false',
   setPlaybackBalanceEnabled: (v) => {
-    localStorage.setItem('vc_playback_balance', String(v));
+    preferences.setItem('vc_playback_balance', String(v));
     set({ playbackBalanceEnabled: v });
   },
   serverMutedUsers: new Map(),
@@ -197,7 +198,7 @@ export const useMediaStore = create<MediaState>((set, get) => ({
       }
       const m = new Map(s.remoteAudioGains);
       m.set(deviceId, value);
-      try { localStorage.setItem('vc_remote_volumes', JSON.stringify(Object.fromEntries(m))); } catch { /* storage quota */ }
+      preferences.setItem('vc_remote_volumes', JSON.stringify(Object.fromEntries(m)));
       return { remoteAudioGains: m };
     }),
   setMicMuted: (m) => set({ isMicMuted: m }),
@@ -208,25 +209,25 @@ export const useMediaStore = create<MediaState>((set, get) => ({
   setNoiseSuppressionEnabled: (v) => set({ noiseSuppressionEnabled: v }),
   setNoiseStatus: (noiseStatus) => set({ noiseStatus }),
   setNoiseStrength: (noiseStrength) => {
-    localStorage.setItem('vc_noise_strength', noiseStrength);
+    preferences.setItem('vc_noise_strength', noiseStrength);
     set({ noiseStrength });
   },
   setEchoCancellationEnabled: (v) => {
-    localStorage.setItem('vc_echo_cancellation_enabled', String(v));
+    preferences.setItem('vc_echo_cancellation_enabled', String(v));
     set({ echoCancellationEnabled: v });
   },
   setAutoGainControlEnabled: (v) => {
-    localStorage.setItem('vc_auto_gain_control_enabled', String(v));
+    preferences.setItem('vc_auto_gain_control_enabled', String(v));
     set({ autoGainControlEnabled: v });
   },
   setVocalEnhancerEnabled: (v) => {
-    localStorage.setItem('vc_vocal_enhancer_enabled', String(v));
+    preferences.setItem('vc_vocal_enhancer_enabled', String(v));
     set({ vocalEnhancerEnabled: v });
   },
 
   setMasterVolume: (v) => {
     v = boundedNumber(v, 1, 0, 1);
-    localStorage.setItem('vc_master_volume', String(v));
+    preferences.setItem('vc_master_volume', String(v));
     set({ masterVolume: v });
   },
 
@@ -272,7 +273,7 @@ export const useMediaStore = create<MediaState>((set, get) => ({
       consumers: new Map(),
       consumedProducerIds: new Set(),
       consumingProducerIds: new Set(),
-      isMicMuted: localStorage.getItem('vc_muted') === 'true',
+      isMicMuted: preferences.getItem('vc_muted') === 'true',
       isVoiceConnected: false,
       myAudioLevel: -100,
       audioQuality: { loss: 0, rtt: 0, bitrate: 64000, quality: '检测中' },
@@ -289,7 +290,7 @@ export const useMediaStore = create<MediaState>((set, get) => ({
       consumingProducerIds: new Set(),
       remoteAudioGains: loadRemoteVolumes(),
       memberGains: new Map(),
-      isMicMuted: localStorage.getItem('vc_muted') === 'true',
+      isMicMuted: preferences.getItem('vc_muted') === 'true',
       isVoiceConnected: false,
       myAudioLevel: -100,
       noiseGateThreshold: loadThreshold(),
@@ -302,15 +303,15 @@ export const useMediaStore = create<MediaState>((set, get) => ({
       voiceReconnectTargetRoom: null,
       voiceReconnectRoomReady: false,
       echoCancellationEnabled: (() => {
-        const saved = localStorage.getItem('vc_echo_cancellation_enabled');
+        const saved = preferences.getItem('vc_echo_cancellation_enabled');
         return saved !== null ? saved === 'true' : true;
       })(),
       autoGainControlEnabled: (() => {
-        const saved = localStorage.getItem('vc_auto_gain_control_enabled');
+        const saved = preferences.getItem('vc_auto_gain_control_enabled');
         return saved !== null ? saved === 'true' : true;
       })(),
       vocalEnhancerEnabled: (() => {
-        const saved = localStorage.getItem('vc_vocal_enhancer_enabled');
+        const saved = preferences.getItem('vc_vocal_enhancer_enabled');
         return saved !== null ? saved === 'true' : false;
       })(),
     }),

@@ -1,3 +1,4 @@
+import { preferences } from '../utils/preferences';
 import { useCallback, useState, useEffect } from 'react';
 import { useMediaStore } from '../stores/mediaStore';
 import { setMicGain, setMicMute, setNoiseGateThreshold, getAudioLevel } from '../services/audioService';
@@ -13,13 +14,13 @@ export function useAudioGraph() {
   const updateGain = useCallback((value: number) => {
     setGain(value);
     setMicGain(value);
-    localStorage.setItem('vc_gain', String(value));
+    preferences.setItem('vc_gain', String(value));
   }, []);
 
   const setMuted = useCallback((value: boolean) => {
     setMicMute(value);
     useMediaStore.getState().setMicMuted(value);
-    localStorage.setItem('vc_muted', String(value));
+    preferences.setItem('vc_muted', String(value));
   }, []);
   const toggleMute = useCallback(() => {
     const value = !useMediaStore.getState().isMicMuted;
@@ -31,7 +32,7 @@ export function useAudioGraph() {
   const updateThreshold = useCallback((value: number) => {
     setNoiseGateThreshold(value);
     useMediaStore.getState().setNoiseGateThreshold(value);
-    localStorage.setItem('vc_threshold', String(value));
+    preferences.setItem('vc_threshold', String(value));
   }, []);
 
   useEffect(() => {

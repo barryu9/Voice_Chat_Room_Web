@@ -1,3 +1,4 @@
+import { preferences } from '../utils/preferences';
 import { useState, useCallback, useEffect } from 'react';
 
 interface DeviceInfo {
@@ -10,20 +11,20 @@ export function useDevices() {
   const [audioInputs, setAudioInputs] = useState<DeviceInfo[]>([]);
   const [audioOutputs, setAudioOutputs] = useState<DeviceInfo[]>([]);
   const [selectedInput, setSelectedInputState] = useState<string>(() => {
-    return localStorage.getItem('vc_selected_input') || '';
+    return preferences.getItem('vc_selected_input') || '';
   });
   const [selectedOutput, setSelectedOutputState] = useState<string>(() => {
-    return localStorage.getItem('vc_selected_output') || '';
+    return preferences.getItem('vc_selected_output') || '';
   });
 
   const setSelectedInput = useCallback((deviceId: string) => {
     setSelectedInputState(deviceId);
-    localStorage.setItem('vc_selected_input', deviceId);
+    preferences.setItem('vc_selected_input', deviceId);
   }, []);
 
   const setSelectedOutput = useCallback((deviceId: string) => {
     setSelectedOutputState(deviceId);
-    localStorage.setItem('vc_selected_output', deviceId);
+    preferences.setItem('vc_selected_output', deviceId);
   }, []);
 
   const enumerate = useCallback(async () => {
@@ -44,8 +45,8 @@ export function useDevices() {
     setAudioInputs(inputs);
     setAudioOutputs(outputs);
 
-    const savedInput = localStorage.getItem('vc_selected_input');
-    const savedOutput = localStorage.getItem('vc_selected_output');
+    const savedInput = preferences.getItem('vc_selected_input');
+    const savedOutput = preferences.getItem('vc_selected_output');
     const inputExists = inputs.some((d) => d.deviceId === savedInput);
     const outputExists = outputs.some((d) => d.deviceId === savedOutput);
 

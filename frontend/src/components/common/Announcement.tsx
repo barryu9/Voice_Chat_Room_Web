@@ -1,3 +1,4 @@
+import { preferences } from '../../utils/preferences';
 import React, { useState } from 'react';
 import type { Announcement as AnnouncementType } from '../../utils/constants';
 
@@ -7,14 +8,14 @@ interface AnnouncementListProps {
 
 function getDismissed(): Set<string> {
   try {
-    const raw = localStorage.getItem('vc_dismissed_announcements');
+    const raw = preferences.getItem('vc_dismissed_announcements');
     if (raw) return new Set(JSON.parse(raw));
   } catch { /* ignore */ }
   return new Set();
 }
 
 function persistDismissed(ids: Set<string>) {
-  localStorage.setItem('vc_dismissed_announcements', JSON.stringify([...ids]));
+  preferences.setItem('vc_dismissed_announcements', JSON.stringify([...ids]));
 }
 
 function formatTime(iso: string): string {

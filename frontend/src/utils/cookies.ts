@@ -1,16 +1,38 @@
 const key = 'vc_nickname';
+const expires = 'vc_nickname_expires';
+const rememberFor = 30 * 24 * 60 * 60 * 1000;
 
-function removeLegacyCookie() {
+export function removeLegacyCookie() {
   try { document.cookie = key + '=; Max-Age=0; path=/; SameSite=Lax'; } catch { /* Cookies disabled. */ }
 }
 
-// Nicknames are a convenience only. They should not be attached to unrelated
-// HTTP requests and must never restore a previous role or private room.
+function validNickname(value: string | null) {
+  const name = value?.trim();
+  return name && name.length <= 16 ? name : null;
+}
+
+// Old releases saved this cookie automatically. Prefill it once, but never
+// infer permission to sign in or identify this device from an old cookie.
+export function readLegacyNickname(): string | null {
+  try {
+    const legacy = document.cookie.match(/(?:^|;\s*)vc_nickname=([^;]*)/);
+    return legacy ? validNickname(decodeURIComponent(legacy[1])) : null;
+  } catch {
+    return null;
+  }
+}
+
+// Only an explicit choice can restore the nickname, never a role or a room.
 export function saveNickname(nickname: string | null): boolean {
   removeLegacyCookie();
   try {
-    if (nickname) localStorage.setItem(key, nickname);
-    else localStorage.removeItem(key);
+    if (nickname) {
+      localStorage.setItem(expires, String(Date.now() + rememberFor));
+      localStorage.setItem(key, nickname);
+    } else {
+      localStorage.removeItem(key);
+      localStorage.removeItem(expires);
+    }
     return true;
   } catch {
     return false;
@@ -20,15 +42,11 @@ export function saveNickname(nickname: string | null): boolean {
 export function getSavedNickname(): string | null {
   try {
     const current = localStorage.getItem(key);
-    if (current?.trim() && current.length <= 16) return current;
-    const legacy = document.cookie.match(/(?:^|;\s*)vc_nickname=([^;]*)/);
-    if (!legacy) return null;
-    removeLegacyCookie();
-    const nickname = decodeURIComponent(legacy[1]).trim();
-    if (!nickname || nickname.length > 16) return null;
-    saveNickname(nickname);
-    return nickname;
-  } catch {
-    return null;
-  }
+    if (!current) return null;
+    const until = Number(localStorage.getItem(expires));
+    const name = validNickname(current);
+    if (name && Number.isFinite(until) && Date.now() < until) return name;
+    saveNickname(null);
+  } catch { /* Storage disabled. */ }
+  return null;
 }

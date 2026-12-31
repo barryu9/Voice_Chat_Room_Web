@@ -1,3 +1,4 @@
+import { preferences } from '../utils/preferences';
 import type { types } from 'mediasoup-client';
 import { useMediaStore } from '../stores/mediaStore';
 import { createPlaybackState, playbackVolume, updatePlaybackBalance } from './playbackBalance';
@@ -98,7 +99,7 @@ export async function setupRemoteAudio(consumer: types.Consumer, producerId: str
   applyVolume(remote);
   audio.srcObject = new MediaStream([consumer.track]);
   document.body.appendChild(audio);
-  const selected = localStorage.getItem('vc_selected_output');
+  const selected = preferences.getItem('vc_selected_output');
   if (selected && audio.setSinkId) {
     await audio.setSinkId(selected).catch(error => console.warn('[Audio] Output unavailable', error));
   }

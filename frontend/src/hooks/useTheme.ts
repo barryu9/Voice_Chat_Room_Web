@@ -1,3 +1,4 @@
+import { preferences } from '../utils/preferences';
 import { useState, useEffect, useCallback } from 'react';
 
 export type AppearanceId = 'night' | 'sunlight' | 'pure' | 'midnight' | 'neon' | 'paper' | 'seaSalt' | 'comic';
@@ -68,10 +69,10 @@ function loadTheme(): ThemeState {
   let customLight = DEFAULT_CUSTOM_LIGHT;
 
   try {
-    const savedAppearance = localStorage.getItem(APPEARANCE_KEY);
-    const savedColor = localStorage.getItem(COLOR_KEY);
-    const savedCustomDark = localStorage.getItem(CUSTOM_DARK_KEY);
-    const savedCustomLight = localStorage.getItem(CUSTOM_LIGHT_KEY);
+    const savedAppearance = preferences.getItem(APPEARANCE_KEY);
+    const savedColor = preferences.getItem(COLOR_KEY);
+    const savedCustomDark = preferences.getItem(CUSTOM_DARK_KEY);
+    const savedCustomLight = preferences.getItem(CUSTOM_LIGHT_KEY);
 
     if (savedAppearance && isAppearanceId(savedAppearance)) appearance = savedAppearance;
     if (savedColor && isColorId(savedColor)) color = savedColor;
@@ -184,10 +185,10 @@ function applyTheme(state: ThemeState) {
 
 function persistTheme(state: ThemeState) {
   try {
-    localStorage.setItem(APPEARANCE_KEY, state.appearance);
-    localStorage.setItem(COLOR_KEY, state.color);
-    localStorage.setItem(CUSTOM_DARK_KEY, state.customDark);
-    localStorage.setItem(CUSTOM_LIGHT_KEY, state.customLight);
+    preferences.setItem(APPEARANCE_KEY, state.appearance);
+    preferences.setItem(COLOR_KEY, state.color);
+    preferences.setItem(CUSTOM_DARK_KEY, state.customDark);
+    preferences.setItem(CUSTOM_LIGHT_KEY, state.customLight);
   } catch {}
 }
 

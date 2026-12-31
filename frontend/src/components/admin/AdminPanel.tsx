@@ -1,3 +1,4 @@
+import { preferences } from '../../utils/preferences';
 import React, { useState, useEffect, useRef } from 'react';
 import { useRoomStore } from '../../stores/roomStore';
 import { useAdminStore } from '../../stores/adminStore';
@@ -16,7 +17,7 @@ const DiagnosticsPanel = React.lazy(() => import('./DiagnosticsPanel').then((mod
 async function saveSettingAck(key: string, value: unknown, successMsg: string) {
   try {
     await submitAction(EVENTS.CLIENT.ADMIN_SETTINGS_UPDATE, { key, value }, EVENTS.SERVER.SETTINGS_UPDATED, result => result.key === key);
-    if (import.meta.env.DEV && key === 'config:random_device_id') localStorage.setItem('vc_random_device_id', String(value));
+    if (import.meta.env.DEV && key === 'config:random_device_id') preferences.setItem('vc_random_device_id', String(value));
     showToast(successMsg, 'success');
   } catch (error) {
     showToast((error as Error).message, 'error');
