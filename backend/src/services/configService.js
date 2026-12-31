@@ -18,23 +18,50 @@ const DEFAULTS = {
   'config:random_device_id': isDev,
 };
 
+function validSetting(key, value) {
+  if (typeof key !== 'string') return false;
+  if (['siteName', 'version', 'loginFooter', 'announcement'].includes(key)) {
+    return typeof value === 'string' && value.length <= 4096 &&
+      (!['siteName', 'version'].includes(key) || !!value.trim());
+  }
+  if (!Object.hasOwn(DEFAULTS, key) || typeof value !== typeof DEFAULTS[key]) return false;
+  if (typeof value === 'boolean') return true;
+  if (key === 'config:user_channel_allowed_bitrates') {
+    const values = value.split(',');
+    return values.length <= 6 && values.every(n => ['24', '32', '48', '64', '96', '128'].includes(n));
+  }
+  if (!Number.isSafeInteger(value)) return false;
+  if (key === 'config:user_channel_max_per_device') return value >= 0 && value <= 20;
+  if (key === 'config:user_channel_max_users') return value >= 2 && value <= 100;
+  if (key === 'config:user_channel_max_name_len') return value >= 1 && value <= 20;
+  // Durations are in minutes. Stay within the Node.js timer range.
+  return value >= 1 && value <= Math.floor(2147483647 / 60000);
+}
+
+async function getUserChannelConfig() {
+  const config = await getAllConfig();
+  return {
+    maxNameLen: config['config:user_channel_max_name_len'],
+    maxUsers: config['config:user_channel_max_users'],
+    allowedBitrates: config['config:user_channel_allowed_bitrates'],
+    maxPerDevice: config['config:user_channel_max_per_device'],
+    enabled: config['config:user_channel_enabled'],
+    voiceChangerEnabled: config['config:voice_changer_enabled'],
+  };
+}
+
 async function getConfig(key) {
   const doc = await SiteSettings.findOne({ key });
   const val = doc?.value !== undefined && doc.value !== null ? doc.value : DEFAULTS[key];
-  if (key.includes('user_channel')) {
-    console.log(`[Config] getConfig(${key}) = ${val} (from ${doc ? 'DB' : 'default'})`);
-  }
   return val;
 }
 
 async function setConfig(key, value) {
-  console.log(`[Config] setConfig(${key}, ${value})`);
   await SiteSettings.findOneAndUpdate(
     { key },
     { key, value },
-    { upsert: true, new: true }
+    { upsert: true, returnDocument: 'after' }
   );
-  console.log(`[Config] setConfig saved`);
 }
 
 async function getAllConfig() {
@@ -49,7 +76,8 @@ async function getAllConfig() {
 }
 
 function getDurationMs(minutes) {
-  return (minutes || 1) * 60 * 1000;
+  const ms = Number(minutes) * 60000;
+  return Number.isFinite(ms) && ms > 0 ? Math.min(ms, 2147483647) : 60000;
 }
 
-module.exports = { getConfig, setConfig, getAllConfig, getDurationMs, DEFAULTS };
+module.exports = { validSetting, getUserChannelConfig, getConfig, setConfig, getAllConfig, getDurationMs, DEFAULTS };

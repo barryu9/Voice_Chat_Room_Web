@@ -1,12 +1,14 @@
+const { onRequest } = require('../request');
 const SiteSettings = require('../../models/SiteSettings');
 const mongoose = require('mongoose');
-const { isAdmin, authenticate, removeAdmin, isUserIdAdmin } = require('../../services/adminService');
-const { isBanned, addBan, removeBan, getBanList } = require('../../services/banService');
-const { muteUsers, unmuteUsers, isUserMuted, getMutedList } = require('../../services/muteService');
-const { kickUser, unkickUser, isKicked, getKickedList } = require('../../services/kickService');
-const { createChannel, updateChannel, deleteChannel, getSiteName, serializeChannel, serializeChannels } = require('../../services/channelService');
-const { getRoom, getRooms, createRoom, removeRoom, renameRoom } = require('../../mediasoup/roomManager');
-const { getWorker } = require('../../mediasoup/mediasoupManager');
+const { isAdmin, authenticate, isUserIdAdmin } = require('../../services/adminService');
+const { addBan, removeBan, getBanList } = require('../../services/banService');
+const { muteUsers, unmuteUsers, getMutedList } = require('../../services/muteService');
+const { kickUser, unkickUser, getKickedList } = require('../../services/kickService');
+const { validSetting, getUserChannelConfig } = require('../../services/configService');
+const { openNewRoom, createChannel, updateChannel, deleteChannel, serializeChannels } = require('../../services/channelService');
+const { getRoom, getRooms, removeRoom, renameRoom } = require('../../mediasoup/roomManager');
+const { getWorker, workerResponseTime } = require('../../mediasoup/mediasoupManager');
 const { getConnection } = require('./connection');
 const { leaveCurrentRoom } = require('./roomHandler');
 const { EVENTS } = require('../events');
@@ -17,32 +19,26 @@ function handleAdminEvents(socket, io) {
     if (!roomId) return false;
     const conn = getConnection(socket.id);
     if (!conn) return false;
-    const { getAllChannels } = require('../../services/channelService');
-    const chs = await getAllChannels();
-    const ch = chs.find(c => c.roomId === roomId);
-    return ch?.type === 'user' && ch?.creatorUserId === conn.userId;
+    const ch = await require('../../models/Channel').exists({ roomId, type: 'user', creatorUserId: conn.userId });
+    return !!ch && getConnection(socket.id) === conn && !conn.disconnected && conn.currentRoom === roomId;
   }
 
-  async function hasMutePower(roomId) {
-    return isAdmin(socket.id) || await isChannelCreator(roomId);
-  }
 
-  socket.on(EVENTS.CLIENT.ADMIN_AUTH, ({ password }) => {
+  onRequest(socket, EVENTS.CLIENT.ADMIN_AUTH, ({ password }) => {
     const conn = getConnection(socket.id);
     const success = authenticate(password, socket.id, conn?.deviceId || '');
     socket.emit(EVENTS.SERVER.ADMIN_AUTH_RESULT, { success, message: success ? 'Authenticated' : 'Wrong password' });
     if (success) require('./connection').broadcastOnlineUsers(io);
   });
 
-  socket.on(EVENTS.CLIENT.ADMIN_CHANNEL_CREATE, async ({ name, maxUsers, roomId, sortOrder, audioBitrate, password, voiceChangerEnabled }) => {
+  onRequest(socket, EVENTS.CLIENT.ADMIN_CHANNEL_CREATE, async ({ name, maxUsers, roomId, sortOrder, audioBitrate, password, voiceChangerEnabled }) => {
     if (!isAdmin(socket.id)) return;
 
     const rid = (roomId && roomId.trim()) ? roomId.trim() : name.toLowerCase().replace(/\s+/g, '-');
     try {
       const channel = await createChannel({ name, roomId: rid, maxUsers, sortOrder, audioBitrate, password, voiceChangerEnabled });
 
-      const room = createRoom(rid, channel.name, channel.maxUsers, channel.audioBitrate, io);
-      await room.init();
+      await openNewRoom(channel, io);
 
       io.emit(EVENTS.SERVER.ROOM_INFO_UPDATED, {
         roomId: rid, name: channel.name, maxUsers: channel.maxUsers,
@@ -56,7 +52,7 @@ function handleAdminEvents(socket, io) {
     }
   });
 
-  socket.on(EVENTS.CLIENT.ADMIN_CHANNEL_UPDATE, async ({ roomId, newRoomId, name, maxUsers, sortOrder, audioBitrate, password, voiceChangerEnabled }) => {
+  onRequest(socket, EVENTS.CLIENT.ADMIN_CHANNEL_UPDATE, async ({ roomId, newRoomId, name, maxUsers, sortOrder, audioBitrate, password, voiceChangerEnabled }) => {
     if (!isAdmin(socket.id)) return;
 
     try {
@@ -65,11 +61,12 @@ function handleAdminEvents(socket, io) {
         throw new Error('目标频道 ID 已被占用');
       }
       const previousRoom = getRoom(roomId);
+      if (previousRoom?.deleting) throw new Error('频道正在关闭');
       const channel = await updateChannel(roomId, {
         name, maxUsers, newRoomId: targetRoomId !== roomId ? targetRoomId : undefined,
         sortOrder, audioBitrate, password, voiceChangerEnabled,
       });
-      if (!channel) return;
+      if (!channel) throw new Error('频道不存在');
 
       const room = targetRoomId !== roomId ? renameRoom(roomId, targetRoomId, io) : previousRoom;
       if (targetRoomId !== roomId && previousRoom && !room) {
@@ -80,6 +77,7 @@ function handleAdminEvents(socket, io) {
           const connection = getConnection(socketId);
           if (connection) connection.currentRoom = targetRoomId;
         }
+        require('./connection').broadcastOnlineUsers(io);
       }
       if (room) {
         room.name = channel.name;
@@ -100,9 +98,13 @@ function handleAdminEvents(socket, io) {
     }
   });
 
-  socket.on(EVENTS.CLIENT.ADMIN_CHANNEL_DELETE, async ({ roomId }) => {
+  onRequest(socket, EVENTS.CLIENT.ADMIN_CHANNEL_DELETE, async ({ roomId }) => {
     if (!isAdmin(socket.id)) return;
 
+    if (typeof roomId !== 'string' || !await deleteChannel(roomId)) {
+      socket.emit(EVENTS.SERVER.ERROR, { event: EVENTS.CLIENT.ADMIN_CHANNEL_DELETE, message: '默认频道或不存在的频道无法删除' });
+      return;
+    }
     const room = getRoom(roomId);
     if (room) {
       const usersToKick = [...room.users.entries()];
@@ -110,14 +112,11 @@ function handleAdminEvents(socket, io) {
         const targetSocket = io.sockets.sockets.get(sid);
         if (targetSocket) {
           leaveCurrentRoom(targetSocket, io);
-          if (sid !== socket.id) {
-            targetSocket.emit('room:closed', { roomId, message: '频道已被管理员删除' });
-          }
+          targetSocket.emit('room:closed', { roomId, message: '频道已被管理员删除' });
         }
       }
     }
 
-    await deleteChannel(roomId);
     removeRoom(roomId);
     if (room) await room.close();
 
@@ -126,13 +125,17 @@ function handleAdminEvents(socket, io) {
     socket.emit(EVENTS.SERVER.ANNOUNCEMENT, { message: `频道已删除`, type: 'warning' });
   });
 
-  socket.on(EVENTS.CLIENT.ADMIN_SETTINGS_UPDATE, async ({ key, value }) => {
+  onRequest(socket, EVENTS.CLIENT.ADMIN_SETTINGS_UPDATE, async ({ key, value }) => {
     if (!isAdmin(socket.id)) return;
 
+    if (!validSetting(key, value)) {
+      socket.emit(EVENTS.SERVER.ERROR, { event: EVENTS.CLIENT.ADMIN_SETTINGS_UPDATE, key, message: '设置名称或数值不合法' });
+      return;
+    }
     await SiteSettings.findOneAndUpdate(
       { key },
       { key, value, updatedBy: getConnection(socket.id)?.deviceId || 'admin' },
-      { upsert: true, new: true }
+      { upsert: true, returnDocument: 'after' }
     );
 
     if (key === 'announcement') {
@@ -146,23 +149,34 @@ function handleAdminEvents(socket, io) {
     if (key === 'version' || key === 'loginFooter') {
       io.emit('site:info-updated', { key, value });
     }
+    if (key.startsWith('config:user_channel_') || key === 'config:voice_changer_enabled') {
+      io.emit('user:channel-config', await getUserChannelConfig());
+    }
     if (key === 'config:voice_changer_enabled') {
       io.emit('config:voice-changer-updated', { enabled: !!value });
     }
   });
 
-  socket.on('admin:config-getall', async () => {
+  onRequest(socket, 'admin:config-getall', async () => {
     if (!isAdmin(socket.id)) return;
     const { getAllConfig } = require('../../services/configService');
     const config = await getAllConfig();
     socket.emit('admin:config-list', { config });
   });
 
-  socket.on(EVENTS.CLIENT.ADMIN_DIAGNOSTICS_GET, () => {
+  onRequest(socket, EVENTS.CLIENT.ADMIN_DIAGNOSTICS_GET, async () => {
     if (!isAdmin(socket.id)) return;
+    const workerResponseMs = await workerResponseTime();
+    if (!socket.connected || !isAdmin(socket.id)) return;
+    const protocols = { udp: 0, tcp: 0, pending: 0 };
     const totals = { rooms: 0, roomUsers: 0, voiceUsers: 0, transports: 0, producers: 0, consumers: 0 };
     const rooms = [];
     for (const room of getRooms().values()) {
+      for (const transport of room.transports.values()) {
+        const protocol = transport.iceSelectedTuple?.protocol;
+        if (protocol === 'udp' || protocol === 'tcp') protocols[protocol]++;
+        else protocols.pending++;
+      }
       const entry = { roomId: room.roomId, name: room.name, users: room.users.size, voiceUsers: room.getVoiceUserCount(), transports: room.transports.size, producers: room.producers.size, consumers: room.consumers.size };
       totals.rooms += 1;
       totals.roomUsers += entry.users;
@@ -177,26 +191,17 @@ function handleAdminEvents(socket, io) {
       generatedAt: new Date().toISOString(), uptimeSeconds: Math.floor(process.uptime()),
       memory: { rss: memory.rss, heapUsed: memory.heapUsed, heapTotal: memory.heapTotal },
       socketCount: io.of('/').sockets.size, workerPid: getWorker()?.pid ?? null,
-      databaseState: mongoose.connection.readyState, totals, rooms,
+      workerResponseMs, protocols, databaseState: mongoose.connection.readyState, totals, rooms,
     });
   });
 
-  socket.on('user:channel-config', async () => {
-    const { getConfig } = require('../../services/configService');
-    const config = {
-      maxNameLen: await getConfig('config:user_channel_max_name_len'),
-      maxUsers: await getConfig('config:user_channel_max_users'),
-      allowedBitrates: await getConfig('config:user_channel_allowed_bitrates'),
-      maxPerDevice: await getConfig('config:user_channel_max_per_device'),
-      enabled: await getConfig('config:user_channel_enabled'),
-      voiceChangerEnabled: await getConfig('config:voice_changer_enabled'),
-    };
-    socket.emit('user:channel-config', config);
+  onRequest(socket, 'user:channel-config', async () => {
+    socket.emit('user:channel-config', await getUserChannelConfig());
   });
 
-  socket.on(EVENTS.CLIENT.ADMIN_ANNOUNCEMENT_CREATE, async ({ message }) => {
+  onRequest(socket, EVENTS.CLIENT.ADMIN_ANNOUNCEMENT_CREATE, async ({ message }) => {
     if (!isAdmin(socket.id)) return;
-    if (!message || !message.trim()) return;
+    if (typeof message !== 'string' || !message.trim() || message.length > 4096) throw new Error('公告内容无效');
 
     const doc = await SiteSettings.findOne({ key: 'announcements' });
     const list = doc?.value ? JSON.parse(doc.value) : [];
@@ -211,7 +216,7 @@ function handleAdminEvents(socket, io) {
     await SiteSettings.findOneAndUpdate(
       { key: 'announcements' },
       { key: 'announcements', value: JSON.stringify(list) },
-      { upsert: true, new: true }
+      { upsert: true, returnDocument: 'after' }
     );
 
     const active = list.filter((a) => a.active);
@@ -219,15 +224,15 @@ function handleAdminEvents(socket, io) {
     socket.emit('admin:announcement-created', { id: entry.id, message: entry.message });
   });
 
-  socket.on(EVENTS.CLIENT.ADMIN_ANNOUNCEMENT_DELETE, async ({ id }) => {
+  onRequest(socket, EVENTS.CLIENT.ADMIN_ANNOUNCEMENT_DELETE, async ({ id }) => {
     if (!isAdmin(socket.id)) return;
 
     const doc = await SiteSettings.findOne({ key: 'announcements' });
-    if (!doc?.value) return;
+    if (!doc?.value) throw new Error('公告不存在');
 
     const list = JSON.parse(doc.value);
     const idx = list.findIndex((a) => a.id === id);
-    if (idx === -1) return;
+    if (idx === -1) throw new Error('公告不存在');
     list[idx].active = false;
 
     await SiteSettings.findOneAndUpdate(
@@ -240,55 +245,43 @@ function handleAdminEvents(socket, io) {
     socket.emit('admin:announcement-deleted', { id });
   });
 
-  socket.on('admin:announcements:list', async () => {
+  onRequest(socket, 'admin:announcements:list', async () => {
     if (!isAdmin(socket.id)) return;
     const doc = await SiteSettings.findOne({ key: 'announcements' });
     const list = doc?.value ? JSON.parse(doc.value) : [];
     socket.emit('admin:announcements:list', { announcements: list });
   });
 
-  socket.on(EVENTS.CLIENT.ADMIN_KICK, async ({ targetDeviceId }) => {
+  onRequest(socket, EVENTS.CLIENT.ADMIN_KICK, async ({ targetDeviceId }) => {
     const conn = getConnection(socket.id);
     if (!isAdmin(socket.id) && !(await isChannelCreator(conn?.currentRoom))) return;
 
-    let roomId = null;
-    let foundTarget = false;
-    let targetIsAdmin = false;
-    const kickPromises = [];
-    for (const [, room] of require('../../mediasoup/roomManager').getRooms()) {
+    const { getConfig, getDurationMs } = require('../../services/configService');
+    const original = conn?.currentRoom;
+    const duration = getDurationMs(await getConfig('config:kick_duration'));
+    if (!conn || getConnection(socket.id) !== conn || conn.currentRoom !== original) return;
+    const byAdmin = isAdmin(socket.id);
+    let kicked = false;
+    for (const room of getRooms().values()) {
+      if (!byAdmin && room.roomId !== original) continue;
+      let changed = false;
       for (const [sid, user] of room.users) {
-        if (user.deviceId === targetDeviceId) {
-          foundTarget = true;
-          if (isUserIdAdmin(user.userId)) { targetIsAdmin = true; continue; }
-          const targetSocket = io.sockets.sockets.get(sid);
-          if (targetSocket) {
-            const conn = getConnection(sid);
-            const nickname = conn?.nickname || '';
-            roomId = conn?.currentRoom;
-            const byAdmin = isAdmin(socket.id);
-            leaveCurrentRoom(targetSocket, io);
-            if (roomId) {
-              kickPromises.push(kickUser(roomId, targetDeviceId, nickname));
-            }
-            targetSocket.emit(EVENTS.SERVER.KICKED, { reason: '你已被踢出频道', byAdmin });
-          }
-        }
+        if (user.deviceId !== targetDeviceId || isUserIdAdmin(user.userId)) continue;
+        const targetSocket = io.sockets.sockets.get(sid);
+        if (!targetSocket) continue;
+        // Block re-entry before notifying the member.
+        kickUser(room, targetDeviceId, user.nickname, duration);
+        leaveCurrentRoom(targetSocket, io);
+        targetSocket.emit(EVENTS.SERVER.KICKED, { reason: '你已被踢出频道', byAdmin });
+        changed = kicked = true;
       }
+      if (changed) io.to(room.roomId).emit(EVENTS.SERVER.KICKED_LIST, { kicked: getKickedList(room.roomId) });
     }
-    await Promise.all(kickPromises);
-
-    if (foundTarget && targetIsAdmin && kickPromises.length === 0) {
-      socket.emit(EVENTS.SERVER.ERROR, { event: EVENTS.CLIENT.ADMIN_KICK, message: '无法对管理员进行踢出' });
-      return;
-    }
-
-    if (roomId) {
-      io.to(roomId).emit(EVENTS.SERVER.KICKED_LIST, { kicked: getKickedList(roomId) });
-    }
-    socket.emit(EVENTS.SERVER.ANNOUNCEMENT, { message: '已踢出用户', type: 'warning' });
+    if (kicked) socket.emit(EVENTS.SERVER.ANNOUNCEMENT, { message: '已踢出用户', type: 'warning' });
+    else socket.emit(EVENTS.SERVER.ERROR, { event: EVENTS.CLIENT.ADMIN_KICK, message: '目标不在线或为管理员' });
   });
 
-  socket.on(EVENTS.CLIENT.ADMIN_KICKLIST, async () => {
+  onRequest(socket, EVENTS.CLIENT.ADMIN_KICKLIST, async () => {
     const conn = getConnection(socket.id);
     if (!isAdmin(socket.id) && !(await isChannelCreator(conn?.currentRoom))) return;
     if (!conn?.currentRoom) return;
@@ -296,7 +289,7 @@ function handleAdminEvents(socket, io) {
     socket.emit(EVENTS.SERVER.KICKED_LIST, { kicked: list });
   });
 
-  socket.on(EVENTS.CLIENT.ADMIN_UNKICK, async ({ deviceId }) => {
+  onRequest(socket, EVENTS.CLIENT.ADMIN_UNKICK, async ({ deviceId }) => {
     const conn = getConnection(socket.id);
     if (!isAdmin(socket.id) && !(await isChannelCreator(conn?.currentRoom))) return;
     if (!conn?.currentRoom) return;
@@ -305,52 +298,45 @@ function handleAdminEvents(socket, io) {
     socket.emit(EVENTS.SERVER.ANNOUNCEMENT, { message: '已解除踢出', type: 'success' });
   });
 
-  socket.on(EVENTS.CLIENT.ADMIN_BAN, async ({ targetDeviceId, reason }) => {
+  onRequest(socket, EVENTS.CLIENT.ADMIN_BAN, async ({ targetDeviceId, reason }) => {
     if (!isAdmin(socket.id)) return;
 
-    let targetNickname = '';
-    let foundTarget = false;
-    let targetIsAdmin = false;
-    const socketsToDisconnect = [];
+    if (typeof targetDeviceId !== 'string' || !targetDeviceId || targetDeviceId.length > 128) throw new Error('设备标识无效');
     const { getConnections } = require('./connection');
-    for (const [sid, targetConn] of getConnections()) {
-      if (targetConn.deviceId !== targetDeviceId || targetConn.disconnected) continue;
-      foundTarget = true;
-      if (isUserIdAdmin(targetConn.userId)) { targetIsAdmin = true; continue; }
-      const targetSocket = io.sockets.sockets.get(sid);
-      targetNickname = targetConn.nickname || '';
-      if (targetSocket) {
-        leaveCurrentRoom(targetSocket, io);
-        targetSocket.emit(EVENTS.SERVER.BANNED, { reason: '你已被封禁' });
-        socketsToDisconnect.push(targetSocket);
-      }
-    }
-
-    if (foundTarget && targetIsAdmin && socketsToDisconnect.length === 0) {
+    const connections = getConnections();
+    const targets = [...connections.values()].filter(conn => conn.deviceId === targetDeviceId);
+    if (targets.some(conn => isUserIdAdmin(conn.userId))) {
       socket.emit(EVENTS.SERVER.ERROR, { event: EVENTS.CLIENT.ADMIN_BAN, message: '无法对管理员进行封禁' });
       return;
     }
-
-    for (const ts of socketsToDisconnect) ts.disconnect(true);
-
-    await addBan(targetDeviceId, targetNickname, reason || '违反规则');
+    // Persist the ban first. A database failure must leave the live call intact.
+    await addBan(targetDeviceId, targets[0]?.nickname || '', typeof reason === 'string' ? reason.slice(0, 256) : '违反规则');
+    for (const [sid, target] of connections) {
+      if (target.deviceId !== targetDeviceId || isUserIdAdmin(target.userId)) continue;
+      const client = io.sockets.sockets.get(sid);
+      if (!client) continue;
+      leaveCurrentRoom(client, io);
+      client.emit(EVENTS.SERVER.BANNED, { reason: '你已被封禁' });
+      client.disconnect(true);
+    }
     require('./connection').broadcastOnlineUsers(io);
     socket.emit(EVENTS.SERVER.ADMIN_BANNED, { deviceId: targetDeviceId });
   });
 
-  socket.on(EVENTS.CLIENT.ADMIN_UNBAN, async ({ deviceId }) => {
+  onRequest(socket, EVENTS.CLIENT.ADMIN_UNBAN, async ({ deviceId }) => {
     if (!isAdmin(socket.id)) return;
+    if (typeof deviceId !== 'string' || !deviceId) throw new Error('设备标识无效');
     await removeBan(deviceId);
-    socket.emit(EVENTS.SERVER.ANNOUNCEMENT, { message: '已解封用户', type: 'success' });
+    socket.emit(EVENTS.SERVER.ADMIN_UNBANNED, { deviceId });
   });
 
-  socket.on(EVENTS.CLIENT.ADMIN_BANLIST, async () => {
+  onRequest(socket, EVENTS.CLIENT.ADMIN_BANLIST, async () => {
     if (!isAdmin(socket.id)) return;
     const bans = await getBanList();
     socket.emit(EVENTS.SERVER.ADMIN_BANLIST, { bans });
   });
 
-  socket.on(EVENTS.CLIENT.ADMIN_MUTE_TARGET, async ({ targetDeviceId }) => {
+  onRequest(socket, EVENTS.CLIENT.ADMIN_MUTE_TARGET, async ({ targetDeviceId }) => {
     const conn = getConnection(socket.id);
     if (!isAdmin(socket.id) && !(await isChannelCreator(conn?.currentRoom))) return;
     if (!conn?.currentRoom) return;
@@ -376,15 +362,16 @@ function handleAdminEvents(socket, io) {
 
     if (targets.length > 0) {
       const userIds = targets.map(t => t.userId);
-      const info = await muteUsers(conn.currentRoom, userIds);
+      const info = await muteUsers(room.roomId, userIds, isAdmin(socket.id));
 
       for (const t of targets) {
         const producers = room.getProducersForUser(t.sid);
         for (const p of producers) {
           const infoP = room.getProducer(p.producerId);
           if (infoP?.instance) {
-            try { infoP.instance.pause(); } catch (e) { /* ignore */ }
             infoP.muted = true;
+            infoP.selfMuted = true;
+            await infoP.instance.pause();
           }
         }
         const targetSocket = io.sockets.sockets.get(t.sid);
@@ -399,11 +386,11 @@ function handleAdminEvents(socket, io) {
         }
       }
 
-      io.to(conn.currentRoom).emit('user:server-muted-list', { muted: getMutedList(conn.currentRoom) });
+      io.to(room.roomId).emit('user:server-muted-list', { muted: getMutedList(room.roomId) });
     }
   });
 
-  socket.on(EVENTS.CLIENT.ADMIN_UNMUTE_TARGET, async ({ targetDeviceId }) => {
+  onRequest(socket, EVENTS.CLIENT.ADMIN_UNMUTE_TARGET, async ({ targetDeviceId }) => {
     const conn = getConnection(socket.id);
     if (!isAdmin(socket.id) && !(await isChannelCreator(conn?.currentRoom))) return;
     if (!conn?.currentRoom) return;
@@ -420,30 +407,11 @@ function handleAdminEvents(socket, io) {
 
     if (targets.length > 0) {
       const userIds = targets.map(t => t.userId);
-      unmuteUsers(conn.currentRoom, userIds);
-
-      for (const t of targets) {
-        const producers = room.getProducersForUser(t.sid);
-        for (const p of producers) {
-          const info = room.getProducer(p.producerId);
-          if (info?.instance) {
-            try {
-              if (!info.selfMuted) info.instance.resume();
-            } catch (e) { /* ignore */ }
-            info.muted = false;
-          }
-        }
-        const targetSocket = io.sockets.sockets.get(t.sid);
-        if (targetSocket) {
-          targetSocket.emit('user:server-unmuted', { userId: t.userId });
-        }
-      }
-
-      io.to(conn.currentRoom).emit('user:server-muted-list', { muted: getMutedList(conn.currentRoom) });
+      unmuteUsers(room.roomId, userIds);
     }
   });
 
-  socket.on(EVENTS.CLIENT.ADMIN_CHANNELS_REORDER, async ({ channels }) => {
+  onRequest(socket, EVENTS.CLIENT.ADMIN_CHANNELS_REORDER, async ({ channels }) => {
     if (!isAdmin(socket.id)) return;
     if (!Array.isArray(channels)) return;
 
@@ -465,7 +433,7 @@ function handleAdminEvents(socket, io) {
     io.emit(EVENTS.SERVER.ROOM_LIST, { rooms: serializeChannels(enriched) });
   });
 
-  socket.on(EVENTS.CLIENT.ADMIN_TEMP_MUTE, async ({ targetUserId }) => {
+  onRequest(socket, EVENTS.CLIENT.ADMIN_TEMP_MUTE, async ({ targetUserId }) => {
     const conn = getConnection(socket.id);
     if (!isAdmin(socket.id) && !(await isChannelCreator(conn?.currentRoom))) return;
     if (!conn?.currentRoom) return;
@@ -482,6 +450,11 @@ function handleAdminEvents(socket, io) {
         const targetSocket = io.sockets.sockets.get(sid);
         if (targetSocket) {
           const byAdmin = isAdmin(socket.id);
+          for (const { producerId } of room.getProducersForUser(sid)) {
+            const producer = room.getProducer(producerId);
+            producer.selfMuted = true;
+            await producer.instance.pause();
+          }
           targetSocket.emit('temp-muted', { userId: targetUserId, byAdmin });
           mutedCount++;
         }

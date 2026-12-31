@@ -2,6 +2,7 @@ const mediasoup = require('mediasoup');
 const config = require('../config/env');
 
 let worker = null;
+let probe = null;
 
 async function createWorker() {
   worker = await mediasoup.createWorker({
@@ -30,7 +31,9 @@ async function createRouter(opusMaxBitrate) {
     channels: 2,
     parameters: {
       useinbandfec: 1,
-      usedtx: 1,
+      // Keep soft syllables during native echo cancellation. Self mute still
+      // pauses the producer at the SFU, independent of codec silence detection.
+      usedtx: 0,
       minptime: 10,
       maxptime: 20,
     },
@@ -66,4 +69,28 @@ function getWorker() {
   return worker;
 }
 
-module.exports = { createWorker, createRouter, createWebRtcTransport, getWorker };
+// A PID alone makes a stalled worker look healthy. Share one outstanding
+// probe across dashboard refreshes, including after a timeout.
+async function workerResponseTime() {
+  const target = worker;
+  if (!target || target.closed) return null;
+  if (!probe || probe.worker !== target) {
+    const start = performance.now();
+    const sample = { worker: target };
+    sample.result = target.getResourceUsage()
+      .then(() => Math.round(performance.now() - start), () => null)
+      .finally(() => { if (probe === sample) probe = null; });
+    probe = sample;
+  }
+  let timer;
+  try {
+    return await Promise.race([
+      probe.result,
+      new Promise(resolve => { timer = setTimeout(() => resolve(null), 1500); }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+module.exports = { createWorker, createRouter, createWebRtcTransport, getWorker, workerResponseTime };

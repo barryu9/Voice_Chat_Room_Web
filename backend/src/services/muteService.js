@@ -1,73 +1,50 @@
+const { getRoom } = require('../mediasoup/roomManager');
 const { getConfig, getDurationMs } = require('./configService');
 
-const mutedUsers = new Map();
-
-function getMuteKey(roomId, userId) {
-  return `${roomId}:${userId}`;
-}
-
-function getRemaining(expiresAt) {
-  return Math.max(0, expiresAt - Date.now());
-}
-
-async function muteUsers(roomId, userIds) {
-  const durMin = await getConfig('config:mute_duration');
-  const duration = getDurationMs(durMin);
-  const now = Date.now();
-  const expiresAt = now + duration;
-
-  for (const uid of userIds) {
-    const key = getMuteKey(roomId, uid);
-    const existing = mutedUsers.get(key);
-    if (existing && existing.timer) clearTimeout(existing.timer);
-
-    const record = { roomId, userId: uid, expiresAt, timer: null };
-    record.timer = setTimeout(() => {
-      mutedUsers.delete(key);
-    }, expiresAt - now);
-    mutedUsers.set(key, record);
+async function muteUsers(roomId, userIds, byAdmin) {
+  const room = getRoom(roomId);
+  const duration = getDurationMs(await getConfig('config:mute_duration'));
+  if (!room || room.deleting || getRoom(room.roomId) !== room) throw new Error('频道已关闭');
+  const expiresAt = Date.now() + duration;
+  for (const userId of userIds) {
+    clearTimeout(room.mutes.get(userId)?.timer);
+    const timer = setTimeout(() => unmuteUsers(room.roomId, [userId]), duration);
+    timer.unref();
+    room.mutes.set(userId, { expiresAt, byAdmin, timer });
   }
-
   return { expiresAt, remaining: duration };
 }
 
+// Manual and timed unmute have identical semantics. Releasing a restriction
+// must never turn a member's microphone back on without their consent.
 function unmuteUsers(roomId, userIds) {
-  for (const uid of userIds) {
-    const key = getMuteKey(roomId, uid);
-    const record = mutedUsers.get(key);
-    if (record?.timer) clearTimeout(record.timer);
-    mutedUsers.delete(key);
+  const room = getRoom(roomId);
+  if (!room) return;
+  for (const userId of userIds) {
+    clearTimeout(room.mutes.get(userId)?.timer);
+    if (!room.mutes.delete(userId)) continue;
+    for (const [sid, user] of room.users) {
+      if (user.userId !== userId) continue;
+      for (const { producerId } of room.getProducersForUser(sid)) {
+        room.getProducer(producerId).muted = false;
+      }
+      room.io.sockets.sockets.get(sid)?.emit('user:server-unmuted', { userId });
+    }
   }
+  room.io.to(roomId).emit('user:server-muted-list', { muted: getMutedList(roomId) });
 }
 
 function isUserMuted(roomId, userId) {
-  const key = getMuteKey(roomId, userId);
-  const record = mutedUsers.get(key);
-  if (!record) return false;
-  if (getRemaining(record.expiresAt) <= 0) {
-    mutedUsers.delete(key);
-    return false;
-  }
-  return true;
+  return (getRoom(roomId)?.mutes.get(userId)?.expiresAt ?? 0) > Date.now();
 }
 
 function getMutedList(roomId) {
   const result = [];
-  for (const [, record] of mutedUsers) {
-    if (record.roomId === roomId && getRemaining(record.expiresAt) > 0) {
-      result.push({ userId: record.userId, expiresAt: record.expiresAt, remaining: getRemaining(record.expiresAt) });
-    }
+  const now = Date.now();
+  for (const [userId, { expiresAt, byAdmin }] of getRoom(roomId)?.mutes ?? []) {
+    if (expiresAt > now) result.push({ userId, expiresAt, remaining: expiresAt - now, byAdmin });
   }
   return result;
 }
 
-function cleanupMutes(roomId) {
-  for (const [key, record] of mutedUsers) {
-    if (record.roomId === roomId) {
-      if (record.timer) clearTimeout(record.timer);
-      mutedUsers.delete(key);
-    }
-  }
-}
-
-module.exports = { muteUsers, unmuteUsers, isUserMuted, getMutedList, cleanupMutes };
+module.exports = { muteUsers, unmuteUsers, isUserMuted, getMutedList };

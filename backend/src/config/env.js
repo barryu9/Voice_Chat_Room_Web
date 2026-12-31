@@ -12,7 +12,8 @@ if (fs.existsSync(envPath)) {
   console.log(`[Config] No ${envFile} found, using process env vars`);
 }
 
-const required = ['MONGODB_URI', 'MEDIASOUP_LISTEN_IP', 'MEDIASOUP_ANNOUNCED_IP', 'ADMIN_PASSWORD'];
+const required = ['MEDIASOUP_LISTEN_IP', 'MEDIASOUP_ANNOUNCED_IP', 'ADMIN_PASSWORD'];
+if (process.env.NODE_ENV === 'production') required.push('MONGODB_URI');
 for (const key of required) {
   if (!process.env[key]) {
     if (process.env.NODE_ENV === 'production') {

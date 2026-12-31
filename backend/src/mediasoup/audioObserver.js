@@ -3,35 +3,30 @@ const { EVENTS } = require('../socket/events');
 async function createAudioLevelObserver(router, roomId, io) {
   let observedRoomId = roomId;
   const audioLevelObserver = await router.createAudioLevelObserver({
-    maxEntries: 3,
+    // The room limit is 100. Never let three loud voices hide another talker.
+    maxEntries: 100,
     threshold: -65,
     interval: 200,
   });
 
   audioLevelObserver.on('volumes', (volumes) => {
-    for (const volume of volumes) {
-      const { producer, volume: level } = volume;
-      const producerId = producer.id;
-      const isSpeaking = level > -55;
-
-      const { getRoom } = require('./roomManager');
-      const room = getRoom(observedRoomId);
-      if (!room) return;
-
-      const producerInfo = room.getProducer(producerId);
-      if (!producerInfo) return;
-
-      io.to(observedRoomId).emit(EVENTS.SERVER.ACTIVE_SPEAKER, {
-        roomId: observedRoomId,
-        deviceId: producerInfo.deviceId,
-        level,
-        isSpeaking,
-      });
+    const { getRoom } = require('./roomManager');
+    const room = getRoom(observedRoomId);
+    if (!room) return;
+    const speakers = [];
+    let deviceId;
+    for (const { producer, volume: level } of volumes) {
+      const info = room.getProducer(producer.id);
+      if (!info || info.instance.paused || info.selfMuted) continue;
+      if (!speakers.length) deviceId = info.deviceId;
+      speakers.push({ userId: info.userId, level, isSpeaking: level > -55 });
     }
-  });
-
-  audioLevelObserver.on('silence', () => {
-    // silence detected - could broadcast to room if needed
+    if (!speakers.length) return;
+    // One expendable update per observation, even with many simultaneous
+    // speakers. Retain the strongest speaker's fields for old clients.
+    io.to(observedRoomId).volatile.emit(EVENTS.SERVER.ACTIVE_SPEAKER, {
+      roomId: observedRoomId, deviceId, ...speakers[0], speakers,
+    });
   });
 
   audioLevelObserver.setRoomId = (nextRoomId) => {

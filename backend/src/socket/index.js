@@ -1,4 +1,4 @@
-const http = require('http');
+const config = require('../config/env');
 const socketIO = require('socket.io');
 const { EVENTS } = require('./events');
 const { handleConnection } = require('./handlers/connection');
@@ -14,7 +14,7 @@ let io;
 function initSocket(server) {
   io = socketIO(server, {
     cors: {
-      origin: process.env.CORS_ORIGIN || '*',
+      origin: config.CORS_ORIGIN,
       methods: ['GET', 'POST'],
     },
     pingTimeout: 5000,
@@ -26,7 +26,7 @@ function initSocket(server) {
 
     handleConnection(socket, io);
     handleRoomEvents(socket, io);
-    handleTransportEvents(socket);
+    handleTransportEvents(socket, io);
     handleProducerEvents(socket, io);
     handleConsumerEvents(socket);
     handleAdminEvents(socket, io);

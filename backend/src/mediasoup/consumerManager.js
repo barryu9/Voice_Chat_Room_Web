@@ -1,80 +1,33 @@
-const { createWebRtcTransport } = require('./mediasoupManager');
 const { getRoom } = require('./roomManager');
+const { getConnection } = require('../socket/handlers/connection');
 const { EVENTS } = require('../socket/events');
 
-async function handleCreateProducerTransport(socket, roomId) {
-  const room = getRoom(roomId);
-  if (!room) {
-    socket.emit(EVENTS.SERVER.ERROR, { event: EVENTS.CLIENT.TRANSPORT_CREATE, message: 'Room not found' });
-    return;
-  }
+function memberRoom(socketId) {
+  const conn = getConnection(socketId);
+  const room = conn?.currentRoom && getRoom(conn.currentRoom);
+  if (!room?.router || room.router.closed || conn.disconnected || !room.users.has(socketId)) return null;
+  return room;
+}
 
-  const transport = await createWebRtcTransport(room.router, 'producer', socket.id);
-  room.addTransport(transport.id, transport);
-
-  socket.emit(EVENTS.SERVER.TRANSPORT_CREATED, {
-    transportId: transport.id,
-    iceParameters: transport.iceParameters,
-    iceCandidates: transport.iceCandidates,
-    dtlsParameters: transport.dtlsParameters,
-    direction: 'producer',
+// A callback ties each media response to its own Socket.IO request. Keep the
+// named response for clients that predate the callback protocol.
+function onMediaRequest(socket, event, responseEvent, handler) {
+  socket.on(event, async (payload, ack) => {
+    const reply = typeof ack === 'function' ? ack : null;
+    const room = memberRoom(socket.id);
+    try {
+      if (!room) throw new Error('请先加入频道');
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('请求无效');
+      const result = await handler(room, payload, !!reply);
+      if (reply) reply(result ?? {});
+      else if (responseEvent) socket.emit(responseEvent, result);
+    } catch (error) {
+      console.warn('[Media]', event, error.message);
+      const message = room ? '语音请求失败，请检查连接后重试' : '请先加入频道';
+      if (reply) reply({ error: message });
+      else socket.emit(EVENTS.SERVER.ERROR, { event, message, producerId: payload?.producerId });
+    }
   });
-
-  return transport;
 }
 
-async function handleCreateConsumerTransport(socket, roomId) {
-  const room = getRoom(roomId);
-  if (!room) {
-    socket.emit(EVENTS.SERVER.ERROR, { event: EVENTS.CLIENT.TRANSPORT_CREATE, message: 'Room not found' });
-    return;
-  }
-
-  const transport = await createWebRtcTransport(room.router, 'consumer', socket.id);
-  room.addTransport(transport.id, transport);
-
-  socket.emit(EVENTS.SERVER.TRANSPORT_CREATED, {
-    transportId: transport.id,
-    iceParameters: transport.iceParameters,
-    iceCandidates: transport.iceCandidates,
-    dtlsParameters: transport.dtlsParameters,
-    direction: 'consumer',
-  });
-
-  return transport;
-}
-
-async function handleTransportConnect(socket, transportId, dtlsParameters) {
-  const room = findRoomByTransport(transportId) || findRoomBySocket(socket.id);
-  const transport = room?.getTransport(transportId);
-  if (!transport) {
-    socket.emit(EVENTS.SERVER.ERROR, { event: EVENTS.CLIENT.TRANSPORT_CONNECT, message: 'Transport not found' });
-    return;
-  }
-
-  await transport.connect({ dtlsParameters });
-}
-
-function findRoomByTransport(transportId) {
-  const { getRooms } = require('./roomManager');
-  for (const [, room] of getRooms()) {
-    if (room.getTransport(transportId)) return room;
-  }
-  return null;
-}
-
-function findRoomBySocket(socketId) {
-  const { getRooms } = require('./roomManager');
-  for (const [, room] of getRooms()) {
-    if (room.users.has(socketId)) return room;
-  }
-  return null;
-}
-
-module.exports = {
-  handleCreateProducerTransport,
-  handleCreateConsumerTransport,
-  handleTransportConnect,
-  findRoomByTransport,
-  findRoomBySocket,
-};
+module.exports = { memberRoom, onMediaRequest };

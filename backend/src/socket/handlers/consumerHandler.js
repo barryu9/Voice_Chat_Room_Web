@@ -1,88 +1,53 @@
-const { getRoom } = require('../../mediasoup/roomManager');
-const { getConnection } = require('./connection');
+const { memberRoom, onMediaRequest } = require('../../mediasoup/consumerManager');
 const { EVENTS } = require('../events');
 
 function handleConsumerEvents(socket) {
-
-  socket.on(EVENTS.CLIENT.CONSUMER_CREATE, async ({ transportId, producerId, rtpCapabilities }) => {
-    const conn = getConnection(socket.id);
-    if (!conn || !conn.currentRoom) return;
-
-    const room = getRoom(conn.currentRoom);
-    if (!room) return;
-
-    const transport = room.getTransport(transportId);
-    if (!transport) {
-      socket.emit(EVENTS.SERVER.ERROR, { event: EVENTS.CLIENT.CONSUMER_CREATE, message: 'Transport not found' });
-      return;
+  onMediaRequest(socket, EVENTS.CLIENT.CONSUMER_CREATE, EVENTS.SERVER.CONSUMER_CREATED, async (room, data, reply) => {
+    const { transportId, producerId, rtpCapabilities } = data;
+    const transport = room.ownedTransport(socket.id, transportId, 'consumer');
+    const producer = room.getProducer(producerId);
+    if (!transport || !producer || producer.socketId === socket.id || !room.router.canConsume({ producerId, rtpCapabilities })) {
+      throw new Error('Subscription unavailable');
+    }
+    const pending = transport.appData.subscriptions ??= new Set();
+    if (pending.has(producerId)) throw new Error('Duplicate subscription');
+    pending.add(producerId);
+    let consumer;
+    try {
+      consumer = await transport.consume({ producerId, rtpCapabilities, paused: reply });
+      if (memberRoom(socket.id) !== room || !room.getProducer(producerId) || consumer.closed || transport.closed) {
+        consumer.close();
+        throw new Error('Subscription ended');
+      }
+    } catch (error) {
+      pending.delete(producerId);
+      throw error;
     }
 
-    const producerInfo = room.getProducer(producerId);
-    if (!producerInfo?.instance) {
-      socket.emit(EVENTS.SERVER.ERROR, { event: EVENTS.CLIENT.CONSUMER_CREATE, message: 'Producer not found' });
-      return;
-    }
-
-    if (!room.router.canConsume({ producerId, rtpCapabilities })) {
-      socket.emit(EVENTS.SERVER.ERROR, { event: EVENTS.CLIENT.CONSUMER_CREATE, message: 'Cannot consume this producer' });
-      return;
-    }
-
-    const consumer = await transport.consume({
-      producerId,
-      rtpCapabilities,
-      paused: false,
-    });
-
-    consumer.on('transportclose', () => {
+    room.addConsumer(consumer.id, { instance: consumer, socketId: socket.id, producerId });
+    consumer.observer.once('close', () => {
+      pending.delete(producerId);
       room.removeConsumer(consumer.id);
-      socket.emit(EVENTS.SERVER.CONSUMER_CLOSED, { consumerId: consumer.id });
+      socket.emit(EVENTS.SERVER.CONSUMER_CLOSED, { consumerId: consumer.id, producerId });
     });
-
-    consumer.on('producerclose', () => {
-      room.removeConsumer(consumer.id);
-      socket.emit(EVENTS.SERVER.CONSUMER_CLOSED, { consumerId: consumer.id });
-    });
-
-    room.addConsumer(consumer.id, {
-      instance: consumer,
-      socketId: socket.id,
-      producerId,
-    });
-
-    socket.emit(EVENTS.SERVER.CONSUMER_CREATED, {
-      consumerId: consumer.id,
-      producerId,
-      kind: consumer.kind,
-      rtpParameters: consumer.rtpParameters,
-    });
+    return { consumerId: consumer.id, producerId, kind: consumer.kind, rtpParameters: consumer.rtpParameters };
   });
 
-  socket.on(EVENTS.CLIENT.CONSUMER_PAUSE, ({ consumerId }) => {
-    const conn = getConnection(socket.id);
-    if (!conn || !conn.currentRoom) return;
-    const room = getRoom(conn.currentRoom);
-    if (!room) return;
-
+  onMediaRequest(socket, EVENTS.CLIENT.CONSUMER_CLOSE, null, (room, { consumerId }) => {
     const info = room.getConsumer(consumerId);
-    if (info?.instance) {
-      info.instance.pause();
-      socket.emit(EVENTS.SERVER.CONSUMER_PAUSED, { consumerId, producerId: info.producerId });
-    }
+    if (!info) return;
+    if (info.socketId !== socket.id) throw new Error('Consumer unavailable');
+    info.instance.close();
   });
 
-  socket.on(EVENTS.CLIENT.CONSUMER_RESUME, ({ consumerId }) => {
-    const conn = getConnection(socket.id);
-    if (!conn || !conn.currentRoom) return;
-    const room = getRoom(conn.currentRoom);
-    if (!room) return;
-
+  const toggle = (action) => async (room, { consumerId }) => {
     const info = room.getConsumer(consumerId);
-    if (info?.instance) {
-      info.instance.resume();
-      socket.emit(EVENTS.SERVER.CONSUMER_RESUMED, { consumerId, producerId: info.producerId });
-    }
-  });
+    if (!info || info.socketId !== socket.id) throw new Error('Consumer unavailable');
+    await info.instance[action]();
+    return { consumerId, producerId: info.producerId };
+  };
+  onMediaRequest(socket, EVENTS.CLIENT.CONSUMER_PAUSE, EVENTS.SERVER.CONSUMER_PAUSED, toggle('pause'));
+  onMediaRequest(socket, EVENTS.CLIENT.CONSUMER_RESUME, EVENTS.SERVER.CONSUMER_RESUMED, toggle('resume'));
 }
 
 module.exports = { handleConsumerEvents };

@@ -1,559 +1,190 @@
+const { randomBytes, randomUUID } = require('node:crypto');
 const { isBanned } = require('../../services/banService');
-const { getAllChannels, serializeChannels } = require('../../services/channelService');
+const { getAllChannels, serializeChannels, getAnnouncements, getSiteName, getSetting } = require('../../services/channelService');
+const { getRoom } = require('../../mediasoup/roomManager');
+const { isUserIdAdmin, removeAdmin } = require('../../services/adminService');
 const { containsBlockedWord } = require('../../utils/blockedWords');
 const { EVENTS } = require('../events');
+const { onRequest } = require('../request');
 
 const connections = new Map();
 const RECONNECT_GRACE_MS = 60000;
 const FAST_RECONNECT_MS = 5000;
-const STALE_CONNECTION_MS = 5000;
 
 function getOnlineUsers() {
-  const { getRoom } = require('../../mediasoup/roomManager');
-  const { isUserIdAdmin } = require('../../services/adminService');
   return Array.from(connections.values())
-    .filter((conn) => !conn.disconnected)
-    .map((conn) => {
-      const room = conn.currentRoom ? getRoom(conn.currentRoom) : null;
-      return {
-        socketId: conn.socketId,
-        userId: conn.userId,
-        nickname: conn.nickname,
-        deviceId: conn.deviceId,
-        roomId: conn.currentRoom || null,
-        inVoice: !!room && room.getProducersForUser(conn.socketId).length > 0,
-        isAdmin: isUserIdAdmin(conn.userId),
-      };
-    });
+    .filter(conn => !conn.disconnected)
+    .map(conn => ({
+      socketId: conn.socketId, userId: conn.userId, nickname: conn.nickname, deviceId: conn.deviceId,
+      roomId: conn.currentRoom,
+      inVoice: !!getRoom(conn.currentRoom)?.getProducersForUser(conn.socketId).length,
+      isAdmin: isUserIdAdmin(conn.userId),
+    }));
 }
 
 function broadcastOnlineUsers(io) {
-  io.emit(EVENTS.SERVER.ONLINE_USERS, { users: getOnlineUsers() });
+  const users = getOnlineUsers();
+  // Only authenticated lobby sessions need the online roster.
+  if (users.length) io.to(users.map(user => user.socketId)).emit(EVENTS.SERVER.ONLINE_USERS, { users });
 }
 
-function clearReconnectTimer(conn) {
-  if (conn?.reconnectTimer) {
-    clearTimeout(conn.reconnectTimer);
-    conn.reconnectTimer = null;
-  }
+function clearReconnectTimers(conn) {
+  clearTimeout(conn.reconnectTimer);
+  clearTimeout(conn.reconnectNotifyTimer);
 }
 
-function clearReconnectNotifyTimer(conn) {
-  if (conn?.reconnectNotifyTimer) {
-    clearTimeout(conn.reconnectNotifyTimer);
-    conn.reconnectNotifyTimer = null;
-  }
-}
-
-function buildReconnectUser(conn, socketId) {
-  return {
-    socketId,
-    userId: conn.userId,
-    nickname: conn.nickname,
-    deviceId: conn.deviceId,
-  };
-}
-
-function notifyUserReconnecting(sid, conn) {
-  if (!conn?.currentRoom || conn.reconnectNotified) return;
-
-  const { getRoom } = require('../../mediasoup/roomManager');
-  const room = getRoom(conn.currentRoom);
-  if (!room || room.getProducersForUser(sid).length === 0) return;
-
-  conn.reconnectNotified = true;
-  const user = room.getUser(sid);
-  if (user) {
-    room.addUser(sid, { ...user, reconnecting: true });
-  }
-  room.broadcast(conn.currentRoom, EVENTS.SERVER.USER_RECONNECTING, buildReconnectUser(conn, sid));
-}
-
-function notifyUserReconnected(conn, socketId) {
-  if (!conn?.recoveredRoom || !conn.reconnectNotified) return;
-
-  const { getRoom } = require('../../mediasoup/roomManager');
-  const room = getRoom(conn.recoveredRoom);
-  if (!room) return;
-
-  room.broadcast(conn.recoveredRoom, EVENTS.SERVER.USER_RECONNECTED, buildReconnectUser(conn, socketId));
-  conn.reconnectNotified = false;
-}
-
-function cleanupConnectionResources(sid, conn, io, reason) {
-  if (!conn?.currentRoom) return;
-
-  const { getRoom, broadcastAllRoomOnlineCounts } = require('../../mediasoup/roomManager');
-  const room = getRoom(conn.currentRoom);
-  if (!room) return;
-
-  room.removeUser(sid);
-  room.removeVcState(conn.deviceId);
-  io.sockets.sockets.get(sid)?.leave(conn.currentRoom);
-
-  const producers = room.getProducersForUser(sid);
-  const hadProducers = producers.length > 0;
-
-  for (const p of producers) {
-    const info = room.removeProducer(p.producerId);
-    if (info?.instance) {
-      try { info.instance.close(); } catch (e) { /* ignore */ }
-    }
-    room.removeConsumersForProducer(p.producerId);
-    room.broadcast(conn.currentRoom, EVENTS.SERVER.PRODUCER_CLOSED, {
-      producerId: p.producerId,
-      userId: conn.userId,
-      deviceId: conn.deviceId,
-      reason,
-    });
-  }
-
-  if (hadProducers && (reason === 'disconnect' || reason === 'leave')) {
-    room.broadcast(conn.currentRoom, EVENTS.SERVER.USER_LEFT, {
-      userId: conn.userId,
-      deviceId: conn.deviceId,
-      nickname: conn.nickname,
-      reason: reason === 'disconnect' ? 'disconnect' : 'leave',
-    });
-  }
-
-  const transportsToRemove = [];
-  for (const [tid, t] of room.transports) {
-    if (t.appData.socketId === sid) transportsToRemove.push(tid);
-  }
-  for (const tid of transportsToRemove) {
-    const t = room.getTransport(tid);
-    try { t?.close(); } catch (e) { /* ignore */ }
-    room.removeTransport(tid);
-  }
-
-  if (room.users.size === 0 && reason !== 'reconnect') {
-    const { refreshActivity, getAllChannels } = require('../../services/channelService');
-    refreshActivity(conn.currentRoom).catch(() => {});
-    const { startAutoDelete } = require('./roomHandler');
-    getAllChannels().then(async chs => {
-      const ch = chs.find(c => c.roomId === conn.currentRoom);
-      if (ch?.type === 'user') await startAutoDelete(conn.currentRoom, io);
-    }).catch((e) => console.error('[AutoDelete] Error in disconnect:', e));
-  }
-
-  if (reason !== 'reconnect') {
-    broadcastAllRoomOnlineCounts(io);
-  }
-}
-
-function cleanupVoiceResourcesForSocket(room, sid, conn, reason) {
-  const producers = room.getProducersForUser(sid);
-  for (const p of producers) {
-    const info = room.removeProducer(p.producerId);
-    if (info?.instance) {
-      try { info.instance.close(); } catch (e) { /* ignore */ }
-    }
-    room.removeConsumersForProducer(p.producerId);
-    room.broadcast(conn.currentRoom, EVENTS.SERVER.PRODUCER_CLOSED, {
-      producerId: p.producerId,
-      userId: conn.userId,
-      deviceId: conn.deviceId,
-      reason,
-    });
-  }
-
-  const transportsToRemove = [];
-  for (const [tid, t] of room.transports) {
-    if (t.appData.socketId === sid) transportsToRemove.push(tid);
-  }
-  for (const tid of transportsToRemove) {
-    const t = room.getTransport(tid);
-    try { t?.close(); } catch (e) { /* ignore */ }
-    room.removeTransport(tid);
-  }
-}
-
-function endConnection(sid, io, reason) {
+function endConnection(sid, io) {
   const conn = connections.get(sid);
   if (!conn) return;
-
-  clearReconnectTimer(conn);
-  clearReconnectNotifyTimer(conn);
-  cleanupConnectionResources(sid, conn, io, reason);
-
-  const { removeAdmin } = require('../../services/adminService');
+  clearReconnectTimers(conn);
+  const { removeFromRoom } = require('./roomHandler');
+  removeFromRoom(conn, io, conn.disconnected ? 'disconnect' : 'leave');
   removeAdmin(sid);
   connections.delete(sid);
   broadcastOnlineUsers(io);
 }
 
-function clearSupersededLogin(sid, io, existingSocket) {
-  endConnection(sid, io, 'leave');
-  existingSocket?.disconnect(true);
-}
-
-function finalizeDisconnectedConnection(sid, io) {
-  const conn = connections.get(sid);
-  if (!conn || !conn.disconnected) return;
-
-  endConnection(sid, io, 'disconnect');
-}
-
-function recoverDisconnectedConnection(oldSid, socket, conn, nickname, io) {
-  clearReconnectTimer(conn);
-  clearReconnectNotifyTimer(conn);
-  const recoveredRoom = conn.currentRoom;
-  const disconnectedFor = conn.disconnectedAt ? Date.now() - conn.disconnectedAt : RECONNECT_GRACE_MS;
-  let recoveredVoice = false;
-  if (recoveredRoom) {
-    const { getRoom } = require('../../mediasoup/roomManager');
-    const room = getRoom(recoveredRoom);
-    recoveredVoice = !!room && room.getProducersForUser(oldSid).length > 0;
-  }
-
-  if (disconnectedFor <= FAST_RECONNECT_MS) {
-    const { getRoom } = require('../../mediasoup/roomManager');
-    const room = recoveredRoom ? getRoom(recoveredRoom) : null;
-    if (room) {
-      const user = room.getUser(oldSid);
-      room.removeUser(oldSid);
-      cleanupVoiceResourcesForSocket(room, oldSid, conn, 'reconnect');
-      room.addUser(socket.id, {
-        ...(user || {}),
-        socketId: socket.id,
-        userId: conn.userId,
-        nickname,
-        deviceId: conn.deviceId,
-        reconnecting: false,
-      });
-      for (const [, info] of room.consumers) {
-        if (info.socketId === oldSid) info.socketId = socket.id;
-      }
-    }
+function recoverConnection(conn, socket, io, nickname) {
+  const oldSid = conn.socketId;
+  clearReconnectTimers(conn);
+  const room = getRoom(conn.currentRoom);
+  const previous = room?.getUser(oldSid);
+  if (previous) {
+    // Keep the reserved seat, including in a full or password-protected room.
+    // Replace both media transports; the old PeerConnections cannot be reused.
+    conn.recoveredVoice = room.closeVoice(oldSid, 'reconnect') || conn.recoveredVoice;
+    room.removeUser(oldSid);
+    room.addUser(socket.id, { ...previous, socketId: socket.id, nickname, reconnecting: false });
+    socket.join(room.roomId);
   } else {
-    cleanupConnectionResources(oldSid, conn, io, 'reconnect');
+    conn.currentRoom = null;
+    conn.recoveredVoice = false;
   }
   connections.delete(oldSid);
-
-  conn.socketId = socket.id;
+  io.sockets.sockets.get(oldSid)?.disconnect(true);
   conn.nickname = nickname;
   conn.socketId = socket.id;
-  conn.currentRoom = null;
   conn.disconnected = false;
-  conn.disconnectedAt = null;
-  conn.reconnectTimer = null;
-  conn.reconnectNotifyTimer = null;
-  conn.recoveredRoom = recoveredRoom;
-  conn.recoveredVoice = recoveredVoice;
-  conn.suppressNextVoiceJoin = recoveredVoice;
-  conn.lastSeenAt = Date.now();
-  connections.set(socket.id, conn);
-  notifyUserReconnected(conn, socket.id);
-  return conn;
 }
 
 function handleConnection(socket, io) {
-  socket.use((_, next) => {
-    const conn = connections.get(socket.id);
-    if (conn) conn.lastSeenAt = Date.now();
-    next();
-  });
-
-  socket.on(EVENTS.CLIENT.USER_LOGIN, async ({ nickname, deviceId, recoverSession }) => {
-    if (!nickname || !deviceId) {
-      socket.emit(EVENTS.SERVER.LOGIN_ERROR, { message: 'Missing nickname or deviceId' });
-      return;
+  let loggingIn = false;
+  onRequest(socket, EVENTS.CLIENT.USER_LOGIN, async ({ nickname, deviceId, recoverSession, recoveryToken }) => {
+    const fail = message => socket.emit(EVENTS.SERVER.LOGIN_ERROR, { message });
+    if (loggingIn || connections.has(socket.id)) return;
+    if (typeof nickname !== 'string' || typeof deviceId !== 'string' || !deviceId.trim() || deviceId.length > 128) {
+      return fail('缺少昵称或设备标识');
     }
-
     const trimmed = nickname.trim();
-    if (!trimmed || containsBlockedWord(trimmed)) {
-      socket.emit(EVENTS.SERVER.LOGIN_ERROR, { message: '昵称包含违规词汇' });
-      return;
-    }
+    if (!trimmed || trimmed.length > 16 || containsBlockedWord(trimmed)) return fail('昵称无效或包含违规词汇');
+    loggingIn = true;
+    try {
+      if (await isBanned(deviceId)) return fail('已被封禁');
+      const { getConfig } = require('../../services/configService');
+      const [multiLogin, channels, announcements, siteName, version, loginFooter] = await Promise.all([
+        getConfig('config:multi_login'), getAllChannels(), getAnnouncements(), getSiteName(), getSetting('version'), getSetting('loginFooter'),
+      ]);
+      if (!socket.connected) return;
 
-    const banned = await isBanned(deviceId);
-    if (banned) {
-      const Ban = require('../../models/Ban');
-      const ban = await Ban.findOne({ deviceId });
-      const remain = ban?.expiresAt ? Math.max(0, Math.ceil((new Date(ban.expiresAt).getTime() - Date.now()) / 1000)) : 0;
-      const remainStr = remain > 0 ? `，解封剩余 ${Math.floor(remain / 60)} 分 ${remain % 60} 秒` : '';
-      socket.emit(EVENTS.SERVER.LOGIN_ERROR, { message: `已被封禁${remainStr}` });
-      return;
-    }
-
-    const { getConfig } = require('../../services/configService');
-    const multiLogin = await getConfig('config:multi_login');
-    let existingSid = null;
-    let recoveredConn = null;
-    for (const [sid, conn] of connections) {
-      if (conn.deviceId === deviceId && sid !== socket.id) {
-        const existingSocket = io.sockets.sockets.get(sid);
-        const stale = conn.lastSeenAt && Date.now() - conn.lastSeenAt > STALE_CONNECTION_MS;
-        if (recoverSession) {
-          conn.disconnected = true;
-          conn.disconnectedAt = conn.disconnectedAt || Date.now();
-          existingSocket?.disconnect(true);
-          recoveredConn = recoverDisconnectedConnection(sid, socket, conn, trimmed, io);
-          break;
-        }
-        if (!existingSocket || !existingSocket.connected || stale) {
-          if (conn.disconnected && conn.disconnectedAt && Date.now() - conn.disconnectedAt <= RECONNECT_GRACE_MS) {
-            clearSupersededLogin(sid, io, existingSocket);
-            continue;
-          }
-          if (stale && !recoverSession) {
-            clearSupersededLogin(sid, io, existingSocket);
-            continue;
-          }
-          // Stale connection — clean up the old entry
-          if (conn.currentRoom) {
-            const { getRoom } = require('../../mediasoup/roomManager');
-            const room = getRoom(conn.currentRoom);
-            if (room) {
-              room.removeUser(sid);
-              const producers = room.getProducersForUser(sid);
-              for (const p of producers) {
-                const info = room.removeProducer(p.producerId);
-                if (info?.instance) try { info.instance.close(); } catch (e) {}
-                room.removeConsumersForProducer(p.producerId);
-                room.broadcast(conn.currentRoom, EVENTS.SERVER.PRODUCER_CLOSED, {
-                  producerId: p.producerId,
-                  userId: conn.userId,
-                  deviceId: conn.deviceId,
-                  reason: 'disconnect',
-                });
-              }
-              if (producers.length > 0) {
-                room.broadcast(conn.currentRoom, EVENTS.SERVER.USER_LEFT, {
-                  userId: conn.userId,
-                  deviceId: conn.deviceId,
-                  nickname: conn.nickname,
-                  reason: 'disconnect',
-                });
-              }
-              const transportsToRemove = [];
-              for (const [tid, t] of room.transports) {
-                if (t.appData.socketId === sid) transportsToRemove.push(tid);
-              }
-              for (const tid of transportsToRemove) {
-                const t = room.getTransport(tid);
-                try { t?.close(); } catch (e) {}
-                room.removeTransport(tid);
-              }
-              if (room.users.size === 0) {
-                const { refreshActivity, getAllChannels } = require('../../services/channelService');
-                refreshActivity(conn.currentRoom).catch(() => {});
-                const { startAutoDelete } = require('./roomHandler');
-                getAllChannels().then(async chs => {
-                  const ch = chs.find(c => c.roomId === conn.currentRoom);
-                  if (ch?.type === 'user') await startAutoDelete(conn.currentRoom, io);
-                }).catch(() => {});
-              }
-            }
-            const { broadcastAllRoomOnlineCounts } = require('../../mediasoup/roomManager');
-            broadcastAllRoomOnlineCounts(io);
-          }
-          const { removeAdmin } = require('../../services/adminService');
-          removeAdmin(sid);
-          connections.delete(sid);
-          continue;
-        }
-        existingSid = sid;
-        break;
-      }
-    }
-    if (existingSid) {
-      if (multiLogin) {
-        socket.emit('dev:multi-login', { message: '本设备登录了多个账号' });
+      const matches = [...connections.values()].filter(item => item.deviceId === deviceId);
+      // deviceId is public and may be shared. Only the opaque token handed to
+      // this browser session can restore its userId, room and admin privileges.
+      const recovered = recoverSession === true && typeof recoveryToken === 'string'
+        ? matches.find(item => item.recoveryToken === recoveryToken)
+        : undefined;
+      if (recovered) {
+        recoverConnection(recovered, socket, io, trimmed);
       } else {
-        socket.emit(EVENTS.SERVER.LOGIN_ERROR, { message: '该设备已经在其他地方登录过了' });
-        setTimeout(() => socket.disconnect(true), 1500);
-        return;
+        for (const item of matches) {
+          if (item.disconnected && !multiLogin) endConnection(item.socketId, io);
+          else if (!multiLogin) return fail('该设备已经在其他地方登录过了');
+          else socket.emit('dev:multi-login', { message: '本设备登录了多个账号' });
+        }
       }
-    }
 
-    const userId = recoveredConn ? recoveredConn.userId : socket.id;
-    if (!recoveredConn) {
-      connections.set(socket.id, {
-        socketId: socket.id,
-        userId,
-        nickname: trimmed,
-        deviceId,
-        currentRoom: null,
-        disconnected: false,
-        disconnectedAt: null,
-        reconnectTimer: null,
-        reconnectNotifyTimer: null,
-        reconnectNotified: false,
-        recoveredRoom: null,
-        recoveredVoice: false,
-        lastSeenAt: Date.now(),
-      });
-    }
-
-    const channels = await getAllChannels();
-    const { getRooms } = require('../../mediasoup/roomManager');
-    const roomMap = getRooms();
-    const enriched = channels.map((ch) => {
-      const room = roomMap.get(ch.roomId);
-      return {
-        ...ch,
-        onlineCount: room ? room.users.size : 0,
-        voiceCount: room ? room.getVoiceUserCount() : 0,
+      const conn = recovered || {
+        socketId: socket.id, userId: randomUUID(), nickname: trimmed, deviceId,
+        currentRoom: null, disconnected: false, recoveredVoice: false,
+        recoveryToken: randomBytes(32).toString('base64url'),
       };
-    });
-
-    socket.emit(EVENTS.SERVER.LOGIN_SUCCESS, {
-      userId,
-      nickname: trimmed,
-      deviceId,
-      rooms: serializeChannels(enriched),
-      recoveredRoom: recoveredConn?.recoveredRoom || null,
-      recoveredVoice: !!recoveredConn?.recoveredVoice,
-    });
-
-    const { getAnnouncements, getSiteName, getSetting } = require('../../services/channelService');
-    const announcements = await getAnnouncements();
-    const siteName = await getSiteName();
-    const version = await getSetting('version');
-    const loginFooter = await getSetting('loginFooter');
-    socket.emit(EVENTS.SERVER.ANNOUNCEMENTS_UPDATED, { announcements });
-    socket.emit(EVENTS.SERVER.ANNOUNCEMENT, { siteName });
-    socket.emit('site:info', { siteName, version, loginFooter });
-    broadcastOnlineUsers(io);
+      connections.set(socket.id, conn);
+      socket.emit(EVENTS.SERVER.LOGIN_SUCCESS, {
+        userId: conn.userId, nickname: trimmed, deviceId, rooms: serializeChannels(channels),
+        recoveryToken: conn.recoveryToken, recoveredRoom: conn.currentRoom,
+        recoveredVoice: !!conn.recoveredVoice, isAdmin: isUserIdAdmin(conn.userId),
+      });
+      broadcastOnlineUsers(io);
+      socket.emit(EVENTS.SERVER.ANNOUNCEMENTS_UPDATED, { announcements });
+      socket.emit(EVENTS.SERVER.ANNOUNCEMENT, { siteName });
+      socket.emit('site:info', { siteName, version, loginFooter });
+    } finally {
+      loggingIn = false;
+    }
   });
 
   socket.on(EVENTS.CLIENT.ONLINE_USERS_GET, () => {
-    socket.emit(EVENTS.SERVER.ONLINE_USERS, { users: getOnlineUsers() });
+    if (connections.has(socket.id)) socket.emit(EVENTS.SERVER.ONLINE_USERS, { users: getOnlineUsers() });
   });
-
-  socket.on('latency:ping', (cb) => {
+  socket.on('latency:ping', cb => {
     if (typeof cb === 'function') cb({ time: Date.now() });
   });
-
-  socket.on('latency:pong', () => {});
-
-  socket.on('site:info', async () => {
-    const { getSiteName, getSetting } = require('../../services/channelService');
-    const siteName = await getSiteName();
-    const version = await getSetting('version') || '2026.05.24.v1';
-    const loginFooter = await getSetting('loginFooter') || '';
-    socket.emit('site:info', { siteName, version, loginFooter });
+  onRequest(socket, 'site:info', async () => {
+    const [siteName, version, loginFooter] = await Promise.all([getSiteName(), getSetting('version'), getSetting('loginFooter')]);
+    socket.emit('site:info', { siteName, version: version || '2026.05.24.v1', loginFooter });
   });
-
-  socket.on('latency:report', ({ deviceId, latency }) => {
+  onRequest(socket, 'latency:report', ({ latency }) => {
     const conn = connections.get(socket.id);
-    if (!conn) return;
-    if (conn.currentRoom) {
-      socket.to(conn.currentRoom).emit('latency:update', { deviceId, latency });
+    if (!conn?.currentRoom || !Number.isFinite(latency) || latency < 0) return;
+    socket.to(conn.currentRoom).emit('latency:update', { userId: conn.userId, deviceId: conn.deviceId, latency });
+  });
+  onRequest(socket, 'user:updateNickname', ({ nickname }) => {
+    const trimmed = typeof nickname === 'string' ? nickname.trim() : '';
+    const conn = connections.get(socket.id);
+    if (!conn || !trimmed || trimmed.length > 16 || containsBlockedWord(trimmed)) {
+      return socket.emit(EVENTS.SERVER.ERROR, { event: 'user:updateNickname', message: '昵称无效或包含违规词汇' });
     }
-  });
-
-  socket.on('user:updateNickname', ({ nickname }) => {
-    const trimmed = (nickname || '').trim();
-    if (!trimmed || containsBlockedWord(trimmed)) return;
-    const conn = connections.get(socket.id);
-    if (!conn) return;
     conn.nickname = trimmed;
-    broadcastOnlineUsers(io);
-    if (conn.currentRoom) {
-      const { getRoom } = require('../../mediasoup/roomManager');
-      const room = getRoom(conn.currentRoom);
-      if (room) {
-        room.broadcast(conn.currentRoom, 'user:nickname-changed', {
-          userId: conn.userId,
-          deviceId: conn.deviceId,
-          nickname: conn.nickname,
-        });
-      }
+    const room = getRoom(conn.currentRoom);
+    const user = room?.getUser(socket.id);
+    if (user) {
+      user.nickname = trimmed;
+      room.broadcast(room.roomId, 'user:nickname-changed', {
+        userId: conn.userId, deviceId: conn.deviceId, nickname: trimmed,
+      });
     }
+    socket.emit('user:nickname-updated', { nickname: trimmed });
+    broadcastOnlineUsers(io);
   });
 
-  socket.on(EVENTS.CLIENT.USER_LOGOUT, () => {
-    endConnection(socket.id, io, 'leave');
-  });
-
-  socket.on('disconnect', (reason) => {
+  socket.on(EVENTS.CLIENT.USER_LOGOUT, () => endConnection(socket.id, io));
+  socket.on('disconnect', reason => {
     const conn = connections.get(socket.id);
-    if (conn) {
-      if (reason === 'client namespace disconnect') {
-        endConnection(socket.id, io, 'leave');
-        return;
-      }
-      conn.disconnected = true;
-      conn.disconnectedAt = Date.now();
-      broadcastOnlineUsers(io);
-      clearReconnectTimer(conn);
-      clearReconnectNotifyTimer(conn);
-      conn.reconnectNotifyTimer = setTimeout(() => {
-        const current = connections.get(socket.id);
-        if (!current || !current.disconnected) return;
-        current.reconnectNotifyTimer = null;
-        notifyUserReconnecting(socket.id, current);
-      }, FAST_RECONNECT_MS + 100);
-      conn.reconnectTimer = setTimeout(() => {
-        finalizeDisconnectedConnection(socket.id, io);
-      }, RECONNECT_GRACE_MS);
+    if (!conn) return;
+    if (reason === 'server shutting down') {
+      clearReconnectTimers(conn);
+      removeAdmin(socket.id);
+      connections.delete(socket.id);
       return;
     }
-    if (conn && conn.currentRoom) {
-      const { getRoom } = require('../../mediasoup/roomManager');
-      const room = getRoom(conn.currentRoom);
-      if (room) {
-        room.removeUser(socket.id);
-        room.removeVcState(conn.deviceId);
-
-        const producers = room.getProducersForUser(socket.id);
-        const hadProducers = producers.length > 0;
-
-        for (const p of producers) {
-          const producerInfo = room.removeProducer(p.producerId);
-          if (producerInfo?.instance) {
-            try { producerInfo.instance.close(); } catch (e) { /* ignore */ }
-          }
-          room.removeConsumersForProducer(p.producerId);
-          room.broadcast(conn.currentRoom, EVENTS.SERVER.PRODUCER_CLOSED, {
-            producerId: p.producerId,
-            userId: conn.userId,
-            deviceId: conn.deviceId,
-            reason: 'disconnect',
-          });
-        }
-
-        if (hadProducers) {
-          room.broadcast(conn.currentRoom, EVENTS.SERVER.USER_LEFT, {
-            userId: conn.userId,
-            deviceId: conn.deviceId,
-            nickname: conn.nickname,
-            reason: 'disconnect',
-          });
-        }
-
-        const transportsToRemove = [];
-        for (const [tid, t] of room.transports) {
-          if (t.appData.socketId === socket.id) {
-            transportsToRemove.push(tid);
-          }
-        }
-        for (const tid of transportsToRemove) {
-          const t = room.getTransport(tid);
-          try { t?.close(); } catch (e) { /* ignore */ }
-          room.removeTransport(tid);
-        }
-
-        if (room.users.size === 0) {
-          const { refreshActivity, getAllChannels } = require('../../services/channelService');
-          refreshActivity(conn.currentRoom).catch(() => {});
-          const { startAutoDelete } = require('./roomHandler');
-          getAllChannels().then(async chs => {
-            const ch = chs.find(c => c.roomId === conn.currentRoom);
-            if (ch?.type === 'user') await startAutoDelete(conn.currentRoom, io);
-          }).catch((e) => console.error('[AutoDelete] Error in disconnect:', e));
-        }
-      }
-      const { broadcastAllRoomOnlineCounts } = require('../../mediasoup/roomManager');
-      broadcastAllRoomOnlineCounts(io);
+    if (reason === 'client namespace disconnect' || reason === 'server namespace disconnect') {
+      endConnection(socket.id, io);
+      return;
     }
-
-    const { removeAdmin } = require('../../services/adminService');
-    removeAdmin(socket.id);
-    connections.delete(socket.id);
+    conn.disconnected = true;
+    broadcastOnlineUsers(io);
+    clearReconnectTimers(conn);
+    conn.reconnectNotifyTimer = setTimeout(() => {
+      const room = getRoom(conn.currentRoom);
+      const user = room?.getUser(socket.id);
+      if (!conn.disconnected || !user || !room.getProducersForUser(socket.id).length) return;
+      user.reconnecting = true;
+      room.broadcast(room.roomId, EVENTS.SERVER.USER_RECONNECTING, user);
+    }, FAST_RECONNECT_MS);
+    conn.reconnectTimer = setTimeout(() => {
+      if (conn.disconnected) endConnection(socket.id, io);
+    }, RECONNECT_GRACE_MS);
+    conn.reconnectNotifyTimer.unref();
+    conn.reconnectTimer.unref();
   });
 }
 

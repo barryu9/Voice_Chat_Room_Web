@@ -1,30 +1,44 @@
-const { createUserChannel, getUserChannelCount, updateUserChannel, deleteUserChannel, getAllChannels, serializeChannels } = require('../../services/channelService');
-const { createRoom, removeRoom, destroyRoom, getRooms, getRoom } = require('../../mediasoup/roomManager');
+const { onRequest } = require('../request');
+const { openNewRoom, createUserChannel, getUserChannelCount, updateUserChannel, deleteUserChannel, getAllChannels, serializeChannels } = require('../../services/channelService');
+const { removeRoom, getRoom } = require('../../mediasoup/roomManager');
 const { getConnection } = require('./connection');
 const { containsBlockedWord } = require('../../utils/blockedWords');
-const { getConfig } = require('../../services/configService');
+const { getUserChannelConfig } = require('../../services/configService');
+const creatingDevices = new Set();
 const { leaveCurrentRoom } = require('./roomHandler');
 
 function handleUserChannelEvents(socket, io) {
 
-  socket.on('user:channel-create', async (data) => {
+  onRequest(socket, 'user:channel-create', async (data) => {
     const conn = getConnection(socket.id);
     if (!conn) return;
 
-    if (!(await getConfig('config:user_channel_enabled'))) {
+    if (creatingDevices.has(conn.deviceId)) {
+      socket.emit('user:channel-error', { event: 'user:channel-create', message: '频道正在创建，请勿重复提交' });
+      return;
+    }
+    creatingDevices.add(conn.deviceId);
+    try {
+      await createForUser(conn, data);
+    } finally {
+      creatingDevices.delete(conn.deviceId);
+    }
+  });
+
+  async function createForUser(conn, data) {
+    const { maxNameLen, maxPerDevice, maxUsers, allowedBitrates, enabled } = await getUserChannelConfig();
+    if (!enabled) {
       socket.emit('user:channel-error', { message: '临时频道功能已被管理员关闭' });
       return;
     }
 
-    const maxPerDevice = await getConfig('config:user_channel_max_per_device');
     const count = await getUserChannelCount(conn.deviceId);
     if (count >= maxPerDevice) {
       socket.emit('user:channel-error', { message: `最多只能创建 ${maxPerDevice} 个频道` });
       return;
     }
 
-    const maxNameLen = await getConfig('config:user_channel_max_name_len');
-    if (!data.name || data.name.trim().length === 0 || data.name.trim().length > maxNameLen) {
+    if (typeof data.name !== 'string' || data.name.trim().length === 0 || data.name.trim().length > maxNameLen) {
       socket.emit('user:channel-error', { message: `频道名需为 1-${maxNameLen} 个字符` });
       return;
     }
@@ -34,16 +48,16 @@ function handleUserChannelEvents(socket, io) {
       return;
     }
 
-    const maxUsers = await getConfig('config:user_channel_max_users');
-    const bitrates = (await getConfig('config:user_channel_allowed_bitrates')).toString().split(',').map(Number);
+    const bitrates = String(allowedBitrates).split(',').map(Number);
     if (data.audioBitrate && !bitrates.includes(data.audioBitrate)) {
       data.audioBitrate = bitrates[0] || 48;
     }
 
     try {
+      if (getConnection(socket.id) !== conn || !socket.connected) return;
       const ch = await createUserChannel({
         name: data.name.trim(),
-        maxUsers: Math.max(2, Math.min(Number(data.maxUsers) || 10, Number(maxUsers))),
+        maxUsers: Math.max(2, Math.min(Math.floor(Number(data.maxUsers) || 10), maxUsers)),
         audioBitrate: data.audioBitrate || bitrates[0] || 48,
         password: data.password || '',
         voiceChangerEnabled: data.voiceChangerEnabled !== false,
@@ -52,11 +66,13 @@ function handleUserChannelEvents(socket, io) {
         creatorDeviceId: conn.deviceId,
       });
 
-      const room = createRoom(ch.roomId, ch.name, ch.maxUsers, ch.audioBitrate, io);
-      await room.init();
+      const room = await openNewRoom(ch, io);
 
+      if (!socket.connected || getConnection(socket.id) !== conn) {
+        await require('./roomHandler').startAutoDelete(ch.roomId, io);
+        return;
+      }
       // Auto-join creator
-      const { leaveCurrentRoom } = require('./roomHandler');
       if (conn.currentRoom) leaveCurrentRoom(socket, io);
       conn.currentRoom = ch.roomId;
       room.addUser(socket.id, { socketId: socket.id, userId: conn.userId, nickname: conn.nickname, deviceId: conn.deviceId });
@@ -64,7 +80,7 @@ function handleUserChannelEvents(socket, io) {
       const { refreshActivity } = require('../../services/channelService');
       refreshActivity(ch.roomId).catch(() => {});
 
-      // Notify frontend to navigate into room
+      require('./connection').broadcastOnlineUsers(io);
       const { EVENTS } = require('../events');
       const { broadcastAllRoomOnlineCounts } = require('../../mediasoup/roomManager');
       broadcastAllRoomOnlineCounts(io);
@@ -78,28 +94,26 @@ function handleUserChannelEvents(socket, io) {
     } catch (e) {
       socket.emit('user:channel-error', { message: '创建失败' });
     }
-  });
+  }
 
-  socket.on('user:channel-update', async (data) => {
+  onRequest(socket, 'user:channel-update', async (data) => {
     const conn = getConnection(socket.id);
     if (!conn) return;
 
-    if (!(await getConfig('config:user_channel_enabled'))) {
+    if (typeof data.roomId !== 'string') throw new Error('频道 ID 无效');
+    const { maxNameLen, maxUsers, allowedBitrates, enabled } = await getUserChannelConfig();
+    if (!enabled) {
       socket.emit('user:channel-error', { message: '临时频道功能已被管理员关闭' });
       return;
     }
 
     const { isAdmin } = require('../../services/adminService');
-    const isOwner = await (async () => {
-      if (isAdmin(socket.id)) return true;
-      const chs = await getAllChannels();
-      const ch = chs.find(c => c.roomId === data.roomId);
-      return ch?.creatorDeviceId === conn.deviceId;
-    })();
+    const isOwner = isAdmin(socket.id) || await require('../../models/Channel').exists({
+      type: 'user', roomId: data.roomId, creatorUserId: conn.userId,
+    });
     if (!isOwner) { socket.emit('user:channel-error', { message: '无权限修改' }); return; }
 
-    const maxNameLen = await getConfig('config:user_channel_max_name_len');
-    if (data.name && (data.name.trim().length === 0 || data.name.trim().length > maxNameLen)) {
+    if (data.name !== undefined && (typeof data.name !== 'string' || data.name.trim().length === 0 || data.name.trim().length > maxNameLen)) {
       socket.emit('user:channel-error', { message: `频道名需为 1-${maxNameLen} 个字符` });
       return;
     }
@@ -108,7 +122,6 @@ function handleUserChannelEvents(socket, io) {
       return;
     }
 
-    const maxUsers = Number(await getConfig('config:user_channel_max_users'));
     if (data.maxUsers !== undefined) {
       const requestedMaxUsers = Number(data.maxUsers);
       if (!Number.isInteger(requestedMaxUsers) || requestedMaxUsers < 2 || requestedMaxUsers > maxUsers) {
@@ -117,13 +130,13 @@ function handleUserChannelEvents(socket, io) {
       }
     }
 
-    const bitrates = (await getConfig('config:user_channel_allowed_bitrates')).toString().split(',').map(Number);
+    const bitrates = String(allowedBitrates).split(',').map(Number);
     if (data.audioBitrate !== undefined && !bitrates.includes(Number(data.audioBitrate))) {
       socket.emit('user:channel-error', { message: '不支持该音质设置' });
       return;
     }
 
-    const deviceId = isAdmin(socket.id) ? null : conn.deviceId;
+    const userId = isAdmin(socket.id) ? null : conn.userId;
     const updates = {
       name: data.name?.trim(),
       maxUsers: data.maxUsers === undefined ? undefined : Number(data.maxUsers),
@@ -131,7 +144,7 @@ function handleUserChannelEvents(socket, io) {
       password: data.password,
       voiceChangerEnabled: data.voiceChangerEnabled,
     };
-    const ch = await updateUserChannel(data.roomId, deviceId, updates);
+    const ch = await updateUserChannel(data.roomId, userId, updates);
     if (!ch) {
       socket.emit('user:channel-error', { message: '无法修改' });
       return;
@@ -149,7 +162,7 @@ function handleUserChannelEvents(socket, io) {
     socket.emit('user:channel-updated', { roomId: data.roomId });
   });
 
-  socket.on('user:channel-delete', async (data) => {
+  onRequest(socket, 'user:channel-delete', async (data) => {
     const conn = getConnection(socket.id);
     if (!conn) return;
 
@@ -159,13 +172,14 @@ function handleUserChannelEvents(socket, io) {
     const ch = channels.find(c => {
       if (c.roomId !== data.roomId || c.type !== 'user') return false;
       if (isAdmin(socket.id)) return true;
-      return c.creatorDeviceId === conn.deviceId;
+      return c.creatorUserId === conn.userId;
     });
     if (!ch) {
       socket.emit('user:channel-error', { message: '无权限删除' });
       return;
     }
 
+    if (!await deleteUserChannel(data.roomId)) throw new Error('频道不存在');
     const room = getRoom(data.roomId);
     if (room) {
       const usersToKick = [...room.users.entries()];
@@ -173,15 +187,12 @@ function handleUserChannelEvents(socket, io) {
         const targetSocket = io.sockets.sockets.get(sid);
         if (targetSocket) {
           leaveCurrentRoom(targetSocket, io);
-          if (sid !== socket.id) {
-            const msg = isAdmin(socket.id) ? '频道已被管理员删除' : '频道已被创建者删除';
-            targetSocket.emit('room:closed', { roomId: data.roomId, message: msg });
-          }
+          const msg = isAdmin(socket.id) ? '频道已被管理员删除' : '频道已被创建者删除';
+          targetSocket.emit('room:closed', { roomId: data.roomId, message: msg });
         }
       }
     }
 
-    await deleteUserChannel(data.roomId);
     removeRoom(data.roomId);
     if (room) await room.close();
 

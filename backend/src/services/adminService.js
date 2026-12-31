@@ -17,8 +17,8 @@ function authenticate(password, socketId, _deviceId) {
   if (password === config.ADMIN_PASSWORD) {
     const { getConnection } = require('../socket/handlers/connection');
     const conn = getConnection(socketId);
-    const userId = conn?.userId || socketId;
-    adminUserIds.add(userId);
+    if (!conn || conn.disconnected) return false;
+    adminUserIds.add(conn.userId);
     return true;
   }
   return false;

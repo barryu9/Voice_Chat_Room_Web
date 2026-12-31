@@ -1,5 +1,32 @@
+const { encodePassword } = require('./channelPassword');
 const Channel = require('../models/Channel');
-const { createRoom, destroyRoom } = require('../mediasoup/roomManager');
+const { createRoom, getRoom, removeRoom } = require('../mediasoup/roomManager');
+
+function validateChannel(data) {
+  if (typeof data.roomId !== 'string' || !data.roomId.trim() || data.roomId.length > 64 ||
+      (data.name !== undefined && (typeof data.name !== 'string' || !data.name.trim() || data.name.length > 64)) ||
+      (data.audioBitrate !== undefined && ![24, 32, 48, 64, 96, 128].includes(data.audioBitrate)) ||
+      (data.maxUsers !== undefined && (!Number.isInteger(data.maxUsers) || data.maxUsers < 2 || data.maxUsers > 100)) ||
+      (data.sortOrder !== undefined && !Number.isSafeInteger(data.sortOrder)) ||
+      (data.voiceChangerEnabled !== undefined && typeof data.voiceChangerEnabled !== 'boolean')) {
+    throw new Error('频道参数无效');
+  }
+}
+
+// A new channel is only usable when its SFU router has been created too.
+async function openNewRoom(channel, io) {
+  const room = createRoom(channel.roomId, channel.name, channel.maxUsers, channel.audioBitrate, io);
+  room.type = channel.type;
+  try {
+    await room.init();
+    return room;
+  } catch (error) {
+    if (getRoom(room.roomId) === room) removeRoom(room.roomId);
+    await room.close();
+    await Channel.deleteOne({ _id: channel._id });
+    throw error;
+  }
+}
 
 async function initChannels(io) {
   const channels = await Channel.find({}).lean();
@@ -14,7 +41,9 @@ async function initChannels(io) {
 
   for (const ch of allChannels) {
     const room = createRoom(ch.roomId, ch.name, ch.maxUsers, ch.audioBitrate, io);
+    room.type = ch.type;
     await room.init();
+    if (ch.type === 'user') await require('../socket/handlers/roomHandler').startAutoDelete(ch.roomId, io);
   }
 
   console.log(`[Channel] Loaded ${allChannels.length} channels from DB`);
@@ -31,7 +60,9 @@ function serializeChannel(channel) {
   const hasPassword = !!plain.password;
   delete plain.password;
   delete plain.passwordText;
-  return { ...plain, hasPassword };
+  delete plain.creatorDeviceId;
+  const room = getRoom(plain.roomId);
+  return { ...plain, hasPassword, onlineCount: room?.users.size ?? 0, voiceCount: room?.getVoiceUserCount() ?? 0 };
 }
 
 function serializeChannels(channels) {
@@ -39,6 +70,7 @@ function serializeChannels(channels) {
 }
 
 async function createChannel(data) {
+  validateChannel(data);
   const existing = await Channel.findOne({ name: data.name }).lean();
   if (existing) throw new Error('频道名已存在');
 
@@ -54,15 +86,20 @@ async function createChannel(data) {
     maxUsers: data.maxUsers || 20,
     sortOrder,
     audioBitrate: data.audioBitrate ?? 48,
-    password: data.password || '',
-    passwordText: data.passwordText || '',
+    password: await encodePassword(data.password),
     voiceChangerEnabled: data.voiceChangerEnabled !== false,
   });
   return channel;
 }
 
 async function updateChannel(roomId, updates) {
-  const setFields = { ...updates };
+  if (typeof roomId !== 'string') throw new Error('频道 ID 无效');
+  validateChannel({ ...updates, roomId: updates.newRoomId ?? roomId });
+  const setFields = Object.fromEntries(Object.entries(updates).filter(([, value]) => value !== undefined));
+  if (updates.password !== undefined) {
+    setFields.password = await encodePassword(updates.password);
+    setFields.passwordText = '';
+  }
   const newRoomId = setFields.newRoomId;
   delete setFields.newRoomId;
 
@@ -78,18 +115,13 @@ async function updateChannel(roomId, updates) {
   const channel = await Channel.findOneAndUpdate(
     { roomId },
     { $set: setFields },
-    { new: true }
+    { returnDocument: 'after', runValidators: true }
   ).lean();
   return channel;
 }
 
 async function deleteChannel(roomId) {
-  const channel = await Channel.findOne({ roomId });
-  if (!channel) return null;
-  if (channel.isDefault) throw new Error('Cannot delete default channel');
-  await Channel.deleteOne({ roomId });
-  await destroyRoom(roomId);
-  return channel;
+  return Channel.findOneAndDelete({ roomId, isDefault: { $ne: true } }).lean();
 }
 
 async function getAnnouncement() {
@@ -108,8 +140,13 @@ async function getAnnouncements() {
   const SiteSettings = require('../models/SiteSettings');
   const doc = await SiteSettings.findOne({ key: 'announcements' });
   if (!doc?.value) return [];
-  const list = JSON.parse(doc.value);
-  return list.filter((a) => a.active);
+  try {
+    const list = JSON.parse(doc.value);
+    return Array.isArray(list) ? list.filter(a => a?.active && typeof a.message === 'string') : [];
+  } catch {
+    console.warn('[Channel] Invalid announcements, skipping public display');
+    return [];
+  }
 }
 
 async function getSetting(key) {
@@ -119,6 +156,9 @@ async function getSetting(key) {
 }
 
 async function reorderChannels(items) {
+  if (!items.every(item => typeof item?.roomId === 'string' && Number.isSafeInteger(item.sortOrder))) {
+    throw new Error('频道排序无效');
+  }
   await Promise.all(
     items.map(({ roomId, sortOrder }) =>
       Channel.updateOne({ roomId }, { $set: { sortOrder } })
@@ -137,8 +177,7 @@ async function createUserChannel(data) {
     maxUsers: data.maxUsers || 10,
     sortOrder: 99999,
     audioBitrate: data.audioBitrate || 48,
-    password: data.password || '',
-    passwordText: data.passwordText || '',
+    password: await encodePassword(data.password),
     type: 'user',
     creatorUserId: data.creatorUserId,
     creatorNickname: data.creatorNickname,
@@ -154,22 +193,29 @@ async function getUserChannelCount(deviceId) {
 }
 
 async function getUserChannelsByDevice(deviceId) {
-  return Channel.find({ type: 'user' }).lean();
+  return Channel.find({ type: 'user', creatorDeviceId: deviceId }).lean();
 }
 
-async function updateUserChannel(roomId, deviceId, updates) {
-  const query = deviceId
-    ? { roomId, type: 'user', creatorDeviceId: deviceId }
+async function updateUserChannel(roomId, userId, updates) {
+  validateChannel({ ...updates, roomId });
+  const query = userId
+    ? { roomId, type: 'user', creatorUserId: userId }
     : { roomId, type: 'user' };
   const ch = await Channel.findOne(query);
   if (!ch) return null;
   const setFields = {};
-  if (updates.name !== undefined) setFields.name = updates.name;
+  if (updates.name !== undefined) {
+    if (await Channel.exists({ name: updates.name, roomId: { $ne: roomId } })) throw new Error('频道名已存在');
+    setFields.name = updates.name;
+  }
   if (updates.maxUsers !== undefined) setFields.maxUsers = updates.maxUsers;
   if (updates.audioBitrate !== undefined) setFields.audioBitrate = updates.audioBitrate;
-  if (updates.password !== undefined) setFields.password = updates.password;
+  if (updates.password !== undefined) {
+    setFields.password = await encodePassword(updates.password);
+    setFields.passwordText = '';
+  }
   if (updates.voiceChangerEnabled !== undefined) setFields.voiceChangerEnabled = updates.voiceChangerEnabled;
-  return Channel.findOneAndUpdate({ roomId }, { $set: setFields }, { new: true }).lean();
+  return Channel.findOneAndUpdate(query, { $set: setFields }, { returnDocument: 'after', runValidators: true }).lean();
 }
 
 async function refreshActivity(roomId) {
@@ -177,11 +223,11 @@ async function refreshActivity(roomId) {
 }
 
 async function deleteUserChannel(roomId) {
-  await Channel.deleteOne({ roomId, type: 'user' });
+  return Channel.findOneAndDelete({ roomId, type: 'user' }).lean();
 }
 
 module.exports = {
-  initChannels, getAllChannels, createChannel, reorderChannels,
+  initChannels, openNewRoom, getAllChannels, createChannel, reorderChannels,
   updateChannel, deleteChannel, getAnnouncement, getSiteName, getAnnouncements, getSetting,
   createUserChannel, getUserChannelCount, updateUserChannel, refreshActivity, deleteUserChannel, getUserChannelsByDevice,
   serializeChannel, serializeChannels,

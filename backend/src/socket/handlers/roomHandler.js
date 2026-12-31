@@ -1,60 +1,54 @@
-const { getRoom, getRooms, broadcastAllRoomOnlineCounts, removeRoom } = require('../../mediasoup/roomManager');
+const { onRequest } = require('../request');
+const { getRoom, broadcastAllRoomOnlineCounts, removeRoom } = require('../../mediasoup/roomManager');
 const { getConnection, broadcastOnlineUsers } = require('./connection');
 const { EVENTS } = require('../events');
 
-const autoDeleteTimers = new Map();
-
 async function startAutoDelete(roomId, io) {
-  clearAutoDelete(roomId);
   const room = getRoom(roomId);
-  if (!room || room.users.size > 0) return;
-
-  const { getConfig } = require('../../services/configService');
-  const minutes = Number(await getConfig('config:user_channel_auto_delete'));
-  const delayMs = Math.max(1, Number.isFinite(minutes) ? minutes : 10) * 60 * 1000;
-  const timer = setTimeout(async () => {
-    autoDeleteTimers.delete(roomId);
+  if (!room || room.deleting || room.users.size) return;
+  const { getConfig, getDurationMs } = require('../../services/configService');
+  const delayMs = getDurationMs(await getConfig('config:user_channel_auto_delete'));
+  if (getRoom(room.roomId) !== room || room.users.size || room.deleting) return;
+  clearAutoDelete(room.roomId);
+  room.autoDeleteTimer = setTimeout(async () => {
+    const id = room.roomId;
+    if (getRoom(id) !== room || room.users.size || room.deleting) return;
+    room.deleting = true;
     try {
-      const currentRoom = getRoom(roomId);
-      if (!currentRoom || currentRoom.users.size > 0) return;
-      console.log(`[AutoDelete] Deleting empty user channel ${roomId}...`);
       const { deleteUserChannel, getAllChannels, serializeChannels } = require('../../services/channelService');
-      await currentRoom.close();
-      await deleteUserChannel(roomId);
-      removeRoom(roomId);
+      if (!await deleteUserChannel(id) || getRoom(id) !== room) return;
+      removeRoom(id);
+      await room.close();
       io.emit('room:list', { rooms: serializeChannels(await getAllChannels()) });
-    } catch (e) {
-      console.error(`[AutoDelete] Failed to delete ${roomId}:`, e);
+    } catch (error) {
+      console.error('[AutoDelete]', error.message);
+    } finally {
+      if (getRoom(id) === room) room.deleting = false;
     }
   }, delayMs);
-  autoDeleteTimers.set(roomId, timer);
+  room.autoDeleteTimer.unref();
 }
 
 function clearAutoDelete(roomId) {
-  const timer = autoDeleteTimers.get(roomId);
-  if (timer) clearTimeout(timer);
-  autoDeleteTimers.delete(roomId);
+  const room = getRoom(roomId);
+  if (room) {
+    clearTimeout(room.autoDeleteTimer);
+    room.autoDeleteTimer = null;
+  }
 }
 
 function handleRoomEvents(socket, io) {
 
-  socket.on(EVENTS.CLIENT.ROOM_LIST, async (_, cb) => {
+  let joinVersion = 0;
+  onRequest(socket, EVENTS.CLIENT.ROOM_LIST, async (_, cb) => {
     const { getAllChannels, serializeChannels } = require('../../services/channelService');
-    const channels = await getAllChannels();
-    const rooms = getRooms();
-    const enriched = channels.map((ch) => {
-      const room = rooms.get(ch.roomId);
-      return {
-        ...ch,
-        onlineCount: room ? room.users.size : 0,
-        voiceCount: room ? room.getVoiceUserCount() : 0,
-      };
-    });
-    socket.emit(EVENTS.SERVER.ROOM_LIST, { rooms: serializeChannels(enriched) });
-    if (typeof cb === 'function') cb(serializeChannels(enriched));
+    const rooms = serializeChannels(await getAllChannels());
+    socket.emit(EVENTS.SERVER.ROOM_LIST, { rooms });
+    if (typeof cb === 'function') cb(rooms);
   });
 
-  socket.on(EVENTS.CLIENT.ROOM_JOIN, async ({ roomId, password }) => {
+  onRequest(socket, EVENTS.CLIENT.ROOM_JOIN, async ({ roomId, password }) => {
+    const joining = ++joinVersion;
     const conn = getConnection(socket.id);
     if (!conn) return;
 
@@ -74,23 +68,26 @@ function handleRoomEvents(socket, io) {
     }
 
     const room = getRoom(roomId);
-    if (!room) {
-      socket.emit(EVENTS.SERVER.ERROR, { event: EVENTS.CLIENT.ROOM_JOIN, message: 'Room not found' });
+    if (!room || room.deleting) {
+      socket.emit(EVENTS.SERVER.ERROR, { event: EVENTS.CLIENT.ROOM_JOIN, message: '频道不存在或已关闭' });
       return;
     }
 
-    if (room.isFull()) {
-      socket.emit(EVENTS.SERVER.ERROR, { event: EVENTS.CLIENT.ROOM_JOIN, message: 'Room is full' });
+    const ch = await require('../../models/Channel').findOne({ roomId }).lean();
+    if (!socket.connected || getConnection(socket.id) !== conn || joining !== joinVersion) return;
+    if (!ch || room !== getRoom(roomId) || !room.router || room.router.closed) {
+      socket.emit(EVENTS.SERVER.ERROR, { event: EVENTS.CLIENT.ROOM_JOIN, message: '频道不可用' });
       return;
     }
-
-    const { getAllChannels } = require('../../services/channelService');
-    const channels = await getAllChannels();
-    const ch = channels.find(c => c.roomId === roomId);
-    if (ch?.password && !isUserIdAdmin(conn.userId) && ch.creatorDeviceId !== conn.deviceId) {
+    const alreadyJoined = conn.currentRoom === roomId && room.users.has(socket.id);
+    if (!alreadyJoined && ch.password && !isUserIdAdmin(conn.userId) && ch.creatorUserId !== conn.userId) {
       const { getStatus, recordAttempt, lock, clear, MAX_ATTEMPTS } = require('../../services/passwordRateLimit');
       const { getConfig, getDurationMs } = require('../../services/configService');
 
+      if (typeof password !== 'string' || !password) {
+        socket.emit(EVENTS.SERVER.ERROR, { event: EVENTS.CLIENT.ROOM_JOIN, message: '请输入频道密码' });
+        return;
+      }
       const status = getStatus(roomId, conn.deviceId);
       if (status.locked) {
         const waitMin = Math.ceil(status.waitSeconds / 60);
@@ -101,10 +98,14 @@ function handleRoomEvents(socket, io) {
         return;
       }
 
-      if (!password || password !== ch.password) {
+      const { verifyPassword } = require('../../services/channelPassword');
+      const valid = await verifyPassword(password, ch.password);
+      if (getConnection(socket.id) !== conn || room !== getRoom(roomId) || joining !== joinVersion) return;
+      if (!valid) {
         const count = recordAttempt(roomId, conn.deviceId);
         if (count >= MAX_ATTEMPTS) {
           const cdMin = await getConfig('config:pwd_retry_cooldown');
+          if (getRoom(roomId) !== room || !socket.connected) return;
           lock(roomId, conn.deviceId, getDurationMs(cdMin));
           socket.emit(EVENTS.SERVER.ERROR, {
             event: EVENTS.CLIENT.ROOM_JOIN,
@@ -122,9 +123,17 @@ function handleRoomEvents(socket, io) {
       clear(roomId, conn.deviceId);
     }
 
-    if (conn.currentRoom) {
-      leaveCurrentRoom(socket, io);
+    // Check after the database read, in the same turn as seat assignment.
+    if (!socket.connected || getConnection(socket.id) !== conn || joining !== joinVersion) return;
+    if (room.deleting || room !== getRoom(roomId) || room.router.closed || isKicked(roomId, conn.deviceId) && !isUserIdAdmin(conn.userId)) {
+      socket.emit(EVENTS.SERVER.ERROR, { event: EVENTS.CLIENT.ROOM_JOIN, message: '频道不可用' });
+      return;
     }
+    if (!alreadyJoined && room.isFull()) {
+      socket.emit(EVENTS.SERVER.ERROR, { event: EVENTS.CLIENT.ROOM_JOIN, message: '频道人数已满' });
+      return;
+    }
+    if (conn.currentRoom && !alreadyJoined) leaveCurrentRoom(socket, io);
 
     conn.currentRoom = roomId;
     room.addUser(socket.id, { socketId: socket.id, userId: conn.userId, nickname: conn.nickname, deviceId: conn.deviceId });
@@ -147,14 +156,6 @@ function handleRoomEvents(socket, io) {
     }
     socket.emit(EVENTS.SERVER.ROOM_USERS, { roomId, users: voiceUsers, count: voiceUsers.length, vcStates: room.getVcStates() });
 
-    const { getAnnouncement, getSiteName, getAnnouncements } = require('../../services/channelService');
-    const announcement = await getAnnouncement();
-    const siteName = await getSiteName();
-    socket.emit(EVENTS.SERVER.ANNOUNCEMENT, { message: announcement, type: 'info', siteName });
-
-    const announcements = await getAnnouncements();
-    socket.emit(EVENTS.SERVER.ANNOUNCEMENTS_UPDATED, { announcements });
-
     for (const [pid, info] of room.producers) {
       if (info.socketId !== socket.id) {
         socket.emit(EVENTS.SERVER.NEW_PRODUCER, {
@@ -168,100 +169,63 @@ function handleRoomEvents(socket, io) {
 
     broadcastAllRoomOnlineCounts(io);
     broadcastOnlineUsers(io);
+
+    const { getAnnouncement, getSiteName, getAnnouncements } = require('../../services/channelService');
+    const [announcement, siteName, announcements] = await Promise.all([getAnnouncement(), getSiteName(), getAnnouncements()]);
+    if (conn.currentRoom !== roomId || joining !== joinVersion) return;
+    socket.emit(EVENTS.SERVER.ANNOUNCEMENT, { message: announcement, type: 'info', siteName });
+    socket.emit(EVENTS.SERVER.ANNOUNCEMENTS_UPDATED, { announcements });
   });
 
   // Voice changer status relay
-  socket.on(EVENTS.CLIENT.VC_STATUS, (data) => {
+  onRequest(socket, EVENTS.CLIENT.VC_STATUS, (data) => {
     const conn = getConnection(socket.id);
     if (!conn || !conn.currentRoom) return;
     const room = getRoom(conn.currentRoom);
     if (!room) return;
 
+    if (typeof data.enabled !== 'boolean' || (data.presetLabel != null && (typeof data.presetLabel !== 'string' || data.presetLabel.length > 64))) return;
     if (data.enabled) {
-      room.setVcState(conn.deviceId, { enabled: true, presetLabel: data.presetLabel || '' });
+      room.setVcState(conn.userId, { enabled: true, presetLabel: data.presetLabel || '' });
     } else {
-      room.removeVcState(conn.deviceId);
+      room.removeVcState(conn.userId);
     }
     room.broadcast(conn.currentRoom, EVENTS.SERVER.VC_STATUS, {
-      deviceId: conn.deviceId,
+      deviceId: conn.deviceId, userId: conn.userId,
       enabled: !!data.enabled,
       presetLabel: data.presetLabel || '',
     });
   });
 
   socket.on(EVENTS.CLIENT.ROOM_LEAVE, () => {
+    ++joinVersion;
     leaveCurrentRoom(socket, io);
   });
 }
 
 function leaveCurrentRoom(socket, io) {
-  const conn = getConnection(socket.id);
-  if (!conn || !conn.currentRoom) return;
+  removeFromRoom(getConnection(socket.id), io, 'leave');
+}
 
+function removeFromRoom(conn, io, reason) {
+  if (!conn?.currentRoom) return;
   const roomId = conn.currentRoom;
   const room = getRoom(roomId);
+  conn.currentRoom = null;
+  conn.recoveredVoice = false;
+  io.sockets.sockets.get(conn.socketId)?.leave(roomId);
   if (!room) return;
 
-  const producers = room.getProducersForUser(socket.id);
-  const hadProducers = producers.length > 0;
-
-  for (const p of producers) {
-    const info = room.removeProducer(p.producerId);
-    if (info?.instance) {
-      try { info.instance.close(); } catch (e) { /* ignore */ }
-    }
-    room.removeConsumersForProducer(p.producerId);
-    room.broadcast(roomId, EVENTS.SERVER.PRODUCER_CLOSED, {
-      producerId: p.producerId,
-      userId: conn.userId,
-      deviceId: conn.deviceId,
-      reason: 'leave',
-    });
-  }
-
-  const transportsToRemove = [];
-  for (const [tid, t] of room.transports) {
-    if (t.appData.socketId === socket.id) {
-      transportsToRemove.push(tid);
-    }
-  }
-  for (const tid of transportsToRemove) {
-    const t = room.getTransport(tid);
-    try { t?.close(); } catch (e) { /* ignore */ }
-    room.removeTransport(tid);
-  }
-
-  room.removeUser(socket.id);
-  room.removeVcState(conn.deviceId);
-  socket.leave(roomId);
-
-  if (hadProducers) {
-    room.broadcast(roomId, EVENTS.SERVER.USER_LEFT, {
-      userId: conn.userId,
-      deviceId: conn.deviceId,
-      nickname: conn.nickname,
-      reason: 'leave',
-    });
-  }
-
-  conn.currentRoom = null;
+  room.closeVoice(conn.socketId, reason);
+  room.removeUser(conn.socketId);
+  room.removeVcState(conn.userId);
   broadcastAllRoomOnlineCounts(io);
   broadcastOnlineUsers(io);
-
-  console.log(`[AutoDelete] leaveCurrentRoom: roomId=${roomId}, users.size=${room.users.size}`);
   if (room.users.size === 0) {
-    console.log(`[AutoDelete] Room ${roomId} is empty, checking channel type...`);
-    const { refreshActivity, getAllChannels } = require('../../services/channelService');
-    refreshActivity(roomId).catch(() => {});
-    getAllChannels().then(async chs => {
-      const ch = chs.find(c => c.roomId === roomId);
-      console.log(`[AutoDelete] Channel ${roomId} found:`, ch ? `type=${ch.type}` : 'NOT FOUND');
-      if (ch?.type === 'user') {
-        console.log(`[AutoDelete] Starting auto-delete for user channel ${roomId}`);
-        await startAutoDelete(roomId, io);
-      }
-    }).catch((e) => console.error('[AutoDelete] Error in leaveCurrentRoom:', e));
+    require('../../services/channelService').refreshActivity(roomId)
+      .catch(error => console.warn('[Room] Activity update failed', error.message));
+    if (room.type === 'user') startAutoDelete(roomId, io).catch(error => console.error('[AutoDelete]', error.message));
   }
 }
 
-module.exports = { handleRoomEvents, leaveCurrentRoom, startAutoDelete };
+module.exports = { handleRoomEvents, leaveCurrentRoom, removeFromRoom, startAutoDelete, clearAutoDelete };

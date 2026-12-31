@@ -2,12 +2,13 @@ const express = require('express');
 const http = require('http');
 const cors = require('cors');
 const config = require('./config/env');
-const { connectDB } = require('./config/db');
+const { connectDB, disconnectDB } = require('./config/db');
 const { initSocket } = require('./socket');
 const { initChannels } = require('./services/channelService');
-const { createWorker } = require('./mediasoup/mediasoupManager');
+const { getRooms, destroyRoom } = require('./mediasoup/roomManager');
+const { createWorker, getWorker } = require('./mediasoup/mediasoupManager');
 
-async function main() {
+async function startServer(port = config.PORT) {
   await connectDB();
 
   const app = express();
@@ -21,15 +22,36 @@ async function main() {
   const server = http.createServer(app);
   const io = initSocket(server);
 
-  await createWorker();
-  await initChannels(io);
+  async function close() {
+    await io.close();
+    await Promise.all([...getRooms().keys()].map(destroyRoom));
+    getWorker()?.close();
+    await disconnectDB();
+  }
 
-  server.listen(config.PORT, config.HOST, () => {
-    console.log(`[Server] Running on http://${config.HOST}:${config.PORT}`);
+  try {
+    await createWorker();
+    await initChannels(io);
+    await new Promise((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(port, config.HOST, resolve);
+    });
+    console.log(`[Server] Running on http://${config.HOST}:${server.address().port}`);
+    return { server, io, close };
+  } catch (error) {
+    await close();
+    throw error;
+  }
+}
+
+if (require.main === module) {
+  startServer().then(({ close }) => {
+    process.once('SIGTERM', close);
+    process.once('SIGINT', close);
+  }).catch(error => {
+    console.error('[Server] Fatal error:', error);
+    process.exit(1);
   });
 }
 
-main().catch((err) => {
-  console.error('[Server] Fatal error:', err);
-  process.exit(1);
-});
+module.exports = { startServer };

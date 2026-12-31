@@ -9,14 +9,22 @@ class Room {
     this.roomId = roomId;
     this.name = name;
     this.maxUsers = maxUsers;
-    this.audioBitrate = audioBitrate || 32;
+    this.type = 'fixed';
+    this.audioBitrate = audioBitrate || 48;
     this.router = null;
     this.audioObserver = null;
     this.producers = new Map();
     this.consumers = new Map();
     this.transports = new Map();
+    this.pendingTransports = new Map();
     this.users = new Map();
-    this.vcStates = new Map();    // deviceId → { enabled, presetLabel }
+    // Room-scoped restrictions follow renames and are released on deletion.
+    this.mutes = new Map();
+    this.kicks = new Map();
+    this.passwordAttempts = new Map();
+    this.autoDeleteTimer = null;
+    this.deleting = false;
+    this.vcStates = new Map();    // userId → { enabled, presetLabel }
     this.io = io;
   }
 
@@ -48,6 +56,44 @@ class Room {
 
   addTransport(transportId, transport) {
     this.transports.set(transportId, transport);
+    transport.observer.once('close', () => this.transports.delete(transportId));
+  }
+
+  ownedTransport(socketId, transportId, direction) {
+    const transport = this.transports.get(transportId);
+    if (!transport || transport.closed || transport.appData.socketId !== socketId) return null;
+    if (direction && transport.appData.direction !== direction) return null;
+    return transport;
+  }
+
+  // A voice session has a single mic and a single receive transport. Remove
+  // records before close() so transportclose callbacks cannot double-broadcast.
+  closeVoice(socketId, reason = 'leave') {
+    this.pendingTransports.delete(socketId);
+    const producers = this.getProducersForUser(socketId);
+    for (const { producerId, instance, userId, deviceId } of producers) {
+      this.removeProducer(producerId);
+      instance.close();
+      this.removeConsumersForProducer(producerId);
+      this.broadcast(this.roomId, EVENTS.SERVER.PRODUCER_CLOSED, { producerId, userId, deviceId, reason });
+    }
+    for (const [cid, info] of this.consumers) {
+      if (info.socketId !== socketId) continue;
+      this.removeConsumer(cid);
+      info.instance.close();
+    }
+    for (const [tid, transport] of this.transports) {
+      if (transport.appData.socketId !== socketId) continue;
+      this.removeTransport(tid);
+      transport.close();
+    }
+    if (!producers.length) return false;
+    const { userId, deviceId } = producers[0];
+    this.removeVcState(userId);
+    this.broadcast(this.roomId, EVENTS.SERVER.USER_LEFT, {
+      userId, deviceId, nickname: this.getUser(socketId)?.nickname, reason,
+    });
+    return true;
   }
 
   getTransport(transportId) {
@@ -85,14 +131,10 @@ class Room {
   }
 
   removeConsumersForProducer(producerId) {
-    const toRemove = [];
     for (const [cid, info] of this.consumers) {
-      if (info.producerId === producerId) {
-        toRemove.push(cid);
-      }
-    }
-    for (const cid of toRemove) {
+      if (info.producerId !== producerId) continue;
       this.consumers.delete(cid);
+      info.instance.close();
     }
   }
 
@@ -114,38 +156,24 @@ class Room {
     return voiceUsers.size;
   }
 
-  getUserByDeviceId(deviceId) {
-    for (const [, user] of this.users) {
-      if (user.deviceId === deviceId) return user;
-    }
-    return null;
-  }
-
-  getUserSocketByDeviceId(deviceId) {
-    for (const [sid, user] of this.users) {
-      if (user.deviceId === deviceId) return sid;
-    }
-    return null;
-  }
-
-  setVcState(deviceId, state) {
+  setVcState(userId, state) {
     if (state) {
-      this.vcStates.set(deviceId, state);
+      this.vcStates.set(userId, state);
     } else {
-      this.vcStates.delete(deviceId);
+      this.vcStates.delete(userId);
     }
   }
 
   getVcStates() {
     const states = {};
-    for (const [deviceId, state] of this.vcStates) {
-      states[deviceId] = state;
+    for (const [userId, state] of this.vcStates) {
+      states[userId] = state;
     }
     return states;
   }
 
-  removeVcState(deviceId) {
-    this.vcStates.delete(deviceId);
+  removeVcState(userId) {
+    this.vcStates.delete(userId);
   }
 
   broadcast(roomId, event, data) {
@@ -153,15 +181,22 @@ class Room {
   }
 
   async close() {
+    this.deleting = true;
+    clearTimeout(this.autoDeleteTimer);
+    for (const record of this.mutes.values()) clearTimeout(record.timer);
+    for (const record of this.kicks.values()) clearTimeout(record.timer);
+    this.mutes.clear();
+    this.kicks.clear();
+    this.passwordAttempts.clear();
+    this.pendingTransports.clear();
+    this.producers.clear();
+    this.consumers.clear();
     for (const [, transport] of this.transports) {
       try { transport.close(); } catch (e) { /* ignore */ }
     }
-    for (const [, producer] of this.producers) {
-      try { producer.instance?.close(); } catch (e) { /* ignore */ }
-    }
-    for (const [, consumer] of this.consumers) {
-      try { consumer.instance?.close(); } catch (e) { /* ignore */ }
-    }
+    this.transports.clear();
+    this.vcStates.clear();
+    this.users.clear();
     if (this.audioObserver) {
       try { this.audioObserver.close(); } catch (e) { /* ignore */ }
     }

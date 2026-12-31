@@ -14,16 +14,12 @@ async function isBanned(deviceId) {
 async function addBan(deviceId, nickname, reason, bannedBy) {
   const durMin = await getConfig('config:ban_duration');
   const expiresAt = new Date(Date.now() + getDurationMs(durMin));
-  try {
-    await Ban.findOneAndUpdate(
-      { deviceId },
-      { deviceId, nickname, reason, bannedBy: bannedBy || 'admin', expiresAt },
-      { upsert: true, new: true }
-    );
-    return true;
-  } catch (e) {
-    return false;
-  }
+  await Ban.findOneAndUpdate(
+    { deviceId },
+    { deviceId, nickname, reason, bannedBy: bannedBy || 'admin', expiresAt },
+    { upsert: true, returnDocument: 'after' }
+  );
+  return true;
 }
 
 async function removeBan(deviceId) {
@@ -32,7 +28,7 @@ async function removeBan(deviceId) {
 }
 
 async function getBanList() {
-  const bans = await Ban.find({}).lean();
+  const bans = await Ban.find({ $or: [{ expiresAt: null }, { expiresAt: { $gt: new Date() } }] }).lean();
   return bans.map((b) => ({
     ...b,
     remaining: b.expiresAt ? Math.max(0, new Date(b.expiresAt).getTime() - Date.now()) : 0,

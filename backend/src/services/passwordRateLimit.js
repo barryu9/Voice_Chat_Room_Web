@@ -1,27 +1,23 @@
 const MAX_ATTEMPTS = 5;
 
-const attempts = new Map();
-
-function getKey(roomId, deviceId) {
-  return `${roomId}:${deviceId}`;
-}
+const { getRoom } = require('../mediasoup/roomManager');
 
 function recordAttempt(roomId, deviceId) {
-  const key = getKey(roomId, deviceId);
-  const entry = attempts.get(key) || { count: 0, lockedUntil: 0 };
+  const attempts = getRoom(roomId).passwordAttempts;
+  const entry = attempts.get(deviceId) || { count: 0, lockedUntil: 0 };
   entry.count++;
-  attempts.set(key, entry);
+  attempts.set(deviceId, entry);
   return entry.count;
 }
 
 function lock(roomId, deviceId, cooldownMs) {
-  const key = getKey(roomId, deviceId);
-  attempts.set(key, { count: MAX_ATTEMPTS, lockedUntil: Date.now() + cooldownMs });
+  const attempts = getRoom(roomId).passwordAttempts;
+  attempts.set(deviceId, { count: MAX_ATTEMPTS, lockedUntil: Date.now() + cooldownMs });
 }
 
 function getStatus(roomId, deviceId) {
-  const key = getKey(roomId, deviceId);
-  const entry = attempts.get(key);
+  const attempts = getRoom(roomId).passwordAttempts;
+  const entry = attempts.get(deviceId);
   if (!entry) return { locked: false, remaining: MAX_ATTEMPTS, waitSeconds: 0 };
 
   if (entry.lockedUntil > Date.now()) {
@@ -30,7 +26,7 @@ function getStatus(roomId, deviceId) {
   }
 
   if (entry.lockedUntil > 0 && entry.lockedUntil <= Date.now()) {
-    attempts.delete(key);
+    attempts.delete(deviceId);
     return { locked: false, remaining: MAX_ATTEMPTS, waitSeconds: 0 };
   }
 
@@ -38,7 +34,7 @@ function getStatus(roomId, deviceId) {
 }
 
 function clear(roomId, deviceId) {
-  attempts.delete(getKey(roomId, deviceId));
+  getRoom(roomId)?.passwordAttempts.delete(deviceId);
 }
 
 module.exports = { recordAttempt, lock, getStatus, clear, MAX_ATTEMPTS };

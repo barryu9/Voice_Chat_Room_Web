@@ -22,7 +22,7 @@ async function connectDB() {
     console.log('[MongoDB] Connected successfully');
   } catch (err) {
     console.error('[MongoDB] Connection failed:', err.message);
-    process.exit(1);
+    throw err;
   }
 
   mongoose.connection.on('error', (err) => {
@@ -38,6 +38,7 @@ async function disconnectDB() {
   await mongoose.disconnect();
   if (memoryServer) {
     await memoryServer.stop();
+    memoryServer = null;
     console.log('[MongoDB] In-memory server stopped');
   }
 }
