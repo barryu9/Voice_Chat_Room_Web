@@ -1,6 +1,7 @@
 const { broadcastAllRoomOnlineCounts } = require('../../mediasoup/roomManager');
 const { memberRoom, onMediaRequest } = require('../../mediasoup/consumerManager');
 const { isUserMuted } = require('../../services/muteService');
+const { applyMicrophone } = require('../../services/microphoneService');
 const { getConnection, broadcastOnlineUsers } = require('./connection');
 const { EVENTS } = require('../events');
 
@@ -25,13 +26,12 @@ function handleProducerEvents(socket, io) {
       producer = await transport.produce({ kind, rtpParameters, paused: true });
       await room.audioObserver.addProducer({ producerId: producer.id });
       if (memberRoom(socket.id) !== room || transport.closed || producer.closed) throw new Error('Voice session ended');
-      const serverMuted = isUserMuted(room.roomId, conn.userId);
       const info = {
         instance: producer, socketId: socket.id, userId: conn.userId, deviceId: conn.deviceId,
-        kind, muted: serverMuted, selfMuted: muted === true || serverMuted,
+        kind, muted: false, selfMuted: true,
       };
       room.addProducer(producer.id, info);
-      if (!info.selfMuted) await producer.resume();
+      await applyMicrophone(room, info, muted === true, { publish: false });
       if (producer.closed || !room.getProducer(producer.id)) throw new Error('Producer closed');
     } catch (error) {
       if (producer) {
@@ -55,7 +55,7 @@ function handleProducerEvents(socket, io) {
     });
     conn.recoveredVoice = false;
     updatePresence();
-    return { producerId: producer.id };
+    return { producerId: producer.id, muted: room.getProducer(producer.id).selfMuted };
   });
 
   socket.on(EVENTS.CLIENT.PRODUCER_CLOSE, (data) => {
@@ -67,20 +67,15 @@ function handleProducerEvents(socket, io) {
     if (room.closeVoice(socket.id)) updatePresence();
   });
 
-  onMediaRequest(socket, EVENTS.CLIENT.USER_MUTE_SELF, null, async (room, { muted }) => {
+  onMediaRequest(socket, EVENTS.CLIENT.USER_MUTE_SELF, null, async (room, { producerId, muted, sequence }) => {
     if (typeof muted !== 'boolean') throw new Error('Invalid mute state');
-    const conn = getConnection(socket.id);
-    const activeMute = isUserMuted(room.roomId, conn.userId);
-    for (const { producerId } of room.getProducersForUser(socket.id)) {
-      const info = room.getProducer(producerId);
-      info.muted = activeMute;
-      info.selfMuted = muted || activeMute;
-      if (info.selfMuted) await info.instance.pause();
-      else await info.instance.resume();
-    }
-    room.broadcast(room.roomId, EVENTS.SERVER.SELF_MUTED, {
-      deviceId: conn.deviceId, userId: conn.userId, muted: muted || activeMute,
-    });
+    // Older clients send only { muted }. Never fall back to another producer
+    // for a scoped request, even after a rapid leave and rejoin.
+    const id = producerId === undefined && sequence === undefined
+      ? room.getProducersForUser(socket.id)[0]?.producerId : producerId;
+    const info = room.getProducer(id);
+    if (!info || info.socketId !== socket.id) throw new Error('Producer unavailable');
+    return applyMicrophone(room, info, muted, { sequence });
   });
 
   socket.on(EVENTS.CLIENT.EMOJI_SEND, (data) => {

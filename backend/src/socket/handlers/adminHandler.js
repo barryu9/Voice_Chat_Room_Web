@@ -3,6 +3,7 @@ const SiteSettings = require('../../models/SiteSettings');
 const mongoose = require('mongoose');
 const { isAdmin, authenticate, isUserIdAdmin, getSession, securityAction } = require('../../services/adminService');
 const { addBan, removeBan, getBanList } = require('../../services/banService');
+const { applyMicrophone } = require('../../services/microphoneService');
 const { muteUsers, unmuteUsers, getMutedList } = require('../../services/muteService');
 const { kickUser, unkickUser, getKickedList } = require('../../services/kickService');
 const { validSetting, getUserChannelConfig, getConfig, getDurationMs } = require('../../services/configService');
@@ -378,21 +379,16 @@ function handleAdminEvents(socket, io) {
     const { room, sid, user, targetSocket, byAdmin, duration } = target;
     const { userId } = user;
     const info = timed ? muteUsers(room.roomId, [userId], byAdmin, duration) : null;
-    for (const { producerId } of room.getProducersForUser(sid)) {
-      const producer = room.getProducer(producerId);
-      if (!producer?.instance) continue;
-      if (timed) producer.muted = true;
-      producer.selfMuted = true;
-      await producer.instance.pause();
-      if (room.users.get(sid)?.userId !== userId) return;
-      room.broadcast(room.roomId, EVENTS.SERVER.SELF_MUTED, { userId, muted: true });
-    }
+    // Silence the browser immediately as well, including any pending open.
+    const changes = room.getProducersForUser(sid).map(({ producerId }) =>
+      applyMicrophone(room, room.getProducer(producerId), true));
     if (info) {
       targetSocket.emit('user:server-muted', { userId, ...info, byAdmin });
       io.to(room.roomId).emit('user:server-muted-list', { muted: getMutedList(room.roomId) });
     } else {
       targetSocket.emit('temp-muted', { userId, byAdmin });
     }
+    await Promise.all(changes);
   }
 
   onRequest(socket, EVENTS.CLIENT.ADMIN_MUTE_TARGET, async data => {
