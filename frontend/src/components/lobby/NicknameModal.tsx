@@ -1,16 +1,13 @@
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useState, useEffect } from 'react';
 import { useUserStore, ConnectionState } from '../../stores/userStore';
 import { useRoomStore } from '../../stores/roomStore';
+import { submitAction } from '../../services/actionService';
 import { getSocket } from '../../services/socketService';
 import { EVENTS } from '../../utils/constants';
 import { setCookie } from '../../utils/cookies';
 import { containsBlockedWord } from '../../utils/blockedWords';
 import { TechBackground } from '../common/TechBackground';
 import { PreferencesModal } from '../common/SettingsPanel';
-
-interface NicknameModalProps {
-  onClose: () => void;
-}
 
 const connectionStatusConfig: Record<ConnectionState, { text: string; color: string; icon: string }> = {
   connecting:   { text: '正在连接服务器...',       color: 'text-yellow-400', icon: '⟳' },
@@ -20,13 +17,13 @@ const connectionStatusConfig: Record<ConnectionState, { text: string; color: str
   failed:       { text: '无法连接服务器，请检查网络', color: 'text-red-400',   icon: '✕' },
 };
 
-export const NicknameModal: React.FC<NicknameModalProps> = ({ onClose }) => {
+export const NicknameModal: React.FC = () => {
   const [nickname, setNickname] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [showPreferences, setShowPreferences] = useState(false);
   const deviceId = useUserStore((s) => s.deviceId);
-  const setLogin = useUserStore((s) => s.setLogin);
+  const notification = useRoomStore((s) => s.notification);
   const siteName = useRoomStore((s) => s.siteName);
   const version = useRoomStore((s) => s.version);
   const loginFooter = useRoomStore((s) => s.loginFooter);
@@ -43,20 +40,29 @@ export const NicknameModal: React.FC<NicknameModalProps> = ({ onClose }) => {
 
   useEffect(() => {
     getSocket()?.emit('site:info');
-    const onErr = (data: any) => setError(data.message || '登录失败');
-    getSocket()?.on(EVENTS.SERVER.LOGIN_ERROR, onErr);
-    const existing = useRoomStore.getState().notification;
-    if (existing && existing.includes('登录')) {
-      setError(existing);
-      useRoomStore.getState().setNotification('');
-    }
-    return () => { getSocket()?.off(EVENTS.SERVER.LOGIN_ERROR, onErr); };
   }, []);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  useEffect(() => {
+    if (notification.startsWith('登录失败') || notification.startsWith('你已被封禁')) {
+      setError(notification);
+      useRoomStore.getState().setNotification('');
+    }
+  }, [notification]);
+
+  // Server-initiated disconnects stop Socket.IO's automatic reconnect loop.
+  // Let the user retry after a restriction expires, with the same device ID.
+  const reconnect = useCallback(() => {
+    const socket = getSocket();
+    if (!socket || socket.connected) return;
+    setError('');
+    useUserStore.getState().setConnectionState('connecting', 0);
+    socket.connect();
+  }, []);
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = nickname.trim();
-    if (!trimmed || !deviceId) return;
+    if (!trimmed || !deviceId || loading || connectionState !== 'connected') return;
 
     if (containsBlockedWord(trimmed)) {
       setError('昵称包含违规词汇，请修改');
@@ -65,31 +71,15 @@ export const NicknameModal: React.FC<NicknameModalProps> = ({ onClose }) => {
 
     setError('');
     setLoading(true);
-    const socket = getSocket();
-    if (!socket?.connected) {
+    try {
+      await submitAction(EVENTS.CLIENT.USER_LOGIN, { nickname: trimmed, deviceId }, EVENTS.SERVER.LOGIN_SUCCESS);
+      // The global success listener has already populated the session.
+      setCookie('vc_nickname', useUserStore.getState().nickname);
+    } catch (error) {
+      setError((error as Error).message);
+    } finally {
       setLoading(false);
-      return;
     }
-
-    const onSuccess = (data: any) => {
-      setLogin(data.userId, data.nickname, data.deviceId);
-      setCookie('vc_nickname', data.nickname);
-      setLoading(false);
-      onClose();
-    };
-
-    const onError = (data: any) => {
-      setError(data.message || '登录失败');
-      setLoading(false);
-    };
-
-    socket.once(EVENTS.SERVER.LOGIN_SUCCESS, onSuccess);
-    socket.once(EVENTS.SERVER.LOGIN_ERROR, onError);
-
-    socket.emit(EVENTS.CLIENT.USER_LOGIN, {
-      nickname: trimmed,
-      deviceId,
-    });
   };
 
   return (
@@ -121,38 +111,33 @@ export const NicknameModal: React.FC<NicknameModalProps> = ({ onClose }) => {
             </div>
 
             <div className={`flex items-center gap-2 text-xs ${statusColor} justify-center`}>
-                <span className={connectionState === 'reconnecting' || connectionState === 'connecting' ? 'animate-spin inline-block' : ''}>
-                  {statusIcon}
-                </span>
-                <span>
-                  {connectionState === 'reconnecting' && reconnectAttempt > 0 && !isLoginError
-                    ? `${statusText} (${reconnectAttempt}/120)`
-                    : statusText}
-                </span>
-              </div>
+              <span className={connectionState === 'reconnecting' || connectionState === 'connecting' ? 'animate-spin inline-block' : ''}>
+                {statusIcon}
+              </span>
+              <span>
+                {connectionState === 'reconnecting' && reconnectAttempt > 0 && !isLoginError
+                  ? `${statusText} (${reconnectAttempt}/120)`
+                  : statusText}
+              </span>
+            </div>
 
+            {connectionState === 'failed' ? (
+              <button type="button" onClick={reconnect} className="w-full bg-primary-600 hover:bg-primary-500 text-white font-medium py-3 rounded-xl">
+                重新连接
+              </button>
+            ) : (
               <button
                 type="submit"
-                disabled={
-                  !nickname.trim() ||
-                  !deviceId ||
-                  loading ||
-                  connectionState === 'connecting' ||
-                  connectionState === 'failed' ||
-                  isLoginError
-                }
+                disabled={!nickname.trim() || !deviceId || loading || connectionState !== 'connected'}
                 className="w-full bg-primary-600 hover:bg-primary-500 disabled:bg-gray-700 disabled:text-gray-500 text-white font-medium py-3 rounded-xl transition-all active:scale-[0.98]"
               >
                 {loading
                   ? '连接中...'
-                  : isLoginError
-                    ? '无法登录'
-                    : connectionState === 'failed'
-                      ? '服务器不可用'
-                      : connectionState === 'connecting' || connectionState === 'reconnecting'
-                        ? '等待连接...'
-                        : '进入聊天室'}
+                  : connectionState !== 'connected'
+                    ? '等待连接...'
+                    : isLoginError ? '重新登录' : '进入聊天室'}
               </button>
+            )}
           </form>
         </div>
 

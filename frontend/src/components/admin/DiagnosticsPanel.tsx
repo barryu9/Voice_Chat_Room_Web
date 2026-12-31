@@ -8,6 +8,8 @@ interface DiagnosticsData {
   memory: { rss: number; heapUsed: number; heapTotal: number };
   socketCount: number;
   workerPid: number | null;
+  workerResponseMs: number | null;
+  protocols?: { udp: number; tcp: number; pending: number };
   databaseState: number;
   totals: { rooms: number; roomUsers: number; voiceUsers: number; transports: number; producers: number; consumers: number };
   rooms: Array<{ roomId: string; name: string; users: number; voiceUsers: number; transports: number; producers: number; consumers: number }>;
@@ -29,7 +31,7 @@ export const DiagnosticsPanel: React.FC = () => {
 
   const refresh = useCallback(() => {
     const socket = getSocket();
-    if (!socket) { setError('连接已断开'); return; }
+    if (!socket?.connected) { setError('连接已断开'); return; }
     socket.emit(EVENTS.CLIENT.ADMIN_DIAGNOSTICS_GET);
   }, []);
 
@@ -67,6 +69,12 @@ export const DiagnosticsPanel: React.FC = () => {
         <div className="glass-card p-4 grid grid-cols-2 gap-3 text-sm">
           <p className="text-gray-400">运行时长 <span className="text-white ml-1">{formatDuration(data.uptimeSeconds)}</span></p>
           <p className="text-gray-400">Mediasoup Worker <span className="text-white ml-1">{data.workerPid ?? '未就绪'}</span></p>
+          <p className="text-gray-400">媒体进程响应 <span className={data.workerResponseMs == null ? 'text-yellow-400' : 'text-white'}>
+            {data.workerResponseMs == null ? '超时或未就绪' : data.workerResponseMs + ' ms'}</span></p>
+          <p className="text-gray-400">数据库 <span className={data.databaseState === 1 ? 'text-white' : 'text-yellow-400'}>
+            {data.databaseState === 1 ? '已连接' : '未就绪'}</span></p>
+          {data.protocols && <p className="text-gray-400 col-span-2">媒体连接 <span className="text-white ml-1">
+            UDP {data.protocols.udp} · TCP {data.protocols.tcp} · 待连接 {data.protocols.pending}</span></p>}
           <p className="text-gray-400">进程内存 <span className="text-white ml-1">{formatBytes(data.memory.rss)}</span></p>
           <p className="text-gray-400">JS 堆 <span className="text-white ml-1">{formatBytes(data.memory.heapUsed)} / {formatBytes(data.memory.heapTotal)}</span></p>
         </div>

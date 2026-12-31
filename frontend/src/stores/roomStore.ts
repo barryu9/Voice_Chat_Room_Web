@@ -9,7 +9,7 @@ interface RoomState {
   onlineUsers: OnlineUser[];
   onlineSidebarOpen: boolean;
   activityLogs: { id: string; message: string; time: number }[];
-  emojis: Map<string, string>;
+  emojis: Map<string, { value: string; sentAt: number }>;
   userCount: number;
   activeSpeakers: Map<string, { level: number; isSpeaking: boolean }>;
   peerLatencies: Map<string, number>;
@@ -30,15 +30,15 @@ interface RoomState {
   setOnlineSidebarOpen: (open: boolean) => void;
   addActivityLog: (message: string) => void;
   clearActivityLogs: () => void;
-  setEmoji: (deviceId: string, emoji: string) => void;
+  setEmoji: (userId: string, emoji: string) => void;
   addUser: (user: UserInfo) => void;
   removeUser: (userId: string) => void;
   updateUserNickname: (userId: string, nickname: string) => void;
   setUserReconnecting: (user: UserInfo, reconnecting: boolean) => void;
-  setActiveSpeaker: (deviceId: string, level: number, isSpeaking: boolean) => void;
-  setPeerLatency: (deviceId: string, latency: number) => void;
-  setVcState: (deviceId: string, state: { enabled: boolean; presetLabel: string }) => void;
-  removeVcState: (deviceId: string) => void;
+  setActiveSpeakers: (speakers: { userId: string; level: number; isSpeaking: boolean }[]) => void;
+  setPeerLatency: (userId: string, latency: number) => void;
+  setVcState: (userId: string, state: { enabled: boolean; presetLabel: string }) => void;
+  removeVcState: (userId: string) => void;
   clearVcStates: () => void;
   setAnnouncements: (list: Announcement[]) => void;
   setNotification: (msg: string) => void;
@@ -79,12 +79,13 @@ export const useRoomStore = create<RoomState>((set) => ({
     })),
 
   setRoomUsers: (users) =>
-    set({ roomUsers: new Map(users.map((u) => [u.userId, u])), userCount: users.length }),
+    set({ roomUsers: new Map(users.map((u) => [u.userId, u])), userCount: users.length,
+      activeSpeakers: new Map(), peerLatencies: new Map() }),
   setOnlineUsers: (users) => set({ onlineUsers: users }),
   setOnlineSidebarOpen: (onlineSidebarOpen) => set({ onlineSidebarOpen }),
   addActivityLog: (message) => set((s) => ({ activityLogs: [...s.activityLogs, { id: `${Date.now()}-${Math.random()}`, message, time: Date.now() }].slice(-80) })),
   clearActivityLogs: () => set({ activityLogs: [], emojis: new Map() }),
-  setEmoji: (deviceId, emoji) => set((s) => { const emojis = new Map(s.emojis); emojis.set(deviceId, emoji); return { emojis }; }),
+  setEmoji: (userId, emoji) => set((s) => { const emojis = new Map(s.emojis); emojis.set(userId, { value: emoji, sentAt: Date.now() }); return { emojis }; }),
   addUser: (user) =>
     set((s) => {
       const m = new Map(s.roomUsers);
@@ -95,7 +96,13 @@ export const useRoomStore = create<RoomState>((set) => ({
     set((s) => {
       const m = new Map(s.roomUsers);
       m.delete(userId);
-      return { roomUsers: m, userCount: m.size };
+      const activeSpeakers = new Map(s.activeSpeakers);
+      activeSpeakers.delete(userId);
+      const emojis = new Map(s.emojis);
+      const peerLatencies = new Map(s.peerLatencies);
+      emojis.delete(userId);
+      peerLatencies.delete(userId);
+      return { roomUsers: m, userCount: m.size, activeSpeakers, emojis, peerLatencies };
     }),
   updateUserNickname: (userId, nickname) =>
     set((s) => {
@@ -116,31 +123,38 @@ export const useRoomStore = create<RoomState>((set) => ({
       return { roomUsers: m, userCount: m.size };
     }),
 
-  setActiveSpeaker: (deviceId, level, isSpeaking) =>
+  setActiveSpeakers: (speakers) =>
     set((s) => {
-      const m = new Map(s.activeSpeakers);
-      m.set(deviceId, { level, isSpeaking });
-      return { activeSpeakers: m };
+      let next: typeof s.activeSpeakers | undefined;
+      for (const { userId, level, isSpeaking } of speakers) {
+        if (!s.roomUsers.has(userId)) continue;
+        const previous = s.activeSpeakers.get(userId);
+        if (!isSpeaking ? !previous : previous?.level === level) continue;
+        next ??= new Map(s.activeSpeakers);
+        if (isSpeaking) next.set(userId, { level, isSpeaking });
+        else next.delete(userId);
+      }
+      return next ? { activeSpeakers: next } : s;
     }),
 
-    setPeerLatency: (deviceId, latency) =>
+  setPeerLatency: (userId, latency) =>
     set((s) => {
       const m = new Map(s.peerLatencies);
-      m.set(deviceId, latency);
+      m.set(userId, latency);
       return { peerLatencies: m };
     }),
 
-  setVcState: (deviceId, state) =>
+  setVcState: (userId, state) =>
     set((s) => {
       const m = new Map(s.vcStates);
-      m.set(deviceId, state);
+      m.set(userId, state);
       return { vcStates: m };
     }),
 
-  removeVcState: (deviceId) =>
+  removeVcState: (userId) =>
     set((s) => {
       const m = new Map(s.vcStates);
-      m.delete(deviceId);
+      m.delete(userId);
       return { vcStates: m };
     }),
 

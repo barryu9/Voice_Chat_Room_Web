@@ -1,241 +1,262 @@
+import * as Tone from 'tone';
 import { useMediaStore } from '../stores/mediaStore';
 import { useVoiceChangerStore } from '../stores/voiceChangerStore';
-import { destroyNoiseSuppressor, isNoiseSuppressorEnabled, setNoiseSuppressorEnabled as setRNEnabled } from './rnnoiseService';
-import { isVoiceChangerReady, connectVoiceChanger, disconnectVoiceChanger } from './voiceChangerService';
-import {
-  connectVocalEnhancer,
-  connectVocalEnhancerOutput,
-  destroyVocalEnhancer,
-  disconnectVocalEnhancer,
-  getVocalEnhancerInput,
-  initVocalEnhancer,
-  isVocalEnhancerReady,
-} from './vocalEnhancerService';
-import * as Tone from 'tone';
+import { boundedNumber, loadMicGain, loadThreshold } from '../utils/audioPreferences';
+import { createNoiseSuppressor, destroyNoiseSuppressor } from './rnnoiseService';
+import { connectVoiceChanger, destroyVoiceChanger, disconnectVoiceChanger, initVoiceChanger, isVoiceChangerReady } from './voiceChangerService';
+import { connectVocalEnhancer, destroyVocalEnhancer, disconnectVocalEnhancer, initVocalEnhancer } from './vocalEnhancerService';
+import { createDynamicsState, rmsDb, updateDynamics, type DynamicsSettings } from './voiceDynamics';
+import dynamicsUrl from './voiceDynamics.worklet.ts?worker&url';
+import { cleanupAllRemoteAudio } from './remoteAudioService';
 
 let audioContext: AudioContext | null = null;
-let localStream: MediaStream | null = null;
-let preProcessGainNode: GainNode | null = null;
-let highPassFilterNode: BiquadFilterNode | null = null;
-let dePopCompressorNode: DynamicsCompressorNode | null = null;
-let micGainNode: GainNode | null = null;
-let agcGainNode: GainNode | null = null;
-let agcAnalyserNode: AnalyserNode | null = null;
-let agcLevelData: Uint8Array<ArrayBuffer> | null = null;
-let gateGainNode: GainNode | null = null;
-let limiterNode: DynamicsCompressorNode | null = null;
-let localAudioSource: MediaStreamAudioSourceNode | null = null;
-let analyserNode: AnalyserNode | null = null;
-let audioLevelData: Uint8Array<ArrayBuffer> | null = null;
-let noiseGateThreshold = -45;
-let manualGainValue = 1;
+const worklets = new WeakMap<AudioContext, Promise<void>>();
+let generation = 0;
 let micMuted = false;
-let autoGainValue = 1;
-let lastAutoGainUpdate = 0;
-let gateOpen = false;
-let gateCloseAt = 0;
-let smoothedGateLevel = -100;
-let noiseGateBackgroundBypass = false;
-// Keep normal speech natural: AGC corrects slowly and never pulls the signal
-// down too far. The limiter is still the final protection against clipping.
-const AUTO_GAIN_TARGET_DB = -22;
-const AUTO_GAIN_MIN = 0.75;
-const AUTO_GAIN_MAX = 3;
-const AUTO_GAIN_MAX_DB_PER_SECOND = 2.5;
-const AUTO_GAIN_UPDATE_INTERVAL = 0.1;
-const NOISE_GATE_HYSTERESIS_DB = 8;
-const NOISE_GATE_HOLD_SECONDS = 0.65;
-const NOISE_GATE_CLOSED_GAIN = 0.08;
-const NOISE_GATE_CLOSED_GAIN_SOFT = 0.25;
-const NOISE_GATE_LEVEL_SMOOTHING = 0.3;
-const remoteAudioElements: Map<string, HTMLAudioElement> = new Map();
-let processedDestination: MediaStreamAudioDestinationNode | null = null;
-let rnnoiseConnected = false;
-let rnnoiseInput: AudioNode | null = null;
-let rnnoiseOutputTarget: AudioNode | null = null;
-let rnnoiseConnectOutput: ((target: AudioNode) => void) | null = null;
-let rnnoiseDisconnectOutput: (() => void) | null = null;
-let isBypassMode = true;
+let manualGain = 1;
+let threshold = -45;
 
-export function getAudioContext(): AudioContext | null {
-  return audioContext;
+function createGraph(ctx: AudioContext, stream: MediaStream) {
+  const highpass = ctx.createBiquadFilter();
+  highpass.type = 'highpass';
+  highpass.frequency.value = 85;
+  highpass.Q.value = 0.7;
+
+  const meter = ctx.createAnalyser();
+  meter.fftSize = 2048;
+  const outputMeter = ctx.createAnalyser();
+  outputMeter.fftSize = meter.fftSize;
+  const samples = new Float32Array(meter.fftSize);
+  const limiter = ctx.createDynamicsCompressor();
+  limiter.threshold.value = -3;
+  limiter.knee.value = 2;
+  limiter.ratio.value = 16;
+  limiter.attack.value = 0.001;
+  limiter.release.value = 0.12;
+  // A browser compressor has a non-zero attack. Keep the first transient
+  // bounded too, with a linear passband for ordinary speech.
+  const safety = ctx.createWaveShaper();
+  safety.curve = Float32Array.from({ length: 4097 }, (_, i) => {
+    const x = i / 2048 - 1;
+    return Math.abs(x) <= 0.65 ? x : Math.sign(x) * (0.65 + 0.24 * Math.tanh((Math.abs(x) - 0.65) / 0.24));
+  });
+  const destination = ctx.createMediaStreamDestination();
+  destination.channelCount = 1;
+  return {
+    ctx, stream, source: ctx.createMediaStreamSource(stream), highpass, meter, outputMeter, samples,
+    manual: ctx.createGain(), limiter, safety, destination,
+    dynamics: null as AudioWorkletNode | null,
+    suppressor: null as Awaited<ReturnType<typeof createNoiseSuppressor>> | null,
+    fallback: ctx.createGain(),
+    fallbackTimer: 0,
+  };
 }
+
+type Graph = ReturnType<typeof createGraph>;
+let graph: Graph | null = null;
+
+export function getAudioContext() { return audioContext; }
 
 export async function initAudioContext(): Promise<AudioContext> {
-  if (!audioContext) {
-    audioContext = new AudioContext();
-    // Share native AudioContext with tone.js so all Tone nodes use the same context
-    // Tone.setContext expects BaseContext in v15, but raw AudioContext works at runtime
-    Tone.setContext(audioContext as any);
+  if (!audioContext || audioContext.state === 'closed') {
+    try {
+      audioContext = new AudioContext({ sampleRate: 48000 });
+    } catch {
+      audioContext = new AudioContext();
+    }
+    Tone.setContext(audioContext, true);
   }
-  if (audioContext.state === 'suspended') {
-    await audioContext.resume();
-  }
-  return audioContext;
+  const ctx = audioContext;
+  await resumeAudioContext();
+  return ctx;
 }
 
-export async function resumeAudioContext(): Promise<void> {
-  if (audioContext?.state === 'suspended') {
-    await audioContext.resume();
+export async function resumeAudioContext() {
+  if (!audioContext || ['running', 'closed'].includes(audioContext.state)) return;
+  const ctx = audioContext;
+  // Some browsers leave resume() pending until a fresh user gesture.
+  let timer: number | undefined;
+  try {
+    await Promise.race([
+      ctx.resume(),
+      new Promise<never>((_, reject) => {
+        timer = window.setTimeout(() => reject(new Error('浏览器暂停了音频，请点击加入语音重试')), 5000);
+      }),
+    ]);
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+function dynamicsSettings(g: Graph): DynamicsSettings {
+  const state = useMediaStore.getState();
+  return {
+    autoGain: state.autoGainControlEnabled,
+    echoCancellation: g.stream.getAudioTracks()[0]?.getSettings().echoCancellation ?? state.echoCancellationEnabled,
+    threshold, manualGain, muted: micMuted,
+  };
+}
+
+export function updateDynamicsSettings() {
+  if (graph?.dynamics) graph.dynamics.port.postMessage(dynamicsSettings(graph));
+}
+
+function enableFallback(g: Graph, error: unknown) {
+  if (graph !== g || g.fallbackTimer) return;
+  console.warn('[Audio] Using analyser fallback for voice dynamics', error);
+  g.dynamics?.disconnect();
+  g.dynamics?.port.close();
+  g.dynamics = null;
+  const state = createDynamicsState();
+  let last = g.ctx.currentTime;
+  g.fallbackTimer = window.setInterval(() => {
+    if (g !== graph) return;
+    const now = g.ctx.currentTime;
+    g.meter.getFloatTimeDomainData(g.samples);
+    const target = updateDynamics(state, rmsDb(g.samples), now - last, dynamicsSettings(g));
+    last = now;
+    g.fallback.gain.setTargetAtTime(document.hidden ? 1 : target, now, 0.01);
+  }, 40);
+}
+
+async function setupDynamics(g: Graph) {
+  const { ctx } = g;
+  try {
+    if (!ctx.audioWorklet) throw new Error('AudioWorklet unavailable');
+    let registered = worklets.get(ctx);
+    if (!registered) {
+      registered = ctx.audioWorklet.addModule(dynamicsUrl);
+      worklets.set(ctx, registered);
+    }
+    await registered;
+    if (graph !== g) return;
+    g.dynamics = new AudioWorkletNode(ctx, 'voice-dynamics', {
+      channelCount: 1, channelCountMode: 'explicit', outputChannelCount: [1],
+      processorOptions: dynamicsSettings(g),
+    });
+    g.dynamics.onprocessorerror = error => {
+      if (graph !== g) return;
+      enableFallback(g, error);
+      reconnectAudioGraph();
+    };
+  } catch (error) {
+    enableFallback(g, error);
+  }
+}
+
+async function attachSuppressor(g: Graph): Promise<boolean> {
+  const state = useMediaStore.getState();
+  if (g.suppressor) return true;
+  try {
+    const node = await createNoiseSuppressor(g.ctx);
+    if (g !== graph || !useMediaStore.getState().noiseSuppressionEnabled || g.suppressor) {
+      destroyNoiseSuppressor(node);
+      return !!g.suppressor;
+    }
+    g.suppressor = node;
+    node.onprocessorerror = () => {
+      if (g !== graph || g.suppressor !== node) return;
+      console.warn('[Audio] RNNoise failed, switching to native microphone input');
+      g.suppressor = null;
+      destroyNoiseSuppressor(node);
+      state.setNoiseSuppressionEnabled(false);
+      reconnectAudioGraph();
+    };
+    return true;
+  } catch (error) {
+    console.warn('[Audio] RNNoise unavailable', error);
+    if (graph === g) state.setNoiseSuppressionEnabled(false);
+    return false;
   }
 }
 
 export async function setupLocalAudioGraph(stream: MediaStream): Promise<void> {
+  const session = ++generation;
   const ctx = await initAudioContext();
-  localStream = stream;
-  autoGainValue = 1;
-  lastAutoGainUpdate = 0;
+  if (session !== generation || ctx !== audioContext || graph) {
+    stream.getTracks().forEach(track => track.stop());
+    throw new Error('语音会话已变更');
+  }
+  const g = graph = createGraph(ctx, stream);
+  threshold = loadThreshold();
+  setMicGain(loadMicGain());
+  setMicMute(localStorage.getItem('vc_muted') === 'true' || useMediaStore.getState().amIServerMuted);
 
-  localAudioSource = ctx.createMediaStreamSource(stream);
-
-  preProcessGainNode = ctx.createGain();
-  highPassFilterNode = ctx.createBiquadFilter();
-  highPassFilterNode.type = 'highpass';
-  highPassFilterNode.frequency.value = 85;
-  highPassFilterNode.Q.value = 0.7;
-  dePopCompressorNode = ctx.createDynamicsCompressor();
-  dePopCompressorNode.threshold.value = -18;
-  dePopCompressorNode.knee.value = 12;
-  dePopCompressorNode.ratio.value = 3;
-  dePopCompressorNode.attack.value = 0.003;
-  dePopCompressorNode.release.value = 0.08;
-  micGainNode = ctx.createGain();
-  agcGainNode = ctx.createGain();
-  agcAnalyserNode = ctx.createAnalyser();
-  gateGainNode = ctx.createGain();
-  limiterNode = ctx.createDynamicsCompressor();
-  analyserNode = ctx.createAnalyser();
-  processedDestination = ctx.createMediaStreamDestination();
-
-  analyserNode.fftSize = 256;
-  analyserNode.smoothingTimeConstant = 0.8;
-  agcAnalyserNode.fftSize = 256;
-  agcAnalyserNode.smoothingTimeConstant = 0.8;
-  audioLevelData = new Uint8Array(analyserNode.frequencyBinCount);
-  agcLevelData = new Uint8Array(agcAnalyserNode.frequencyBinCount);
-  // A soft limiter only catches genuine peaks. The previous hard 20:1 limiter
-  // began reducing ordinary loud speech, which made the voice sound smaller.
-  limiterNode.threshold.value = -3;
-  limiterNode.knee.value = 12;
-  limiterNode.ratio.value = 8;
-  limiterNode.attack.value = 0.005;
-  limiterNode.release.value = 0.2;
-
-  agcGainNode.gain.value = useMediaStore.getState().autoGainControlEnabled ? autoGainValue : 1;
-  await tryConnectRNNoise(ctx);
-
-  setMicGain(1.0);
-  gateOpen = false;
-  gateCloseAt = 0;
-  smoothedGateLevel = -100;
-  gateGainNode.gain.value = NOISE_GATE_CLOSED_GAIN;
-
-  const savedGain = localStorage.getItem('vc_gain');
-  if (savedGain) setMicGain(parseFloat(savedGain));
-  const savedMuted = localStorage.getItem('vc_muted');
-  setMicMute(savedMuted === 'true');
-  const savedThreshold = localStorage.getItem('vc_threshold');
-  if (savedThreshold) setNoiseGateThreshold(parseInt(savedThreshold));
-
+  await Promise.all([
+    setupDynamics(g),
+    useMediaStore.getState().noiseSuppressionEnabled && attachSuppressor(g),
+  ]);
+  if (graph !== g) throw new Error('语音会话已结束');
   reconnectAudioGraph();
 }
 
-async function tryConnectRNNoise(ctx: AudioContext) {
-  try {
-    const { createNoiseSuppressor } = await import('./rnnoiseService');
-    const suppressor = await createNoiseSuppressor(ctx);
-    if (suppressor && preProcessGainNode && gateGainNode) {
-      rnnoiseInput = suppressor.inputNode;
-      rnnoiseOutputTarget = preProcessGainNode;
-      rnnoiseConnectOutput = suppressor.connectOutput;
-      rnnoiseDisconnectOutput = suppressor.disconnectOutput;
-      rnnoiseConnected = true;
-    }
-  } catch {
-    rnnoiseConnected = false;
-  }
-}
+export function getProcessedStream() { return graph?.destination.stream ?? null; }
+export function getMicTrack() { return graph?.stream.getAudioTracks()[0]; }
 
-export function getProcessedStream(): MediaStream | null {
-  return processedDestination?.stream || null;
+// Replace only the source. The producer keeps the same processed track and
+// worklet history. On failure the last working microphone stays connected.
+export function replaceMicInput(stream: MediaStream, expected: MediaStreamTrack) {
+  const g = graph;
+  if (!g || getMicTrack() !== expected) {
+    stream.getTracks().forEach(track => track.stop());
+    return false;
+  }
+  const previous = g.source;
+  try {
+    const source = g.ctx.createMediaStreamSource(stream);
+    g.source = source;
+    reconnectAudioGraph();
+    previous.disconnect();
+    g.stream.getTracks().forEach(track => track.stop());
+    g.stream = stream;
+    updateDynamicsSettings();
+    return true;
+  } catch (error) {
+    g.source.disconnect();
+    g.source = previous;
+    stream.getTracks().forEach(track => track.stop());
+    reconnectAudioGraph();
+    throw error;
+  }
 }
 
 export function reconnectAudioGraph() {
-  if (!localAudioSource || !preProcessGainNode || !highPassFilterNode || !dePopCompressorNode || !micGainNode || !agcGainNode || !analyserNode || !agcAnalyserNode || !gateGainNode || !limiterNode || !processedDestination) return;
-
-  localAudioSource.disconnect();
-  preProcessGainNode.disconnect();
-  highPassFilterNode.disconnect();
-  dePopCompressorNode.disconnect();
-  agcGainNode.disconnect();
-  micGainNode.disconnect();
-  gateGainNode.disconnect();
-  limiterNode.disconnect();
-  if (rnnoiseConnected) rnnoiseDisconnectOutput?.();
+  if (!graph) return;
+  const { source, suppressor, highpass, meter, dynamics, fallback, manual, limiter, safety, outputMeter, destination } = graph;
   disconnectVoiceChanger();
   disconnectVocalEnhancer();
+  for (const node of [source, suppressor, highpass, meter, dynamics, fallback, manual, limiter, safety, outputMeter]) node?.disconnect();
 
-  const vcEnabled = useVoiceChangerStore.getState().enabled && isVoiceChangerReady();
-  const rnEnabled = rnnoiseConnected && isNoiseSuppressorEnabled();
-  const vocalEnabled = useMediaStore.getState().vocalEnhancerEnabled;
-  if (vocalEnabled && !isVocalEnhancerReady()) {
-    initVocalEnhancer();
-  }
-  const canUseVocalEnhancer = vocalEnabled && isVocalEnhancerReady();
-  const preAgcOutputNode = preProcessGainNode;
-  const agcNode = agcGainNode;
-  const manualGainNode = micGainNode;
-  const agcMeterNode = agcAnalyserNode;
-  const levelMeterNode = analyserNode;
-  const outputNode = gateGainNode;
-  const connectAgcStage = (sourceNode: AudioNode) => {
-    sourceNode.connect(agcNode);
-    agcNode.connect(agcMeterNode);
-    agcNode.connect(manualGainNode);
-    manualGainNode.connect(levelMeterNode);
-  };
+  const input = suppressor ?? source;
+  if (suppressor) source.connect(suppressor);
+  const enhance = useMediaStore.getState().vocalEnhancerEnabled;
+  if (enhance) initVocalEnhancer();
+  if (!enhance || !connectVocalEnhancer(input, highpass)) input.connect(highpass);
+  highpass.connect(meter).connect(dynamics ?? fallback).connect(manual);
 
-  if (rnEnabled) {
-    localAudioSource.connect(rnnoiseInput!);
-    const vocalInput = canUseVocalEnhancer ? getVocalEnhancerInput() : null;
-    if (vocalInput && connectVocalEnhancerOutput(preAgcOutputNode)) {
-      rnnoiseConnectOutput!(vocalInput);
-    } else {
-      rnnoiseConnectOutput!(preAgcOutputNode);
-    }
-    isBypassMode = false;
-  } else {
-    if (canUseVocalEnhancer && connectVocalEnhancer(localAudioSource, preAgcOutputNode)) {
-      // connected through vocal enhancer
-    } else {
-      localAudioSource.connect(preAgcOutputNode);
-    }
-    isBypassMode = true;
-  }
-
-  preAgcOutputNode.connect(highPassFilterNode);
-  highPassFilterNode.connect(dePopCompressorNode);
-  connectAgcStage(dePopCompressorNode);
-  micGainNode.connect(outputNode);
-  gateGainNode.connect(limiterNode);
-
-  if (vcEnabled) {
-    connectVoiceChanger(limiterNode, processedDestination);
-  } else {
-    limiterNode.connect(processedDestination);
-  }
+  const changeVoice = useVoiceChangerStore.getState().enabled;
+  if (changeVoice) initVoiceChanger();
+  if (changeVoice && isVoiceChangerReady()) connectVoiceChanger(manual, limiter);
+  else manual.connect(limiter);
+  limiter.connect(safety).connect(outputMeter).connect(destination);
 }
 
-export function toggleVoiceChanger(enabled: boolean) {
-  useVoiceChangerStore.getState().setEnabled(enabled);
-  reconnectAudioGraph();
-}
-
-export function toggleNoiseSuppressor(enabled: boolean) {
-  setRNEnabled(enabled);
-  if (rnnoiseConnected && micGainNode) {
+export async function toggleNoiseSuppressor(enabled: boolean) {
+  useMediaStore.getState().setNoiseSuppressionEnabled(enabled);
+  const g = graph;
+  if (g) {
+    if (enabled) {
+      if (!await attachSuppressor(g) || graph !== g) return false;
+    } else {
+      // The package's worklet assumes there is an input on every quantum.
+      // Retire it before disconnecting; registration stays cached on the context.
+      destroyNoiseSuppressor(g.suppressor);
+      g.suppressor = null;
+    }
     reconnectAudioGraph();
   }
+  localStorage.setItem('vc_denoise_enabled', String(enabled));
+  return true;
 }
 
 export function toggleVocalEnhancer(enabled: boolean) {
@@ -243,347 +264,50 @@ export function toggleVocalEnhancer(enabled: boolean) {
   reconnectAudioGraph();
 }
 
-export function updateNoiseGate(level: number, threshold: number) {
-  if (!gateGainNode) return;
-  noiseGateThreshold = threshold;
-  updateAutoGain(level, threshold);
-  const now = gateGainNode.context.currentTime;
-
-  if (noiseGateBackgroundBypass) {
-    gateGainNode.gain.cancelScheduledValues(now);
-    gateGainNode.gain.setTargetAtTime(micMuted ? 0 : 1.0, now, 0.02);
-    return;
-  }
-
-  // Meter readings jump between 100 ms samples. Smooth the control signal so a
-  // short quiet consonant does not close the gate in the middle of a sentence.
-  // Attack immediately so the beginning of a word is not lost; only smooth the
-  // falling edge to bridge naturally quiet consonants and short pauses.
-  smoothedGateLevel = level > smoothedGateLevel
-    ? level
-    : smoothedGateLevel + (level - smoothedGateLevel) * NOISE_GATE_LEVEL_SMOOTHING;
-  const openThreshold = threshold;
-  const closeThreshold = threshold - NOISE_GATE_HYSTERESIS_DB;
-
-  if (smoothedGateLevel > openThreshold) {
-    gateOpen = true;
-    gateCloseAt = now + NOISE_GATE_HOLD_SECONDS;
-  } else if (gateOpen && smoothedGateLevel > closeThreshold) {
-    gateCloseAt = now + NOISE_GATE_HOLD_SECONDS;
-  } else if (gateOpen && now >= gateCloseAt) {
-    gateOpen = false;
-  }
-
-  // When AGC is enabled, use a softer closed gain to prevent the AGC-gate
-  // deadlock where AGC-reduced signal drops below the gate threshold and
-  // the gate closes to -30dB, starving the AGC of signal to recover from.
-  const agcActive = useMediaStore.getState().autoGainControlEnabled;
-  const closedGain = agcActive ? NOISE_GATE_CLOSED_GAIN_SOFT : NOISE_GATE_CLOSED_GAIN;
-
-  const target = micMuted ? 0 : gateOpen ? 1.0 : closedGain;
-  gateGainNode.gain.cancelScheduledValues(now);
-  const timeConstant = target > gateGainNode.gain.value ? 0.03 : 0.35;
-  gateGainNode.gain.setTargetAtTime(target, now, timeConstant);
-}
-
 export function setMicGain(value: number) {
-  manualGainValue = Math.max(0, Math.min(value, 4));
-  if (micGainNode) {
-    micGainNode.gain.value = micMuted ? 0 : manualGainValue;
-  }
+  manualGain = boundedNumber(value, 1, 0, 4);
+  if (graph) graph.manual.gain.value = micMuted ? 0 : manualGain;
+  updateDynamicsSettings();
 }
 
 export function setMicMute(muted: boolean) {
   micMuted = muted;
-  if (micGainNode) {
-    micGainNode.gain.value = muted ? 0 : manualGainValue;
+  if (graph) {
+    graph.manual.gain.value = muted ? 0 : manualGain;
+    // Silence any tail from the voice changer as well.
+    for (const track of graph.destination.stream.getAudioTracks()) track.enabled = !muted;
   }
-  if (gateGainNode) {
-    const now = gateGainNode.context.currentTime;
-    gateGainNode.gain.cancelScheduledValues(now);
-    const closedGain = useMediaStore.getState().autoGainControlEnabled
-      ? NOISE_GATE_CLOSED_GAIN_SOFT
-      : NOISE_GATE_CLOSED_GAIN;
-    gateGainNode.gain.setTargetAtTime(muted ? 0 : (noiseGateBackgroundBypass || gateOpen ? 1.0 : closedGain), now, 0.02);
-  }
+  updateDynamicsSettings();
 }
 
 export function setNoiseGateThreshold(db: number) {
-  noiseGateThreshold = db;
-}
-
-export function setNoiseGateBackgroundBypass(enabled: boolean) {
-  noiseGateBackgroundBypass = enabled;
-  if (!gateGainNode) return;
-
-  const now = gateGainNode.context.currentTime;
-  if (enabled) {
-    gateOpen = true;
-    gateCloseAt = now + NOISE_GATE_HOLD_SECONDS;
-  }
-
-  const closedGain = useMediaStore.getState().autoGainControlEnabled
-    ? NOISE_GATE_CLOSED_GAIN_SOFT
-    : NOISE_GATE_CLOSED_GAIN;
-  const target = micMuted ? 0 : enabled || gateOpen ? 1.0 : closedGain;
-  gateGainNode.gain.cancelScheduledValues(now);
-  gateGainNode.gain.setTargetAtTime(target, now, enabled ? 0.02 : 0.08);
-}
-
-export function setLocalAutoGainEnabled(enabled: boolean) {
-  if (!agcGainNode) return;
-  if (!enabled) {
-    autoGainValue = 1;
-    const now = agcGainNode.context.currentTime;
-    agcGainNode.gain.cancelScheduledValues(now);
-    agcGainNode.gain.setTargetAtTime(1, now, 0.12);
-    return;
-  }
-  agcGainNode.gain.setTargetAtTime(autoGainValue, agcGainNode.context.currentTime, 0.2);
-}
-
-function updateAutoGain(level: number, threshold: number) {
-  if (!agcGainNode || !useMediaStore.getState().autoGainControlEnabled) return;
-  if (micMuted) return;
-
-  const now = agcGainNode.context.currentTime;
-  if (now - lastAutoGainUpdate < AUTO_GAIN_UPDATE_INTERVAL) return;
-  lastAutoGainUpdate = now;
-
-  const agcLevel = getAutoGainLevel();
-  if (!Number.isFinite(agcLevel) || level <= threshold) return;
-
-  const errorDb = AUTO_GAIN_TARGET_DB - agcLevel;
-  const maxStepDb = AUTO_GAIN_MAX_DB_PER_SECOND * AUTO_GAIN_UPDATE_INTERVAL;
-  const boundedErrorDb = Math.max(-maxStepDb, Math.min(maxStepDb, errorDb));
-  const multiplier = Math.pow(10, boundedErrorDb / 20);
-  const nextGain = Math.max(AUTO_GAIN_MIN, Math.min(AUTO_GAIN_MAX, autoGainValue * multiplier));
-  const timeConstant = nextGain > autoGainValue ? 0.9 : 0.5;
-
-  autoGainValue = nextGain;
-  agcGainNode.gain.cancelScheduledValues(now);
-  agcGainNode.gain.setTargetAtTime(autoGainValue, now, timeConstant);
-}
-
-function getAutoGainLevel(): number {
-  if (!agcAnalyserNode) return -100;
-
-  const dataArray = agcLevelData;
-  if (!dataArray) return -100;
-  agcAnalyserNode.getByteTimeDomainData(dataArray);
-
-  let sum = 0;
-  for (let i = 0; i < dataArray.length; i++) {
-    const v = (dataArray[i] - 128) / 128;
-    sum += v * v;
-  }
-  const rms = Math.sqrt(sum / dataArray.length);
-  return 20 * Math.log10(Math.max(rms, 1e-6));
+  threshold = boundedNumber(db, -45, -60, -30);
+  updateDynamicsSettings();
 }
 
 export function getAudioLevel(): number {
-  if (!analyserNode) return -100;
-
-  const dataArray = audioLevelData;
-  if (!dataArray) return -100;
-  analyserNode.getByteTimeDomainData(dataArray);
-
-  let sum = 0;
-  for (let i = 0; i < dataArray.length; i++) {
-    const v = (dataArray[i] - 128) / 128;
-    sum += v * v;
-  }
-  const rms = Math.sqrt(sum / dataArray.length);
-  const db = 20 * Math.log10(Math.max(rms, 1e-6));
-  return db;
-}
-
-export async function setupRemoteAudio(consumer: any, producerId: string): Promise<void> {
-  cleanupRemoteAudio(producerId);
-
-  const { track } = consumer;
-  const stream = new MediaStream([track]);
-  const audio = document.createElement('audio');
-  audio.srcObject = stream;
-  audio.autoplay = true;
-  audio.setAttribute('playsinline', 'true');
-  audio.volume = 1.0;
-  audio.style.display = 'none';
-  document.body.appendChild(audio);
-
-  audio.play().catch((e) => {
-    console.warn('[Audio] autoplay blocked for', producerId);
-    const resume = () => {
-      audio.play().catch(() => {});
-      document.removeEventListener('click', resume);
-      document.removeEventListener('touchend', resume);
-    };
-    document.addEventListener('click', resume, { once: true });
-    document.addEventListener('touchend', resume, { once: true });
-  });
-
-  remoteAudioElements.set(producerId, audio);
-}
-
-export function setRemoteVolume(producerId: string, volume: number) {
-  const audio = remoteAudioElements.get(producerId);
-  if (audio) {
-    const masterVol = useMediaStore.getState().masterVolume;
-    audio.volume = Math.max(0, Math.min(volume * masterVol, 1));
-  }
-}
-
-function getStoredRemoteVolume(producerId: string): number {
-  const deviceId = useMediaStore.getState().remoteProducers.get(producerId)?.deviceId;
-  return deviceId ? useMediaStore.getState().remoteAudioGains.get(deviceId) ?? 1.0 : 1.0;
-}
-
-function applyRemoteAudioState(producerId: string, isGloballyMuted: boolean, isPerUserMuted: boolean) {
-  const audio = remoteAudioElements.get(producerId);
-  if (!audio) return;
-  if (isGloballyMuted || isPerUserMuted) {
-    audio.volume = 0;
-    return;
-  }
-  audio.volume = Math.max(0, Math.min(getStoredRemoteVolume(producerId) * useMediaStore.getState().masterVolume, 1));
-}
-
-export function applyMasterVolume() {
-  const state = useMediaStore.getState();
-  for (const [producerId] of remoteAudioElements) {
-    const deviceId = state.remoteProducers.get(producerId)?.deviceId;
-    applyRemoteAudioState(producerId, state.isAllMuted, !!deviceId && state.mutedUsers.has(deviceId));
-  }
-}
-
-export function cleanupRemoteAudio(producerId: string) {
-  const audio = remoteAudioElements.get(producerId);
-  if (audio) {
-    audio.srcObject = null;
-    audio.remove();
-    remoteAudioElements.delete(producerId);
-  }
-}
-
-export async function setAllSinkIds(deviceId: string): Promise<void> {
-  const promises: Promise<void>[] = [];
-  for (const [, audio] of remoteAudioElements) {
-    if ('setSinkId' in (audio as any)) {
-      promises.push((audio as any).setSinkId(deviceId));
-    }
-  }
-  try {
-    await Promise.all(promises);
-  } catch (e) {
-    console.warn('[Audio] setSinkId failed for some elements:', e);
-  }
-}
-
-export function muteRemote(producerId: string) {
-  const audio = remoteAudioElements.get(producerId);
-  if (audio) audio.volume = 0;
-}
-
-export function unmuteRemote(producerId: string) {
-  const audio = remoteAudioElements.get(producerId);
-  if (audio) audio.volume = 1.0;
-}
-
-export function muteAllRemotes() {
-  for (const [, audio] of remoteAudioElements) {
-    audio.volume = 0;
-  }
-}
-
-export function unmuteAllRemotes() {
-  const state = useMediaStore.getState();
-  for (const [producerId] of remoteAudioElements) {
-    const deviceId = state.remoteProducers.get(producerId)?.deviceId;
-    applyRemoteAudioState(producerId, false, !!deviceId && state.mutedUsers.has(deviceId));
-  }
-}
-
-export function applyMuteState(producerId: string, isGloballyMuted: boolean, isPerUserMuted: boolean) {
-  applyRemoteAudioState(producerId, isGloballyMuted, isPerUserMuted);
-}
-
-export function cleanupLocalAudio(options: { preserveRnnoise?: boolean } = {}) {
-  if (localStream) {
-    localStream.getTracks().forEach((track) => {
-      try { track.stop(); } catch {}
-    });
-  }
-  if (localAudioSource) {
-    localAudioSource.disconnect();
-    localAudioSource = null;
-  }
-  if (preProcessGainNode) {
-    preProcessGainNode.disconnect();
-    preProcessGainNode = null;
-  }
-  if (highPassFilterNode) {
-    highPassFilterNode.disconnect();
-    highPassFilterNode = null;
-  }
-  if (dePopCompressorNode) {
-    dePopCompressorNode.disconnect();
-    dePopCompressorNode = null;
-  }
-  if (micGainNode) {
-    micGainNode.disconnect();
-    micGainNode = null;
-  }
-  if (agcGainNode) {
-    agcGainNode.disconnect();
-    agcGainNode = null;
-  }
-  if (agcAnalyserNode) {
-    agcAnalyserNode.disconnect();
-    agcAnalyserNode = null;
-  }
-  agcLevelData = null;
-  if (gateGainNode) {
-    gateGainNode.disconnect();
-    gateGainNode = null;
-  }
-  if (limiterNode) {
-    limiterNode.disconnect();
-    limiterNode = null;
-  }
-  if (analyserNode) {
-    analyserNode.disconnect();
-    analyserNode = null;
-  }
-  audioLevelData = null;
-  if (processedDestination) {
-    processedDestination = null;
-  }
-  if (rnnoiseConnected) {
-    rnnoiseDisconnectOutput?.();
-  }
-  if (rnnoiseConnected && !options.preserveRnnoise) {
-    destroyNoiseSuppressor();
-    rnnoiseConnected = false;
-    rnnoiseInput = null;
-    rnnoiseOutputTarget = null;
-    rnnoiseConnectOutput = null;
-    rnnoiseDisconnectOutput = null;
-    isBypassMode = true;
-  }
-  disconnectVoiceChanger();
-  destroyVocalEnhancer();
-  localStream = null;
+  if (!graph || micMuted) return -100;
+  graph.outputMeter.getFloatTimeDomainData(graph.samples);
+  return rmsDb(graph.samples);
 }
 
 export function destroyAudioGraph() {
-  cleanupLocalAudio();
-  for (const [, audio] of remoteAudioElements) {
-    audio.srcObject = null;
-    audio.remove();
+  ++generation;
+  const g = graph;
+  graph = null;
+  destroyVoiceChanger();
+  destroyVocalEnhancer();
+  if (g) {
+    if (g.fallbackTimer) window.clearInterval(g.fallbackTimer);
+    destroyNoiseSuppressor(g.suppressor);
+    if (g.dynamics) {
+      g.dynamics.onprocessorerror = null;
+      g.dynamics.port.close();
+    }
+    for (const node of [g.source, g.highpass, g.meter, g.dynamics, g.fallback, g.manual, g.limiter, g.safety, g.outputMeter]) node?.disconnect();
+    for (const stream of [g.stream, g.destination.stream]) stream.getTracks().forEach(track => track.stop());
   }
-  remoteAudioElements.clear();
-  if (audioContext) {
-    audioContext.close();
-    audioContext = null;
-  }
+  cleanupAllRemoteAudio();
+  if (audioContext && audioContext.state !== 'closed') void audioContext.close();
+  audioContext = null;
 }

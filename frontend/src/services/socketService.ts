@@ -4,24 +4,41 @@ import { useUserStore } from '../stores/userStore';
 import { useAdminStore } from '../stores/adminStore';
 import { useMediaStore } from '../stores/mediaStore';
 import { playSound } from './soundService';
-import { showToast } from '../components/common/Toast';
 import { EVENTS } from '../utils/constants';
 import { clearChannelUrlParam } from '../utils/helpers';
-import { handleLocalVoiceSessionLost } from './voiceSessionService';
+import { cleanupRemoteAudio } from './remoteAudioService';
+import { handleLocalVoiceSessionLost, releaseVoice } from './voiceSessionService';
 
 const SOCKET_URL = import.meta.env.VITE_SOCKET_URL || undefined;
-const SPEAKING_HOLD_MS = 200;
+const SPEAKING_HOLD_MS = 450;
 const SOCKET_DISCONNECT_GRACE_MS = 5000;
 const SOCKET_RECONNECT_DELAY_MS = 500;
 const SOCKET_RECONNECT_ATTEMPTS = 120;
 
 let socket: Socket | null = null;
+// Session proof is never placed in localStorage, room lists or broadcasts.
+let recoveryToken: string | undefined;
+let restoringRoom = false;
+
+function clearSession() {
+  recoveryToken = undefined;
+  restoringRoom = false;
+  useAdminStore.getState().setAdmin(false);
+  useAdminStore.getState().setKickedList([]);
+}
+
+function exitRoom() {
+  restoringRoom = false;
+  releaseVoice(false);
+  useUserStore.getState().setCurrentRoom(null);
+  useMediaStore.getState().reset();
+  clearChannelUrlParam();
+}
 const speakerExpiryTimers: Map<string, ReturnType<typeof setTimeout>> = new Map();
 const recentlyReconnectedUsers: Map<string, ReturnType<typeof setTimeout>> = new Map();
 let socketDisconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let socketHasConnectedOnce = false;
 let socketReconnectWarningShown = false;
-let pageLifecycleRegistered = false;
 
 function clearSocketDisconnectTimer() {
   if (socketDisconnectTimer) {
@@ -30,12 +47,12 @@ function clearSocketDisconnectTimer() {
   }
 }
 
-function clearSpeakingAfter(deviceId: string, delayMs: number) {
-  const existing = speakerExpiryTimers.get(deviceId);
+function clearSpeakingAfter(userId: string, delayMs: number) {
+  const existing = speakerExpiryTimers.get(userId);
   if (existing) clearTimeout(existing);
-  speakerExpiryTimers.set(deviceId, setTimeout(() => {
-    useRoomStore.getState().setActiveSpeaker(deviceId, -100, false);
-    speakerExpiryTimers.delete(deviceId);
+  speakerExpiryTimers.set(userId, setTimeout(() => {
+    useRoomStore.getState().setActiveSpeakers([{ userId, level: -100, isSpeaking: false }]);
+    speakerExpiryTimers.delete(userId);
   }, delayMs));
 }
 
@@ -52,8 +69,13 @@ export function getSocket(): Socket | null {
 }
 
 export function connectSocket(): Socket {
-  if (socket?.connected) return socket;
+  if (socket) {
+    if (!socket.active) socket.connect();
+    return socket;
+  }
 
+  // Older releases persisted the administrator password in plain text.
+  localStorage.removeItem('vc_admin_pass');
   socket = io(SOCKET_URL, {
     transports: ['polling', 'websocket'],
     reconnection: true,
@@ -65,11 +87,13 @@ export function connectSocket(): Socket {
 
   registerConnectionListeners();
   registerListeners();
-  registerPageLifecycleListeners();
   return socket;
 }
 
 function resetSocketLifecycleState() {
+  clearSession();
+  for (const timer of speakerExpiryTimers.values()) clearTimeout(timer);
+  speakerExpiryTimers.clear();
   clearSocketDisconnectTimer();
   for (const timer of recentlyReconnectedUsers.values()) {
     clearTimeout(timer);
@@ -80,9 +104,9 @@ function resetSocketLifecycleState() {
 }
 
 export function endCurrentSession(options: { disconnect?: boolean } = {}) {
-  if (!socket?.connected) return;
-
-  socket.emit(EVENTS.CLIENT.USER_LOGOUT);
+  clearSession();
+  if (!socket) return;
+  if (socket.connected) socket.emit(EVENTS.CLIENT.USER_LOGOUT);
 
   if (options.disconnect) {
     socket.disconnect();
@@ -99,21 +123,13 @@ export function disconnectSocket() {
   resetSocketLifecycleState();
 }
 
-function registerPageLifecycleListeners() {
-  if (pageLifecycleRegistered) return;
-  pageLifecycleRegistered = true;
-
-  // Do not explicitly log out on pagehide: mobile browsers emit it when an app
-  // is backgrounded. Let Socket.IO and the server's reconnect grace handle it.
-}
-
 function registerConnectionListeners() {
   if (!socket) return;
 
   const emitCurrentLogin = (recoverSession = false) => {
     const { isLoggedIn, nickname, deviceId } = useUserStore.getState();
     if (isLoggedIn && nickname && deviceId) {
-      socket?.emit(EVENTS.CLIENT.USER_LOGIN, { nickname, deviceId, recoverSession });
+      socket?.emit(EVENTS.CLIENT.USER_LOGIN, { nickname, deviceId, recoverSession, recoveryToken });
     }
   };
 
@@ -121,14 +137,21 @@ function registerConnectionListeners() {
     const isReconnect = socketHasConnectedOnce;
     socketHasConnectedOnce = true;
     clearSocketDisconnectTimer();
+    if (isReconnect && useUserStore.getState().currentRoom) {
+      // The server replaces the old peer connections even on a fast reconnect.
+      handleLocalVoiceSessionLost('socket');
+    }
     useUserStore.getState().setConnectionState('connected');
     if (isReconnect) emitCurrentLogin(true);
   });
 
   socket.on('disconnect', (reason) => {
     clearSocketDisconnectTimer();
+    if (reason === 'io client disconnect') return;
     if (reason === 'io server disconnect') {
-      handleLocalVoiceSessionLost('socket');
+      exitRoom();
+      clearSession();
+      useUserStore.getState().logout();
       useUserStore.getState().setConnectionState('failed');
       return;
     }
@@ -172,26 +195,35 @@ function registerListeners() {
   if (!socket) return;
 
   socket.on(EVENTS.SERVER.LOGIN_SUCCESS, (data) => {
+    recoveryToken = data.recoveryToken;
+    socket?.emit('user:channel-config');
+    useAdminStore.getState().setAdmin(!!data.isAdmin);
     useUserStore.getState().setLogin(data.userId, data.nickname, data.deviceId);
     useRoomStore.getState().setChannels(data.rooms || []);
-    const { voiceReconnectPending, voiceReconnectTargetRoom, isVoiceConnected } = useMediaStore.getState();
-    if (data.recoveredRoom && data.recoveredVoice && !voiceReconnectPending && !isVoiceConnected) {
-      useMediaStore.getState().requestVoiceReconnect(data.recoveredRoom);
+    // Only the local session can request a microphone restart. A previous
+    // server producer may outlive "cancel" while this socket was offline.
+    const media = useMediaStore.getState();
+    const roomToRestore = data.recoveredRoom || media.voiceReconnectTargetRoom || useUserStore.getState().currentRoom;
+    if (media.voiceReconnectPending && roomToRestore && roomToRestore !== media.voiceReconnectTargetRoom) {
+      media.requestVoiceReconnect(roomToRestore);
     }
-    const roomToRestore = voiceReconnectPending && voiceReconnectTargetRoom
-      ? voiceReconnectTargetRoom
-      : data.recoveredRoom || useUserStore.getState().currentRoom;
     if (roomToRestore) {
+      restoringRoom = true;
       socket?.emit(EVENTS.CLIENT.ROOM_JOIN, { roomId: roomToRestore });
     }
     if (socketReconnectWarningShown && roomToRestore) {
-      useRoomStore.getState().setNotification(data.recoveredVoice ? '网络已恢复，正在恢复语音...' : '网络连接已恢复');
-      if (!data.recoveredVoice) playSound('connected');
+      useRoomStore.getState().setNotification(media.voiceReconnectPending ? '网络已恢复，正在恢复语音...' : '网络连接已恢复');
+      if (!media.voiceReconnectPending) playSound('connected');
     }
     socketReconnectWarningShown = false;
   });
 
   socket.on(EVENTS.SERVER.LOGIN_ERROR, (data) => {
+    if (useUserStore.getState().isLoggedIn) {
+      exitRoom();
+      clearSession();
+      useUserStore.getState().logout();
+    }
     // NicknameModal reads this for auto-login failure fallback
     useRoomStore.getState().setNotification(`登录失败: ${data.message}`);
   });
@@ -201,6 +233,15 @@ function registerListeners() {
   });
 
   socket.on(EVENTS.SERVER.ROOM_USERS, (data) => {
+    const previous = useUserStore.getState().currentRoom;
+    if (previous && previous !== data.roomId && !restoringRoom) {
+      releaseVoice(false);
+      useMediaStore.getState().clearVoiceReconnect();
+    }
+    restoringRoom = false;
+    for (const timer of speakerExpiryTimers.values()) clearTimeout(timer);
+    speakerExpiryTimers.clear();
+    if (!useMediaStore.getState().isVoiceConnected) useMediaStore.getState().clearRemoteProducers();
     useUserStore.getState().setCurrentRoom(data.roomId);
     useRoomStore.getState().setRoomUsers(data.users || []);
     useRoomStore.getState().clearActivityLogs();
@@ -211,14 +252,15 @@ function registerListeners() {
     }
     useRoomStore.getState().clearVcStates();
     if (data.vcStates) {
-      for (const [deviceId, state] of Object.entries(data.vcStates)) {
-        useRoomStore.getState().setVcState(deviceId, state as any);
+      for (const [userId, state] of Object.entries<{ enabled: boolean; presetLabel: string }>(data.vcStates)) {
+        useRoomStore.getState().setVcState(userId, state);
       }
     }
   });
 
   socket.on(EVENTS.SERVER.USER_JOINED, (data) => {
     useRoomStore.getState().addUser(data);
+    if (data.recovered) return;
     useRoomStore.getState().addActivityLog(`${data.nickname} 加入了语音`);
     if (data.userId !== useUserStore.getState().userId && !recentlyReconnectedUsers.has(data.userId)) {
       playSound('otherJoined');
@@ -226,8 +268,11 @@ function registerListeners() {
   });
 
   socket.on(EVENTS.SERVER.USER_LEFT, (data) => {
+    clearTimeout(speakerExpiryTimers.get(data.userId));
+    speakerExpiryTimers.delete(data.userId);
     useRoomStore.getState().removeUser(data.userId);
-    useRoomStore.getState().removeVcState(data.deviceId);
+    useRoomStore.getState().removeVcState(data.userId);
+    if (data.reason === 'reconnect') return;
     useRoomStore.getState().addActivityLog(`${data.nickname} 离开了语音`);
     if (data.userId !== useUserStore.getState().userId && data.reason !== 'disconnect') {
       playSound('otherLeft');
@@ -253,11 +298,11 @@ function registerListeners() {
     }
   });
 
-  socket.on(EVENTS.SERVER.VC_STATUS, (data: { deviceId: string; enabled: boolean; presetLabel: string }) => {
+  socket.on(EVENTS.SERVER.VC_STATUS, (data: { userId: string; enabled: boolean; presetLabel: string }) => {
     if (data.enabled) {
-      useRoomStore.getState().setVcState(data.deviceId, { enabled: true, presetLabel: data.presetLabel });
+      useRoomStore.getState().setVcState(data.userId, { enabled: true, presetLabel: data.presetLabel });
     } else {
-      useRoomStore.getState().removeVcState(data.deviceId);
+      useRoomStore.getState().removeVcState(data.userId);
     }
   });
 
@@ -266,13 +311,15 @@ function registerListeners() {
   });
 
   socket.on(EVENTS.SERVER.ACTIVE_SPEAKER, (data) => {
-    const isSpeaking = data.isSpeaking;
-    useRoomStore.getState().setActiveSpeaker(data.deviceId, data.level, isSpeaking);
-    if (isSpeaking) {
-      clearSpeakingAfter(data.deviceId, SPEAKING_HOLD_MS);
-    } else {
-      const timer = speakerExpiryTimers.get(data.deviceId);
-      if (timer) { clearTimeout(timer); speakerExpiryTimers.delete(data.deviceId); }
+    if (data.roomId !== useUserStore.getState().currentRoom) return;
+    const updates = data.speakers ?? [data];
+    useRoomStore.getState().setActiveSpeakers(updates);
+    for (const { userId, isSpeaking } of updates) {
+      if (isSpeaking) clearSpeakingAfter(userId, SPEAKING_HOLD_MS);
+      else {
+        clearTimeout(speakerExpiryTimers.get(userId));
+        speakerExpiryTimers.delete(userId);
+      }
     }
   });
 
@@ -281,35 +328,27 @@ function registerListeners() {
   });
 
   socket.on(EVENTS.SERVER.KICKED, (data) => {
-    useUserStore.getState().setCurrentRoom(null);
-    useMediaStore.getState().reset();
-    clearChannelUrlParam();
+    exitRoom();
     const actor = data.byAdmin ? '管理员' : '频道创建者';
     useRoomStore.getState().setNotification(`${actor}已将你踢出频道`);
     playSound('disconnected');
   });
 
   socket.on('room:closed', (data) => {
-    useUserStore.getState().setCurrentRoom(null);
-    useMediaStore.getState().reset();
-    clearChannelUrlParam();
+    exitRoom();
     useRoomStore.getState().setNotification(data.message || '频道已关闭');
     playSound('disconnected');
   });
 
   socket.on(EVENTS.SERVER.BANNED, (data) => {
-    useUserStore.getState().setCurrentRoom(null);
-    useMediaStore.getState().reset();
-    clearChannelUrlParam();
-    showToast(`你已被封禁: ${data.reason}`, 'error');
+    exitRoom();
+    useRoomStore.getState().setNotification(data.reason || '你已被封禁');
     playSound('disconnected');
   });
 
-  socket.on(EVENTS.SERVER.FORCE_LOGOUT, (data) => {
-    useUserStore.getState().setCurrentRoom(null);
-    useMediaStore.getState().reset();
-    clearChannelUrlParam();
-    showToast(data.message || '你已被强制下线', 'error');
+  socket.on(EVENTS.SERVER.FORCE_LOGOUT, () => {
+    exitRoom();
+    clearSession();
     useUserStore.getState().logout();
   });
 
@@ -318,43 +357,30 @@ function registerListeners() {
   });
 
   socket.on(EVENTS.SERVER.ROOM_INFO_UPDATED, (data) => {
+    const rooms = useRoomStore.getState();
+    const current = useUserStore.getState().currentRoom;
     if (data.deleted) {
-      useRoomStore.getState().removeChannel(data.roomId);
-    } else {
-      const channels = useRoomStore.getState().channels;
-      const exists = channels.some((c) => c.roomId === data.roomId);
-      if (exists) {
-        if (data.newRoomId && data.newRoomId !== data.roomId) {
-          useRoomStore.getState().removeChannel(data.roomId);
-          useRoomStore.getState().addChannel({
-            roomId: data.newRoomId,
-            name: data.name,
-            maxUsers: data.maxUsers,
-            sortOrder: data.sortOrder,
-            audioBitrate: data.audioBitrate,
-            hasPassword: data.hasPassword,
-            voiceChangerEnabled: data.voiceChangerEnabled,
-          });
-        } else {
-          useRoomStore.getState().updateChannel(data.roomId, {
-            name: data.name,
-            maxUsers: data.maxUsers,
-            sortOrder: data.sortOrder,
-            audioBitrate: data.audioBitrate,
-            hasPassword: data.hasPassword,
-            voiceChangerEnabled: data.voiceChangerEnabled,
-          });
-        }
-      } else {
-        useRoomStore.getState().addChannel({
-          roomId: data.roomId,
-          name: data.name,
-          maxUsers: data.maxUsers,
-          sortOrder: data.sortOrder,
-          audioBitrate: data.audioBitrate,
-          hasPassword: data.hasPassword,
-          voiceChangerEnabled: data.voiceChangerEnabled,
-        });
+      rooms.removeChannel(data.roomId);
+      if (current === data.roomId) exitRoom();
+      return;
+    }
+    const { newRoomId, ...fields } = data;
+    const previous = rooms.channels.find(ch => ch.roomId === fields.roomId);
+    const roomId = newRoomId || fields.roomId;
+    const channel = { ...previous, ...fields, roomId };
+    if (previous) rooms.updateChannel(fields.roomId, channel);
+    else rooms.addChannel(channel);
+    if (current === fields.roomId && current !== roomId) {
+      useUserStore.getState().setCurrentRoom(roomId);
+      const url = new URL(location.href);
+      if (url.searchParams.has('channel')) {
+        url.searchParams.set('channel', roomId);
+        history.replaceState(history.state, '', url);
+      }
+      const media = useMediaStore.getState();
+      if (media.voiceReconnectTargetRoom === current) {
+        media.requestVoiceReconnect(roomId);
+        media.setVoiceReconnectRoomReady(true);
       }
     }
   });
@@ -364,22 +390,21 @@ function registerListeners() {
       useRoomStore.getState().updateChannel(c.roomId, {
         onlineCount: c.onlineCount,
         voiceCount: c.voiceCount,
-      } as any);
+      });
     }
   });
 
   socket.on(EVENTS.SERVER.SELF_MUTED, (data) => {
     const store = useRoomStore.getState();
-    store.setActiveSpeaker(data.deviceId, -100, false);
-    const timer = speakerExpiryTimers.get(data.deviceId);
-    if (timer) { clearTimeout(timer); speakerExpiryTimers.delete(data.deviceId); }
+    store.setActiveSpeakers([{ userId: data.userId, level: -100, isSpeaking: false }]);
+    const timer = speakerExpiryTimers.get(data.userId);
+    if (timer) { clearTimeout(timer); speakerExpiryTimers.delete(data.userId); }
     useRoomStore.getState().addActivityLog(`${data.muted ? '一位成员关闭了麦克风' : '一位成员打开了麦克风'}`);
   });
 
-  socket.on(EVENTS.SERVER.EMOJI_RECEIVED, (data: { deviceId: string; nickname: string; emoji: string }) => {
-    useRoomStore.getState().setEmoji(data.deviceId, data.emoji);
+  socket.on(EVENTS.SERVER.EMOJI_RECEIVED, (data: { userId: string; nickname: string; emoji: string }) => {
+    useRoomStore.getState().setEmoji(data.userId, data.emoji);
     useRoomStore.getState().addActivityLog(`${data.nickname} 发送了 ${data.emoji}`);
-    window.setTimeout(() => useRoomStore.getState().setEmoji(data.deviceId, ''), 4000);
   });
 
   socket.on(EVENTS.SERVER.NEW_PRODUCER, (data) => {
@@ -392,6 +417,8 @@ function registerListeners() {
   });
 
   socket.on(EVENTS.SERVER.PRODUCER_CLOSED, (data) => {
+    useMediaStore.getState().consumers.get(data.producerId)?.close();
+    cleanupRemoteAudio(data.producerId);
     useMediaStore.getState().removeRemoteProducer(data.producerId);
     useMediaStore.getState().removeConsumer(data.producerId);
     const user = useRoomStore.getState().roomUsers.get(data.userId);
@@ -405,9 +432,7 @@ function registerListeners() {
   });
 
   socket.on(EVENTS.SERVER.ADMIN_AUTH_RESULT, (data) => {
-    if (data.success) {
-      useAdminStore.getState().setAdmin(true);
-    }
+    useAdminStore.getState().setAdmin(!!data.success);
   });
 
   socket.on(EVENTS.SERVER.ADMIN_BANLIST, (data) => {
@@ -419,12 +444,11 @@ function registerListeners() {
     const isRoomJoin = data.event === EVENTS.CLIENT.ROOM_JOIN;
     const isPasswordError = data.message?.includes('密码');
     const isAdminEvent = data.event?.startsWith('admin:');
-    if (isAdminEvent) return; // admin events have dedicated toast handlers
-    const media = useMediaStore.getState();
-    if (isRoomJoin && media.voiceReconnectPending && !isPasswordError) {
-      media.clearVoiceReconnect();
-      useUserStore.getState().setCurrentRoom(null);
-      clearChannelUrlParam();
+    if (isAdminEvent) return;
+    if (isRoomJoin && restoringRoom) {
+      const roomId = useUserStore.getState().currentRoom;
+      exitRoom();
+      if (isPasswordError && roomId) useRoomStore.getState().setPendingChannelId(roomId);
       useRoomStore.getState().setNotification(`恢复频道失败：${data.message || '频道不可用'}`);
       return;
     }
@@ -433,8 +457,8 @@ function registerListeners() {
     }
   });
 
-  socket.on('latency:update', (data: { deviceId: string; latency: number }) => {
-    useRoomStore.getState().setPeerLatency(data.deviceId, data.latency);
+  socket.on('latency:update', (data: { userId: string; latency: number }) => {
+    useRoomStore.getState().setPeerLatency(data.userId, data.latency);
   });
 
   socket.on('site:info', (data: { siteName: string; version: string; loginFooter: string }) => {
@@ -459,13 +483,13 @@ function registerListeners() {
     }
   });
 
-  socket.on('user:server-muted-list', (data: { muted: Array<{ userId: string; expiresAt: number }> }) => {
+  socket.on('user:server-muted-list', (data: { muted: Array<{ userId: string; expiresAt: number; byAdmin?: boolean }> }) => {
     const store = useMediaStore.getState();
     store.clearServerMutedUsers();
     for (const m of data.muted || []) {
       store.setServerMutedUser(m.userId, m.expiresAt);
       if (m.userId === useUserStore.getState().userId) {
-        store.setAmIServerMuted(true);
+        store.setAmIServerMuted(true, m.byAdmin);
       }
     }
   });
@@ -479,6 +503,19 @@ function registerListeners() {
 
   socket.on(EVENTS.SERVER.KICKED_LIST, (data: { kicked: Array<{ deviceId: string; nickname?: string; expiresAt: number }> }) => {
     useAdminStore.getState().setKickedList(data.kicked || []);
+  });
+
+  socket.on('user:channel-config', (config) => {
+    const admin = useAdminStore.getState();
+    admin.setConfig({
+      ...admin.config,
+      userChannelEnabled: config.enabled !== false,
+      userChannelMaxNameLen: config.maxNameLen ?? 6,
+      userChannelMaxUsers: config.maxUsers ?? 10,
+      userChannelAllowedBitrates: config.allowedBitrates ?? '48',
+      userChannelMaxPerDevice: config.maxPerDevice ?? 1,
+      voiceChangerEnabled: config.voiceChangerEnabled !== false,
+    });
   });
 
   socket.on('admin:config-list', (data: any) => {

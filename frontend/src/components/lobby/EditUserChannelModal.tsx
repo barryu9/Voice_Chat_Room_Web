@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { getSocket } from '../../services/socketService';
+import { submitAction } from '../../services/actionService';
 import { AUDIO_QUALITY_TIERS } from '../../utils/constants';
 import { StepperInput } from '../common/StepperInput';
 import { showToast } from '../common/Toast';
@@ -37,36 +37,22 @@ export const EditUserChannelModal: React.FC<Props> = ({ channel, maxNameLen, max
       setError(`频道名需为 1-${maxNameLen} 个字符`);
       return;
     }
+    const password = pwdTouched.current ? pwd.trim() : undefined;
+    if (password && password.length < 4) return setError('密码需为 4–16 位');
     setSaving(true);
     setError('');
-    const socket = getSocket();
-    if (!socket) {
-      setSaving(false);
-      setError('连接已断开');
-      return;
-    }
-    const cleanup = () => {
-      socket.off('user:channel-error', handleError);
-      socket.off('user:channel-updated', handleSuccess);
-    };
-    const handleError = (data: any) => {
-      cleanup();
-      setError(data.message || '操作失败');
-      setSaving(false);
-    };
-    const handleSuccess = () => {
-      cleanup();
-      setSaving(false);
+    try {
+      await submitAction('user:channel-update', {
+        roomId: channel.roomId, name: trimmed, maxUsers: Math.min(max, maxUsers), audioBitrate: bitrate,
+        password, voiceChangerEnabled: vcEnabled,
+      }, 'user:channel-updated', data => data.roomId === channel.roomId);
       showToast('频道已更新', 'success');
       onClose();
-    };
-    const updates: any = { roomId: channel.roomId, name: trimmed, maxUsers: Math.min(max, maxUsers), audioBitrate: bitrate, voiceChangerEnabled: vcEnabled };
-    if (pwdTouched.current) {
-      updates.password = pwd;
+    } catch (error) {
+      setError((error as Error).message);
+    } finally {
+      setSaving(false);
     }
-    socket.once('user:channel-error', handleError);
-    socket.once('user:channel-updated', handleSuccess);
-    socket.emit('user:channel-update', updates);
   };
 
   return (
@@ -97,8 +83,8 @@ export const EditUserChannelModal: React.FC<Props> = ({ channel, maxNameLen, max
             <input type="text" value={pwd}
               onFocus={() => { if (hasPwd && !pwdTouched.current) { setPwd(''); } }}
               onBlur={() => { if (hasPwd && pwd === '' && !pwdTouched.current) { setPwd('••••••'); } }}
-              onKeyDown={() => { pwdTouched.current = true; }}
-              onChange={(e) => { setPwd(e.target.value); }}
+              onKeyDown={e => { if (e.key === 'Backspace' || e.key === 'Delete') pwdTouched.current = true; }}
+              onChange={(e) => { pwdTouched.current = true; setPwd(e.target.value); }}
               placeholder={hasPwd ? '' : '4-16位（可选）'}
               maxLength={16}
               className="w-full bg-gray-800/60 border border-gray-600/50 rounded-lg px-3 py-2 text-sm text-white placeholder-gray-600 focus:outline-none focus:border-primary-500/50 h-8" />

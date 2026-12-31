@@ -15,7 +15,6 @@ export const VoiceChangerControls: React.FC<Props> = ({ onToggle, onPresetChange
 
   const handlePresetChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const id = e.target.value;
-    useVoiceChangerStore.getState().applyPreset(id);
     onPresetChange(id);
   };
 
@@ -32,7 +31,7 @@ export const VoiceChangerControls: React.FC<Props> = ({ onToggle, onPresetChange
           </button>
         </span>
         <button
-          type="button"
+          type="button" role="switch" aria-label="变声器" aria-checked={enabled} disabled={transiting}
           onClick={(e) => { e.stopPropagation(); if (!transiting) onToggle(!enabled); }}
           className={`relative w-9 h-5 rounded-full transition-colors ${enabled ? 'bg-primary-500' : 'bg-gray-600'} ${transiting ? 'opacity-50 cursor-not-allowed' : ''}`}
         >
@@ -44,7 +43,7 @@ export const VoiceChangerControls: React.FC<Props> = ({ onToggle, onPresetChange
         <div className="flex items-center gap-2">
           <span className="text-xs text-gray-400 w-8">预设</span>
           <select
-            value={presetId}
+            aria-label="变声预设" value={presetId}
             onChange={handlePresetChange}
             disabled={transiting}
             className={`flex-1 bg-gray-800/60 border border-gray-600/50 rounded-lg px-2 h-7 text-xs text-white focus:outline-none focus:border-primary-500/50 ${transiting ? 'opacity-50 cursor-not-allowed' : ''}`}

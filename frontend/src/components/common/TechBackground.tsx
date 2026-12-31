@@ -6,7 +6,7 @@ export const TechBackground: React.FC = () => {
   const flat = appearance === 'pure' || appearance === 'midnight' || appearance === 'paper' || appearance === 'comic';
 
   return (
-    <div className="absolute inset-0 -z-10 pointer-events-none bg-[var(--bg-body)]">
+    <div className="absolute inset-0 -z-10 overflow-hidden pointer-events-none bg-[var(--bg-body)]">
       {!flat && (
         <>
           <div className="absolute inset-0 opacity-35 bg-[radial-gradient(ellipse_at_top_right,_rgb(var(--color-primary-300)_/_0.32),transparent_58%)]" />

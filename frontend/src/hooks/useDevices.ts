@@ -1,65 +1,9 @@
-import { useState, useCallback, useRef, useEffect } from 'react';
-import { useMediaStore } from '../stores/mediaStore';
+import { useState, useCallback, useEffect } from 'react';
 
 interface DeviceInfo {
   deviceId: string;
   label: string;
   kind: string;
-}
-
-interface StreamOptions {
-  echoCancellation?: boolean;
-  autoGainControl?: boolean;
-}
-
-export function getAudioInputConstraints(deviceId?: string, options: StreamOptions = {}): MediaTrackConstraints {
-  const echoCancellation = options.echoCancellation ?? useMediaStore.getState().echoCancellationEnabled;
-  return {
-    deviceId: deviceId ? { exact: deviceId } : undefined,
-    channelCount: { ideal: 1 },
-    sampleRate: { ideal: 48000 },
-    sampleSize: { ideal: 16 },
-    echoCancellation,
-    noiseSuppression: false,
-    autoGainControl: false,
-  };
-}
-
-const MIC_TIMEOUT_MS = 20000;
-
-function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
-  let timer: ReturnType<typeof setTimeout>;
-  const timeout = new Promise<T>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(label)), ms);
-  });
-  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
-}
-
-export async function getUserAudioStream(deviceId?: string, options: StreamOptions = {}): Promise<MediaStream> {
-  const requestedEchoCancellation = options.echoCancellation ?? useMediaStore.getState().echoCancellationEnabled;
-
-  async function tryGetUserMedia(echoCancel: boolean): Promise<MediaStream> {
-    return withTimeout(
-      navigator.mediaDevices.getUserMedia({
-        audio: getAudioInputConstraints(deviceId, { ...options, echoCancellation: echoCancel }),
-        video: false,
-      }),
-      MIC_TIMEOUT_MS,
-      '麦克风权限请求超时，请检查浏览器是否已授权麦克风访问',
-    );
-  }
-
-  try {
-    return await tryGetUserMedia(requestedEchoCancellation);
-  } catch (error) {
-    const name = (error as { name?: string }).name;
-    const constraint = (error as { constraint?: string }).constraint;
-    if (requestedEchoCancellation && name === 'OverconstrainedError' && (!constraint || constraint === 'echoCancellation')) {
-      console.warn('[Devices] echoCancellation constraint unsupported, retrying without it:', error);
-      return tryGetUserMedia(false);
-    }
-    throw error;
-  }
 }
 
 export function useDevices() {
@@ -71,8 +15,6 @@ export function useDevices() {
   const [selectedOutput, setSelectedOutputState] = useState<string>(() => {
     return localStorage.getItem('vc_selected_output') || '';
   });
-  const currentStreamRef = useRef<MediaStream | null>(null);
-  const requestedLabelsRef = useRef(false);
 
   const setSelectedInput = useCallback((deviceId: string) => {
     setSelectedInputState(deviceId);
@@ -85,17 +27,9 @@ export function useDevices() {
   }, []);
 
   const enumerate = useCallback(async () => {
-    if (!requestedLabelsRef.current) {
-      requestedLabelsRef.current = true;
-      try {
-        const permStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-        permStream.getTracks().forEach((t) => t.stop());
-      } catch {
-        // 用户拒绝权限，仍然可以列出设备（标签为空）
-      }
-    }
-
-    const devices = await navigator.mediaDevices.enumerateDevices();
+    if (!navigator.mediaDevices?.enumerateDevices) return;
+    // Merely entering a room must not start capture or trigger a permission prompt.
+    const devices = await navigator.mediaDevices.enumerateDevices().catch(() => []);
     const inputs: DeviceInfo[] = [];
     const outputs: DeviceInfo[] = [];
 
@@ -115,43 +49,15 @@ export function useDevices() {
     const inputExists = inputs.some((d) => d.deviceId === savedInput);
     const outputExists = outputs.some((d) => d.deviceId === savedOutput);
 
-    if (inputs.length > 0 && (!savedInput || !inputExists)) {
-      setSelectedInput(inputs[0].deviceId);
-    }
-    if (outputs.length > 0 && (!savedOutput || !outputExists)) {
-      setSelectedOutput(outputs[0].deviceId);
-    }
+    if (savedInput && inputs.some(d => d.deviceId) && !inputExists) setSelectedInput('');
+    if (savedOutput && outputs.some(d => d.deviceId) && !outputExists) setSelectedOutput('');
   }, [setSelectedInput, setSelectedOutput]);
 
-  const getStream = useCallback(async (deviceId?: string, options?: StreamOptions): Promise<MediaStream> => {
-    if (currentStreamRef.current) {
-      currentStreamRef.current.getTracks().forEach((t) => t.stop());
-    }
-    const stream = await getUserAudioStream(deviceId, options);
-    currentStreamRef.current = stream;
-    return stream;
-  }, []);
-
-  const getTrack = useCallback(async (deviceId?: string, options?: StreamOptions): Promise<MediaStreamTrack> => {
-    const stream = await getStream(deviceId, options);
-    return stream.getAudioTracks()[0];
-  }, [getStream]);
-
-  const cleanup = useCallback(() => {
-    if (currentStreamRef.current) {
-      currentStreamRef.current.getTracks().forEach((t) => t.stop());
-      currentStreamRef.current = null;
-    }
-  }, []);
-
   useEffect(() => {
-    enumerate();
-    navigator.mediaDevices.addEventListener('devicechange', enumerate);
-    return () => {
-      navigator.mediaDevices.removeEventListener('devicechange', enumerate);
-      cleanup();
-    };
-  }, [enumerate, cleanup]);
+    void enumerate();
+    navigator.mediaDevices?.addEventListener?.('devicechange', enumerate);
+    return () => navigator.mediaDevices?.removeEventListener?.('devicechange', enumerate);
+  }, [enumerate]);
 
   return {
     audioInputs,
@@ -161,8 +67,5 @@ export function useDevices() {
     setSelectedInput,
     setSelectedOutput,
     enumerate,
-    getStream,
-    getTrack,
-    cleanup,
   };
 }

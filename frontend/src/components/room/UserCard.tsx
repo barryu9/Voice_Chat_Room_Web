@@ -8,7 +8,6 @@ import { useUserStore } from '../../stores/userStore';
 import { useAdminStore } from '../../stores/adminStore';
 import { useMediaStore } from '../../stores/mediaStore';
 import { getSocket } from '../../services/socketService';
-import { muteRemote, setRemoteVolume } from '../../services/audioService';
 import { LatencyIndicator } from './LatencyIndicator';
 import { EVENTS } from '../../utils/constants';
 
@@ -17,31 +16,28 @@ interface UserCardProps {
 }
 
 export const UserCard: React.FC<UserCardProps> = React.memo(({ user }) => {
-  const speaker = useRoomStore((s) => s.activeSpeakers.get(user.deviceId));
+  const speaker = useRoomStore(s => s.activeSpeakers.get(user.userId));
   const isAdmin = useAdminStore((s) => s.isAdmin);
   const currentUserId = useUserStore((s) => s.userId);
   const currentRoom = useUserStore((s) => s.currentRoom);
   const channels = useRoomStore((s) => s.channels);
   const currentChannel = channels.find(c => c.roomId === currentRoom);
   const isCreator = currentChannel?.type === 'user' && currentChannel?.creatorUserId === currentUserId;
-  const isMuted = useMediaStore((s) => s.mutedUsers.has(user.deviceId));
+  const isMuted = useMediaStore((s) => s.mutedUsers.has(user.userId));
   const toggleMuteUser = useMediaStore((s) => s.toggleMuteUser);
-  const getProducerIdByDeviceId = useMediaStore((s) => s.getProducerIdByDeviceId);
-  const peerLatency = useRoomStore((s) => s.peerLatencies.get(user.deviceId));
-  const vcState = useRoomStore((s) => s.vcStates.get(user.deviceId));
-  const emojis = useRoomStore((s) => s.emojis);
-  const emoji = emojis.get(user.deviceId);
+  const peerLatency = useRoomStore((s) => s.peerLatencies.get(user.userId));
+  const vcState = useRoomStore((s) => s.vcStates.get(user.userId));
+  const emoji = useRoomStore(s => s.emojis.get(user.userId));
   const serverMutedExpires = useMediaStore((s) => s.serverMutedUsers.get(user.userId));
   const [showMenu, setShowMenu] = useState(false);
   const [emojiBubbles, setEmojiBubbles] = useState<Array<{ id: string; emoji: string; x: number }>>([]);
 
   useEffect(() => {
-    if (!emoji) return;
-    const id = `${Date.now()}-${Math.random()}`;
-    setEmojiBubbles((items) => [...items, { id, emoji, x: 12 + Math.random() * 64 }].slice(-6));
-    const timer = window.setTimeout(() => setEmojiBubbles((items) => items.filter((item) => item.id !== id)), 3800);
-    return () => window.clearTimeout(timer);
-  }, [emojis, emoji]);
+    if (!emoji || Date.now() - emoji.sentAt > 3800) return;
+    const id = String(Math.random());
+    const bubble = { id, emoji: emoji.value, x: 12 + Math.random() * 64 };
+    setEmojiBubbles(items => [...items, bubble].slice(-6));
+  }, [emoji]);
 
   const isSelf = user.userId === currentUserId;
   const isReconnecting = !!user.reconnecting;
@@ -50,27 +46,18 @@ export const UserCard: React.FC<UserCardProps> = React.memo(({ user }) => {
   const speakingLevel = speaker?.level ?? -100;
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
-    if (!serverMutedExpires || !(isAdmin || isSelf)) return;
+    if (!serverMutedExpires) return;
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
-  }, [serverMutedExpires, isAdmin, isSelf]);
-  if (serverMutedExpires && serverMutedExpires <= now) {
+  }, [serverMutedExpires]);
+  useEffect(() => {
+    if (!serverMutedExpires || serverMutedExpires > now) return;
     useMediaStore.getState().removeServerMutedUser(user.userId);
     if (isSelf) useMediaStore.getState().setAmIServerMuted(false);
-  }
+  }, [serverMutedExpires, now, isSelf, user.userId]);
   const isServerMuted = !!(serverMutedExpires && serverMutedExpires > now);
 
-  const handleToggleLocalMute = () => {
-    const pid = getProducerIdByDeviceId(user.deviceId);
-    if (!pid) return;
-    if (isMuted) {
-      const savedGain = useMediaStore.getState().remoteAudioGains.get(user.deviceId) ?? 1.0;
-      setRemoteVolume(pid, savedGain);
-    } else {
-      muteRemote(pid);
-    }
-    toggleMuteUser(user.deviceId);
-  };
+  const handleToggleLocalMute = () => toggleMuteUser(user.userId);
 
   const handleTempMute = () => {
     getSocket()?.emit(EVENTS.CLIENT.ADMIN_TEMP_MUTE, { targetUserId: user.userId });
@@ -87,7 +74,7 @@ export const UserCard: React.FC<UserCardProps> = React.memo(({ user }) => {
   };
 
   const handleBan = () => {
-    getSocket()?.emit(EVENTS.CLIENT.ADMIN_BAN, { targetDeviceId: user.deviceId, reason: '违反规则' });
+    useAdminStore.getState().setBanTarget({ deviceId: user.deviceId, nickname: user.nickname });
     setShowMenu(false);
   };
 
@@ -103,12 +90,12 @@ export const UserCard: React.FC<UserCardProps> = React.memo(({ user }) => {
 
   return (
     <div
-      className={`glass-card p-4 flex flex-col items-center gap-2 relative transition-all duration-300 group/hover ${
+      className={`glass-card min-w-0 px-2 py-4 sm:px-4 flex flex-col items-center gap-2 relative transition-all duration-300 group/hover ${
         isSelf ? 'ring-1 ring-primary-500/30' : ''
       } ${isReconnecting ? 'opacity-75 ring-1 ring-yellow-500/30' : ''}`}
       onMouseLeave={() => { setShowMenu(false); }}
     >
-      {emojiBubbles.map((bubble, index) => <span key={bubble.id} className="theme-emoji-bubble absolute top-2 z-10 px-2 py-1 text-lg" style={{ left: `${bubble.x}%`, animationDelay: `${index * 70}ms` }} aria-label="表情">{bubble.emoji}</span>)}
+      {emojiBubbles.map((bubble, index) => <span key={bubble.id} onAnimationEnd={() => setEmojiBubbles(items => items.filter(item => item.id !== bubble.id))} className="theme-emoji-bubble absolute top-2 z-10 px-2 py-1 text-lg" style={{ left: `${bubble.x}%`, animationDelay: `${index * 70}ms` }} aria-label="表情">{bubble.emoji}</span>)}
       {/* Avatar */}
       <div className="relative">
         <div
@@ -161,7 +148,7 @@ export const UserCard: React.FC<UserCardProps> = React.memo(({ user }) => {
         {isServerMuted && (
           <p className="text-[10px] text-yellow-400 mt-0.5">
             已被禁言
-            {(isAdmin || isSelf) && serverMutedExpires ? ` ${Math.max(0, Math.ceil((serverMutedExpires - now) / 1000))}s` : ''}
+            {(isAdmin || isSelf || isCreator) && serverMutedExpires ? ` ${Math.max(0, Math.ceil((serverMutedExpires - now) / 1000))}s` : ''}
           </p>
         )}
       </div>
@@ -186,16 +173,16 @@ export const UserCard: React.FC<UserCardProps> = React.memo(({ user }) => {
               </svg>
             )}
           </button>
-          <RemoteVolume producerDeviceId={user.deviceId} />
+          <RemoteVolume deviceId={user.deviceId} userId={user.userId} />
         </div>
       )}
 
       {/* Mobile: horizontal inline */}
       {!isSelf && (
-        <div className="sm:hidden flex items-center gap-1 mt-1">
+        <div className="sm:hidden flex w-full min-w-0 items-center justify-center gap-0.5 mt-1">
           <button
             onClick={handleToggleLocalMute}
-            className={`remote-volume-icon text-gray-400 hover:text-white transition-colors p-1 ${isMuted ? 'text-yellow-400' : ''}`}
+            className={`remote-volume-icon shrink-0 text-gray-400 hover:text-white transition-colors p-1 ${isMuted ? 'text-yellow-400' : ''}`}
             title={isMuted ? '取消静音' : '静音'}
           >
             {isMuted ? (
@@ -210,7 +197,7 @@ export const UserCard: React.FC<UserCardProps> = React.memo(({ user }) => {
               </svg>
             )}
           </button>
-          <RemoteVolume producerDeviceId={user.deviceId} />
+          <RemoteVolume deviceId={user.deviceId} userId={user.userId} />
         </div>
       )}
 

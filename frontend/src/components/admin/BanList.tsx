@@ -1,25 +1,31 @@
-import React, { useEffect } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useAdminStore } from '../../stores/adminStore';
+import { submitAction } from '../../services/actionService';
 import { getSocket } from '../../services/socketService';
 import { EVENTS } from '../../utils/constants';
+import { showToast } from '../common/Toast';
 
 export const BanList: React.FC = () => {
   const bans = useAdminStore((s) => s.bans);
+  const [pending, setPending] = useState<string | null>(null);
 
   useEffect(() => {
     getSocket()?.emit(EVENTS.CLIENT.ADMIN_BANLIST);
-
-    const onBanlist = (data: any) => {
-      useAdminStore.getState().setBans(data.bans || []);
-    };
-    getSocket()?.on(EVENTS.SERVER.ADMIN_BANLIST, onBanlist);
-    return () => { getSocket()?.off(EVENTS.SERVER.ADMIN_BANLIST, onBanlist); };
   }, []);
 
-  const handleUnban = (deviceId: string) => {
-    getSocket()?.emit(EVENTS.CLIENT.ADMIN_UNBAN, { deviceId });
-    setTimeout(() => getSocket()?.emit(EVENTS.CLIENT.ADMIN_BANLIST), 500);
-  };
+  const handleUnban = useCallback(async (deviceId: string) => {
+    if (pending) return;
+    setPending(deviceId);
+    try {
+      await submitAction(EVENTS.CLIENT.ADMIN_UNBAN, { deviceId }, EVENTS.SERVER.ADMIN_UNBANNED, data => data.deviceId === deviceId);
+      getSocket()?.emit(EVENTS.CLIENT.ADMIN_BANLIST);
+      showToast('已解除封禁', 'success');
+    } catch (error) {
+      showToast((error as Error).message, 'error');
+    } finally {
+      setPending(null);
+    }
+  }, [pending]);
 
   if (bans.length === 0) {
     return <p className="text-sm text-gray-500 text-center py-8">暂无封禁记录</p>;
@@ -48,9 +54,10 @@ export const BanList: React.FC = () => {
           </div>
           <button
             onClick={() => handleUnban(ban.deviceId)}
-            className="text-sm text-green-400 hover:text-green-300 transition-colors"
+            disabled={!!pending}
+            className="text-sm text-green-400 hover:text-green-300 disabled:opacity-50 transition-colors"
           >
-            解封
+            {pending === ban.deviceId ? '解封中…' : '解封'}
           </button>
         </div>
       ))}

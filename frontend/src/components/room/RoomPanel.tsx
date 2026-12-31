@@ -6,13 +6,14 @@ import { useAdminStore } from '../../stores/adminStore';
 import { useVoiceChangerStore } from '../../stores/voiceChangerStore';
 import { getSocket } from '../../services/socketService';
 import { playSound } from '../../services/soundService';
-import { toggleNoiseSuppressor, setAllSinkIds, muteAllRemotes, unmuteAllRemotes, applyMasterVolume, reconnectAudioGraph, resumeAudioContext, setLocalAutoGainEnabled, setNoiseGateBackgroundBypass, toggleVocalEnhancer } from '../../services/audioService';
+import { initAudioContext, toggleNoiseSuppressor, reconnectAudioGraph, updateDynamicsSettings, toggleVocalEnhancer } from '../../services/audioService';
+import { voiceGeneration } from '../../services/voiceSessionService';
 import { initVoiceChanger, switchPreset } from '../../services/voiceChangerService';
-import { startRecording, stopRecording, getRecordedBuffer, playTest, destroyPreview } from '../../services/previewService';
+import { useVoicePreview } from '../../hooks/useVoicePreview';
 import { VOICE_PRESETS } from '../../utils/voicePresets';
-import { useMediasoup } from '../../hooks/useMediasoup';
+import { useMediasoup, type VoiceInput } from '../../hooks/useMediasoup';
 import { useAudioGraph } from '../../hooks/useAudioGraph';
-import { useDevices } from '../../hooks/useDevices';
+import { useMicInput } from '../../hooks/useMicInput';
 import { useWakeLock } from '../../hooks/useWakeLock';
 import { useVoicePreflight } from '../../hooks/useVoicePreflight';
 import { useModalDialog } from '../../hooks/useModalDialog';
@@ -36,37 +37,35 @@ export const RoomPanel: React.FC = () => {
   const setCurrentRoom = useUserStore((s) => s.setCurrentRoom);
   const connectionState = useUserStore((s) => s.connectionState);
   const myUserId = useUserStore((s) => s.userId);
-  const myDeviceId = useUserStore((s) => s.deviceId);
   const channels = useRoomStore((s) => s.channels);
   const notification = useRoomStore((s) => s.notification);
   const announcements = useRoomStore((s) => s.announcements);
-  const peerLatencies = useRoomStore((s) => s.peerLatencies);
+  const selfLatency = useRoomStore(s => myUserId ? s.peerLatencies.get(myUserId) : undefined);
   const isVoiceConnected = useMediaStore((s) => s.isVoiceConnected);
   const setVoiceConnected = useMediaStore((s) => s.setVoiceConnected);
-  const isMicMuted = useMediaStore((s) => s.isMicMuted);
   const isAllMuted = useMediaStore((s) => s.isAllMuted);
   const toggleMuteAll = useMediaStore((s) => s.toggleMuteAll);
   const amIServerMuted = useMediaStore((s) => s.amIServerMuted);
   const amIServerMutedByAdmin = useMediaStore((s) => s.amIServerMutedByAdmin);
   const noiseSuppressionEnabled = useMediaStore((s) => s.noiseSuppressionEnabled);
-  const setNoiseSuppressionEnabled = useMediaStore((s) => s.setNoiseSuppressionEnabled);
-  const echoCancellationEnabled = useMediaStore((s) => s.echoCancellationEnabled);
-  const setEchoCancellationEnabled = useMediaStore((s) => s.setEchoCancellationEnabled);
   const autoGainControlEnabled = useMediaStore((s) => s.autoGainControlEnabled);
   const setAutoGainControlEnabled = useMediaStore((s) => s.setAutoGainControlEnabled);
   const vocalEnhancerEnabled = useMediaStore((s) => s.vocalEnhancerEnabled);
   const masterVolume = useMediaStore((s) => s.masterVolume);
   const setMasterVolume = useMediaStore((s) => s.setMasterVolume);
+  const playbackBalanceEnabled = useMediaStore(s => s.playbackBalanceEnabled);
+  const setPlaybackBalanceEnabled = useMediaStore(s => s.setPlaybackBalanceEnabled);
   const voiceReconnectPending = useMediaStore((s) => s.voiceReconnectPending);
   const voiceReconnectTargetRoom = useMediaStore((s) => s.voiceReconnectTargetRoom);
   const voiceReconnectRoomReady = useMediaStore((s) => s.voiceReconnectRoomReady);
   const audioQuality = useMediaStore((s) => s.audioQuality);
 
-  const { initDevice, startProduce, stopProduce, startConsume, replaceTrack } = useMediasoup();
-  const { gain, muted, threshold, audioLevel, toggleMute, forceMute, updateGain, updateThreshold, cleanup, switchStream } = useAudioGraph();
+  const { connectVoice, stopProduce } = useMediasoup();
+  const { gain, muted, threshold, audioLevel, toggleMute, forceMute, updateGain, updateThreshold } = useAudioGraph();
   useWakeLock(isVoiceConnected);
-  const { selectedInput, setSelectedInput, audioInputs, audioOutputs, selectedOutput, setSelectedOutput, getTrack, getStream } = useDevices();
-  const { runChecks: runVoicePreflight, running: preflightRunning } = useVoicePreflight(selectedInput);
+  const { selectedInput, audioInputs, audioOutputs, selectedOutput, echoCancellationEnabled, echoTransiting,
+    handleDeviceChange, handleOutputChange, handleEchoCancellationToggle } = useMicInput();
+  const { checks, runChecks: runVoicePreflight, running: preflightRunning } = useVoicePreflight(selectedInput);
   const { isSupported: installSupported, isInstalled, installApp } = useInstallPrompt();
 
   const [connecting, setConnecting] = useState(false);
@@ -78,29 +77,18 @@ export const RoomPanel: React.FC = () => {
   const [showShareModal, setShowShareModal] = useState(false);
   const [showMobileActions, setShowMobileActions] = useState(false);
   const shareDialogRef = useModalDialog(() => setShowShareModal(false), showShareModal);
-  const [testCountdown, setTestCountdown] = useState(0);
-  const [testPlaying, setTestPlaying] = useState(false);
+  const { countdown: testCountdown, recording: testRecording, playing: testPlaying, record: recordTest,
+    play: playTest, reset: resetTest, error: testError } = useVoicePreview();
+  useEffect(() => { if (testError) showToast(testError, 'error'); }, [testError]);
   const [voiceReconnectTick, setVoiceReconnectTick] = useState(0);
-  const testTimerRef = useRef<ReturnType<typeof setInterval>>();
   const voiceReconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const voiceReconnectInFlightRef = useRef(false);
   const voiceReconnectAttemptsRef = useRef(0);
-  const backgroundSinceRef = useRef<number | null>(null);
-  const micRecoveryInFlightRef = useRef(false);
-  const lastMicRecoveryAtRef = useRef(0);
-  const lastMicRefreshAtRef = useRef(0);
-  const micWatchdogTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
-
   useEffect(() => {
     return () => {
-      clearInterval(testTimerRef.current);
       if (voiceReconnectTimerRef.current) {
         clearTimeout(voiceReconnectTimerRef.current);
         voiceReconnectTimerRef.current = null;
-      }
-      if (micWatchdogTimerRef.current) {
-        clearInterval(micWatchdogTimerRef.current);
-        micWatchdogTimerRef.current = null;
       }
     };
   }, []);
@@ -113,7 +101,6 @@ export const RoomPanel: React.FC = () => {
   const durationRef = useRef<number>(0);
   const currentChannel = channels.find((c) => c.roomId === currentRoom);
   const isCreator = currentChannel?.type === 'user' && currentChannel?.creatorUserId === myUserId;
-  const selfLatency = myDeviceId ? peerLatencies.get(myDeviceId) : undefined;
   const isConnectionRestoring = connectionState !== 'connected';
   const isVoiceActionRestoring = isConnectionRestoring || voiceReconnectPending;
 
@@ -124,32 +111,11 @@ export const RoomPanel: React.FC = () => {
   useEffect(() => {
     if (!isAdmin && !isCreator) return;
     getSocket()?.emit(EVENTS.CLIENT.ADMIN_KICKLIST);
-    const handler = (data: any) => {
-      useAdminStore.getState().setKickedList(data.kicked || []);
-    };
-    getSocket()?.on(EVENTS.SERVER.KICKED_LIST, handler);
     const timer = setInterval(() => kickTick((t) => t + 1), 1000);
     return () => {
-      getSocket()?.off(EVENTS.SERVER.KICKED_LIST, handler);
       clearInterval(timer);
     };
-  }, [isAdmin, isCreator]);
-
-  const voiceRef = useRef(isVoiceConnected);
-  voiceRef.current = isVoiceConnected;
-  const cleanupRef = useRef(cleanup);
-  cleanupRef.current = cleanup;
-  const stopProduceRef = useRef(stopProduce);
-  stopProduceRef.current = stopProduce;
-
-  useEffect(() => {
-    return () => {
-      if (voiceRef.current) {
-        stopProduceRef.current();
-        cleanupRef.current();
-      }
-    };
-  }, []);
+  }, [isAdmin, isCreator, currentRoom]);
 
   useEffect(() => {
     if (!isVoiceConnected) return;
@@ -171,17 +137,14 @@ export const RoomPanel: React.FC = () => {
     return `${m}分${s % 60}秒`;
   };
 
-  const handleVoiceConnect = useCallback(async (): Promise<boolean> => {
-    if (connectionState !== 'connected') return false;
-    if (connecting) return false;
+  const handleVoiceConnect = useCallback(async (input?: VoiceInput): Promise<boolean> => {
+    if (connectionState !== 'connected' || connecting) {
+      input?.stream.getTracks().forEach(track => track.stop());
+      return false;
+    }
     setConnecting(true);
-
     try {
-      const ok = await initDevice();
-      if (!ok) throw new Error('获取 RTP 能力失败');
-
-      await startProduce();
-      await startConsume();
+      if (!await connectVoice(input)) return false;
       setVoiceConnected(true);
       setCallSessionActive(true);
       useMediaStore.getState().clearVoiceReconnect();
@@ -190,21 +153,28 @@ export const RoomPanel: React.FC = () => {
       return true;
     } catch (err: any) {
       console.error('[RoomPanel] Voice connect failed:', err);
-      stopProduce();
-      cleanup();
       showToast(err.message || '加入语音失败，请检查麦克风权限', 'error');
       setVoiceConnected(false);
       return false;
     } finally {
       setConnecting(false);
     }
-  }, [connectionState, connecting, initDevice, startProduce, startConsume, stopProduce, cleanup, setVoiceConnected]);
+  }, [connectionState, connecting, connectVoice, setVoiceConnected]);
 
   const handleVoiceJoinRequest = useCallback(async () => {
     if (connecting || preflightRunning) return;
-    const passed = await runVoicePreflight();
-    if (passed) {
-      await handleVoiceConnect();
+    const session = voiceGeneration();
+    // Start the context inside the user's gesture on mobile browsers. This
+    // step does not access a device. Preflight still controls capture.
+    void initAudioContext().catch(() => {});
+    const input = await runVoicePreflight();
+    if (session !== voiceGeneration()) {
+      input?.stream.getTracks().forEach(track => track.stop());
+      return;
+    }
+    if (input) {
+      setShowPreflight(false);
+      await handleVoiceConnect(input);
     } else {
       setShowPreflight(true);
     }
@@ -214,7 +184,7 @@ export const RoomPanel: React.FC = () => {
     if (!voiceReconnectPending || !voiceReconnectTargetRoom || !voiceReconnectRoomReady) return;
     if (voiceReconnectTargetRoom !== currentRoom) return;
     if (connectionState !== 'connected' || isVoiceConnected || connecting) return;
-    if (voiceReconnectInFlightRef.current) return;
+    if (voiceReconnectInFlightRef.current || voiceReconnectTimerRef.current) return;
 
     voiceReconnectInFlightRef.current = true;
     useRoomStore.getState().setNotification('正在自动重连语音...');
@@ -254,136 +224,31 @@ export const RoomPanel: React.FC = () => {
   ]);
 
   const handleVoiceDisconnect = useCallback(() => {
-    if (connectionState !== 'connected') return;
+    if (voiceReconnectTimerRef.current) {
+      clearTimeout(voiceReconnectTimerRef.current);
+      voiceReconnectTimerRef.current = null;
+    }
     useMediaStore.getState().clearVoiceReconnect();
     setCallSessionActive(false);
     setDuration(0);
     stopProduce();
-    cleanup();
     setVoiceConnected(false);
     playSound('disconnected');
     showToast('已断开语音', 'info');
-  }, [connectionState, stopProduce, cleanup, setVoiceConnected]);
+  }, [stopProduce, setVoiceConnected]);
 
   const handleLeaveRoom = useCallback(() => {
     if (connectionState !== 'connected') return;
     useMediaStore.getState().clearVoiceReconnect();
     setCallSessionActive(false);
     setDuration(0);
-    if (isVoiceConnected) {
-      stopProduce();
-      cleanup();
-      playSound('disconnected');
-    }
+    stopProduce();
+    if (isVoiceConnected) playSound('disconnected');
     getSocket()?.emit(EVENTS.CLIENT.ROOM_LEAVE);
     useMediaStore.getState().reset();
     setCurrentRoom(null);
     clearChannelUrlParam();
-  }, [connectionState, isVoiceConnected, stopProduce, cleanup, setCurrentRoom]);
-
-  const handleDeviceChange = useCallback(async (deviceId: string) => {
-    setSelectedInput(deviceId);
-    if (!isVoiceConnected) return;
-    try {
-      const stream = await getStream(deviceId);
-      const gatedTrack = await switchStream(stream);
-      if (gatedTrack) {
-        await replaceTrack(gatedTrack);
-      }
-    } catch (e) {
-      console.warn('[RoomPanel] device switch failed:', e);
-    }
-  }, [setSelectedInput, isVoiceConnected, getStream, switchStream, replaceTrack]);
-
-  const recoverMicInput = useCallback(async (forceRefresh = false) => {
-    if (!isVoiceConnected || connectionState !== 'connected') return;
-    if (micRecoveryInFlightRef.current) return;
-
-    const now = Date.now();
-    if (!forceRefresh && now - lastMicRecoveryAtRef.current < 3000) return;
-
-    micRecoveryInFlightRef.current = true;
-    lastMicRecoveryAtRef.current = now;
-
-    try {
-      await resumeAudioContext();
-
-      const producerTrack = useMediaStore.getState().producer?.track as MediaStreamTrack | undefined;
-      const trackLooksStale = !producerTrack || producerTrack.readyState !== 'live' || producerTrack.muted;
-      const hiddenTooLong = backgroundSinceRef.current != null && now - backgroundSinceRef.current >= 30000;
-      const refreshDue = now - lastMicRefreshAtRef.current >= 30000;
-      const shouldRefreshTrack = forceRefresh || trackLooksStale || (hiddenTooLong && refreshDue);
-
-      if (shouldRefreshTrack) {
-        reconnectAudioGraph();
-        const stream = await getStream(selectedInput || undefined);
-        const processedTrack = await switchStream(stream);
-        if (processedTrack) {
-          await replaceTrack(processedTrack);
-          lastMicRefreshAtRef.current = now;
-        }
-      }
-    } catch (e) {
-      console.warn('[RoomPanel] mic background watchdog failed:', e);
-    } finally {
-      micRecoveryInFlightRef.current = false;
-    }
-  }, [
-    connectionState,
-    getStream,
-    isVoiceConnected,
-    replaceTrack,
-    selectedInput,
-    switchStream,
-  ]);
-
-  useEffect(() => {
-    if (micWatchdogTimerRef.current) {
-      clearInterval(micWatchdogTimerRef.current);
-      micWatchdogTimerRef.current = null;
-    }
-
-    if (isVoiceConnected && connectionState === 'connected') {
-      micWatchdogTimerRef.current = setInterval(() => {
-        recoverMicInput();
-      }, 8000);
-      if (document.visibilityState === 'hidden') {
-        backgroundSinceRef.current = Date.now();
-        setNoiseGateBackgroundBypass(true);
-        recoverMicInput();
-      }
-    }
-
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'hidden') {
-        backgroundSinceRef.current = Date.now();
-        setNoiseGateBackgroundBypass(true);
-        recoverMicInput();
-        return;
-      }
-      const wasHiddenTooLong = backgroundSinceRef.current != null && Date.now() - backgroundSinceRef.current >= 30000;
-      setNoiseGateBackgroundBypass(false);
-      recoverMicInput(wasHiddenTooLong);
-      backgroundSinceRef.current = null;
-    };
-
-    const handleFocus = () => recoverMicInput();
-    const handlePageShow = () => recoverMicInput();
-
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-    window.addEventListener('focus', handleFocus);
-    window.addEventListener('pageshow', handlePageShow);
-    return () => {
-      if (micWatchdogTimerRef.current) {
-        clearInterval(micWatchdogTimerRef.current);
-        micWatchdogTimerRef.current = null;
-      }
-      setNoiseGateBackgroundBypass(false);
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-      window.removeEventListener('focus', handleFocus);
-      window.removeEventListener('pageshow', handlePageShow);
-    };
-  }, [connectionState, isVoiceConnected, recoverMicInput]);
+  }, [connectionState, isVoiceConnected, stopProduce, setCurrentRoom]);
 
   const handleMicToggle = useCallback(() => {
     if (amIServerMuted) {
@@ -394,71 +259,25 @@ export const RoomPanel: React.FC = () => {
     const newMuted = toggleMute();
     playSound(newMuted ? 'micMuted' : 'micActivated');
     getSocket()?.emit(EVENTS.CLIENT.USER_MUTE_SELF, { muted: newMuted });
-  }, [toggleMute, amIServerMuted]);
-
-  const handleOutputChange = useCallback(async (deviceId: string) => {
-    setSelectedOutput(deviceId);
-    try {
-      await setAllSinkIds(deviceId);
-    } catch (e) {
-      console.warn('[RoomPanel] setSinkId failed:', e);
-    }
-  }, [setSelectedOutput]);
+  }, [toggleMute, amIServerMuted, amIServerMutedByAdmin]);
 
   const handleToggleMuteAll = useCallback(() => {
-    if (isAllMuted) {
-      unmuteAllRemotes();
-    } else {
-      muteAllRemotes();
-    }
     toggleMuteAll();
     playSound(isAllMuted ? 'soundResumed' : 'soundMuted');
   }, [isAllMuted, toggleMuteAll]);
 
   const [noiseTransiting, setNoiseTransiting] = useState(false);
-  const [echoTransiting, setEchoTransiting] = useState(false);
   const [agcTransiting, setAgcTransiting] = useState(false);
   const [vocalEnhancerTransiting, setVocalEnhancerTransiting] = useState(false);
-  const handleNoiseSuppressionToggle = useCallback(() => {
+  const handleNoiseSuppressionToggle = useCallback(async () => {
     if (noiseTransiting) return;
-    const next = !noiseSuppressionEnabled;
     setNoiseTransiting(true);
-    setNoiseSuppressionEnabled(next);
-    toggleNoiseSuppressor(next);
-    setTimeout(() => setNoiseTransiting(false), 300);
-  }, [noiseTransiting, noiseSuppressionEnabled, setNoiseSuppressionEnabled]);
-
-  const handleEchoCancellationToggle = useCallback(async () => {
-    if (echoTransiting) return;
-    const next = !echoCancellationEnabled;
-    setEchoTransiting(true);
-    setEchoCancellationEnabled(next);
-
     try {
-      if (isVoiceConnected) {
-        const stream = await getStream(selectedInput || undefined, { echoCancellation: next });
-        const processedTrack = await switchStream(stream);
-        if (processedTrack) {
-          await replaceTrack(processedTrack);
-        }
-      }
-    } catch (e) {
-      console.warn('[RoomPanel] echo cancellation toggle failed:', e);
-      setEchoCancellationEnabled(echoCancellationEnabled);
-      showToast('回声消除切换失败', 'error');
+      if (!await toggleNoiseSuppressor(!noiseSuppressionEnabled)) showToast('降噪暂不可用，已保留原声', 'warning');
     } finally {
-      setEchoTransiting(false);
+      setNoiseTransiting(false);
     }
-  }, [
-    echoTransiting,
-    echoCancellationEnabled,
-    setEchoCancellationEnabled,
-    isVoiceConnected,
-    getStream,
-    selectedInput,
-    switchStream,
-    replaceTrack,
-  ]);
+  }, [noiseTransiting, noiseSuppressionEnabled]);
 
   const handleAutoGainControlToggle = useCallback(() => {
     if (agcTransiting) return;
@@ -466,8 +285,7 @@ export const RoomPanel: React.FC = () => {
     setAgcTransiting(true);
     setAutoGainControlEnabled(next);
 
-    setLocalAutoGainEnabled(next);
-    reconnectAudioGraph();
+    updateDynamicsSettings();
     window.setTimeout(() => setAgcTransiting(false), 200);
   }, [
     agcTransiting,
@@ -515,63 +333,15 @@ export const RoomPanel: React.FC = () => {
   }, [vcTransiting, emitVcStatus]);
 
   const handleVoiceChangerPresetChange = useCallback((presetId: string) => {
-    const rnOn = useMediaStore.getState().noiseSuppressionEnabled;
-    const doSwitch = () => {
-      switchPreset(presetId);
-      emitVcStatus(true, presetId);
-    };
-    if (rnOn) {
-      setVcTransiting(true);
-      setNoiseTransiting(true);
-      setNoiseSuppressionEnabled(false);
-      toggleNoiseSuppressor(false);
-      doSwitch();
-      setNoiseSuppressionEnabled(true);
-      toggleNoiseSuppressor(true);
-      setTimeout(() => {
-        setVcTransiting(false);
-        setNoiseTransiting(false);
-      }, 300);
-    } else {
-      doSwitch();
-    }
-  }, [emitVcStatus, setNoiseSuppressionEnabled]);
+    switchPreset(presetId);
+    emitVcStatus(true, presetId);
+  }, [emitVcStatus]);
 
   const handleMicTest = useCallback(async () => {
-    if (testCountdown > 0 || testPlaying) return;
-    try {
-      await startRecording();
-      let sec = 5;
-      setTestCountdown(sec);
-      testTimerRef.current = setInterval(() => {
-        sec--;
-        setTestCountdown(sec);
-        if (sec <= 0) {
-          clearInterval(testTimerRef.current);
-          setTestCountdown(0);
-          setTestPlaying(true);
-          stopRecording(() => {
-            const buf = getRecordedBuffer();
-            if (buf) {
-              const vcEnabled = useVoiceChangerStore.getState().enabled;
-              const presetId = useVoiceChangerStore.getState().presetId;
-              const micGain = parseFloat(localStorage.getItem('vc_gain') || '1');
-              playTest(buf, micGain, vcEnabled, presetId);
-              setTimeout(() => {
-                setTestPlaying(false);
-                destroyPreview();
-              }, buf.duration * 1000 + 300);
-            } else {
-              setTestPlaying(false);
-              destroyPreview();
-            }
-          });
-        }
-      }, 1000);
-    } catch {
-      showToast('无法访问麦克风，请检查权限', 'error');
-    }
-  }, [testCountdown, testPlaying]);
+    if (!await recordTest()) return;
+    const voice = useVoiceChangerStore.getState();
+    await playTest(voice.enabled ? voice.presetId : undefined, gain);
+  }, [recordTest, playTest, gain]);
 
   useEffect(() => {
     if (!voiceChangerAllowed && voiceChangerEnabled) {
@@ -579,10 +349,9 @@ export const RoomPanel: React.FC = () => {
     }
   }, [voiceChangerAllowed, voiceChangerEnabled, handleVoiceChangerToggle]);
 
-  const handleMasterVolumeChange = useCallback((v: number) => {
-    setMasterVolume(v);
-    applyMasterVolume();
-  }, [setMasterVolume]);
+  const handlePlaybackBalanceToggle = useCallback(() => {
+    setPlaybackBalanceEnabled(!playbackBalanceEnabled);
+  }, [playbackBalanceEnabled, setPlaybackBalanceEnabled]);
 
   useEffect(() => {
     clearInterval(durationRef.current);
@@ -600,10 +369,8 @@ export const RoomPanel: React.FC = () => {
     return `${m}:${s}`;
   };
 
-  const prevServerMuted = useRef(amIServerMuted);
   useEffect(() => {
-    if (prevServerMuted.current && !amIServerMuted) forceMute();
-    prevServerMuted.current = amIServerMuted;
+    if (amIServerMuted) forceMute();
   }, [amIServerMuted, forceMute]);
 
   useEffect(() => {
@@ -625,7 +392,7 @@ export const RoomPanel: React.FC = () => {
   return (
     <div className="min-h-[100dvh] relative">
       <TechBackground />
-      <div className="max-w-6xl mx-auto px-4 py-6 relative z-10">
+      <div className="max-w-6xl mx-auto px-4 pt-6 pb-[calc(7.5rem+env(safe-area-inset-bottom))] sm:pb-6 relative z-10">
         <header className="relative flex items-start justify-between mb-6">
           <div>
             <h1 className="text-2xl font-bold text-white flex items-center gap-1.5 flex-wrap mb-1">
@@ -707,7 +474,7 @@ export const RoomPanel: React.FC = () => {
           </div>
         )}
 
-        <div className="room-mobile-audio-bar glass-panel p-3 sm:p-4 sm:mb-6 flex flex-wrap items-center gap-3 sm:gap-4 overflow-visible sm:static fixed bottom-0 left-0 right-0 z-40 rounded-none sm:rounded-2xl">
+        <div className="room-mobile-audio-bar glass-panel px-3 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:p-4 sm:mb-6 flex flex-wrap items-center gap-x-2 gap-y-1.5 sm:gap-4 overflow-visible sm:static fixed bottom-0 left-0 right-0 z-40 rounded-none sm:rounded-2xl">
           <AudioControls
             gain={gain}
             muted={muted}
@@ -718,14 +485,8 @@ export const RoomPanel: React.FC = () => {
             autoGainControlEnabled={autoGainControlEnabled}
             vocalEnhancerEnabled={vocalEnhancerEnabled}
             onToggleMute={handleMicToggle}
-            onGainChange={(v) => {
-              updateGain(v);
-              useMediaStore.getState().setNoiseGateThreshold(threshold);
-            }}
-            onThresholdChange={(v) => {
-              updateThreshold(v);
-              useMediaStore.getState().setNoiseGateThreshold(v);
-            }}
+            onGainChange={updateGain}
+            onThresholdChange={updateThreshold}
             onNoiseSuppressionToggle={handleNoiseSuppressionToggle}
             onEchoCancellationToggle={handleEchoCancellationToggle}
             onAutoGainControlToggle={handleAutoGainControlToggle}
@@ -743,27 +504,42 @@ export const RoomPanel: React.FC = () => {
             isAllMuted={isAllMuted}
             masterVolume={masterVolume}
             onToggleMuteAll={handleToggleMuteAll}
-            onMasterVolumeChange={handleMasterVolumeChange}
+            onMasterVolumeChange={setMasterVolume}
+            playbackBalanceEnabled={playbackBalanceEnabled}
+            onPlaybackBalanceToggle={handlePlaybackBalanceToggle}
             amIServerMuted={amIServerMuted}
             voiceChangerEnabled={voiceChangerAllowed}
             onVoiceChangerToggle={handleVoiceChangerToggle}
             onVoiceChangerPresetChange={handleVoiceChangerPresetChange}
-            onVoiceChangerPreview={() => setShowVoicePreview(true)}
+            onVoiceChangerPreview={() => { resetTest(); setShowVoicePreview(true); }}
             onMicTest={handleMicTest}
-            testCountdown={testCountdown}
+            testCountdown={testRecording ? testCountdown || 5 : 0}
             testPlaying={testPlaying}
             vcTransiting={vcTransiting}
           />
 
-          {isVoiceConnected && <div className="hidden sm:flex items-center gap-2 px-1 text-[11px] text-gray-500"><span>质量 <span className="text-gray-300">{audioQuality.quality}</span></span><span>{audioQuality.loss.toFixed(1)}%</span><span>{Math.round(audioQuality.rtt)}ms</span><span>{Math.round(audioQuality.bitrate / 1000)}kbps</span></div>}
+          {isVoiceConnected && (
+            <div className="order-first sm:order-none flex w-full sm:w-auto items-center gap-2 px-1 text-[11px] text-gray-400 tabular-nums"
+              title="基于 WebRTC 发送统计的本地网络质量">
+              <span>质量 <span className="text-gray-300">{audioQuality.quality}</span></span>
+              <span>丢包 {audioQuality.loss.toFixed(1)}%</span>
+              <span>{Math.round(audioQuality.rtt)}ms</span>
+              <span>{Math.round(audioQuality.bitrate / 1000)}kbps</span>
+              {callSessionActive && <span className="ml-auto sm:hidden font-mono">{fmt(duration)}</span>}
+            </div>
+          )}
 
           <div className="flex-1" />
 
           {callSessionActive && (
-            <span className="text-sm text-gray-400 font-mono tabular-nums">{fmt(duration)}</span>
+            <span className="hidden sm:inline text-sm text-gray-400 font-mono tabular-nums">{fmt(duration)}</span>
           )}
 
-          {isVoiceActionRestoring ? (
+          {isVoiceActionRestoring && (isVoiceConnected || voiceReconnectPending) ? (
+            <button onClick={handleVoiceDisconnect} className="semantic-red-button text-sm font-medium px-4 py-2.5 rounded-xl">
+              取消语音重连
+            </button>
+          ) : isVoiceActionRestoring ? (
             <button
               disabled
               className="semantic-green-button disabled:from-gray-700 disabled:to-gray-700 disabled:text-gray-500 text-sm font-medium px-5 py-2.5 rounded-xl transition-all"
@@ -807,7 +583,7 @@ export const RoomPanel: React.FC = () => {
           </div>
         )}
 
-        <div className="glass-panel p-5">
+        <div className="glass-panel px-3 py-5 sm:px-5">
           <UserGrid />
           {isVoiceConnected && (
             <div className="mt-4 flex items-center justify-between gap-3 border-t border-gray-700/40 pt-3">
@@ -828,19 +604,6 @@ export const RoomPanel: React.FC = () => {
             </div>
           )}
         </div>
-
-
-        {isVoiceConnected && (
-          <div className="fixed bottom-[76px] left-1/2 z-30 max-w-[calc(100vw-1.5rem)] -translate-x-1/2 sm:hidden">
-            <div className="flex items-center gap-1.5 whitespace-nowrap px-1 text-[10px] text-gray-500" title="基于 WebRTC 发送统计的本地网络质量">
-              <span>质量 <span className="text-gray-300">{audioQuality.quality}</span></span>
-              <span>{audioQuality.loss.toFixed(1)}%</span>
-              <span>{Math.round(audioQuality.rtt)}ms</span>
-              <span>{Math.round(audioQuality.bitrate / 1000)}kbps</span>
-            </div>
-          </div>
-        )}
-
       </div>
 
       {showShareModal && (
@@ -870,7 +633,7 @@ export const RoomPanel: React.FC = () => {
       )}
 
       {showPreflight && (
-        <Suspense fallback={null}><VoicePreflightModal selectedInput={selectedInput} onClose={() => setShowPreflight(false)} onContinue={() => { setShowPreflight(false); handleVoiceConnect(); }} /></Suspense>
+        <Suspense fallback={null}><VoicePreflightModal checks={checks} running={preflightRunning} onClose={() => setShowPreflight(false)} onRetry={handleVoiceJoinRequest} /></Suspense>
       )}
 
       {showEditModal && currentChannel && (

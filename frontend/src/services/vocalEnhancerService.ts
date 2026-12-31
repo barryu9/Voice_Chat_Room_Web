@@ -6,15 +6,6 @@ let outputGain: Tone.Gain | null = null;
 let chainNodes: Tone.ToneAudioNode[] = [];
 let chainReady = false;
 let externalSource: AudioNode | null = null;
-let externalDest: AudioNode | null = null;
-
-export function isVocalEnhancerReady(): boolean {
-  return chainReady;
-}
-
-export function getVocalEnhancerInput(): AudioNode | null {
-  return (inputGain as any)?.input as AudioNode | null;
-}
 
 export function initVocalEnhancer(): void {
   if (chainReady) return;
@@ -68,16 +59,7 @@ export function connectVocalEnhancer(sourceNode: AudioNode, destNode: AudioNode)
   if (!chainReady || !inputGain || !outputGain) return false;
 
   externalSource = sourceNode;
-  externalDest = destNode;
   sourceNode.connect((inputGain as any).input);
-  (outputGain as any).output.connect(destNode);
-  return true;
-}
-
-export function connectVocalEnhancerOutput(destNode: AudioNode): boolean {
-  if (!chainReady || !outputGain) return false;
-
-  externalDest = destNode;
   (outputGain as any).output.connect(destNode);
   return true;
 }
@@ -90,7 +72,6 @@ export function disconnectVocalEnhancer(): void {
     try { (outputGain as any).output.disconnect(); } catch {}
   }
   externalSource = null;
-  externalDest = null;
 }
 
 export function destroyVocalEnhancer(): void {

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useRoomStore } from '../../stores/roomStore';
 import { useAdminStore } from '../../stores/adminStore';
+import { submitAction } from '../../services/actionService';
 import { getSocket } from '../../services/socketService';
 import { StepperInput } from '../common/StepperInput';
 import { showToast } from '../common/Toast';
@@ -11,27 +12,15 @@ import { useModalDialog } from '../../hooks/useModalDialog';
 
 const DiagnosticsPanel = React.lazy(() => import('./DiagnosticsPanel').then((module) => ({ default: module.DiagnosticsPanel })));
 
-function saveSettingAck(key: string, value: any, successMsg: string) {
-  const socket = getSocket();
-  if (!socket) { showToast('连接已断开', 'error'); return; }
-  const cleanup = () => {
-    socket.off(EVENTS.SERVER.SETTINGS_UPDATED, onAck);
-    socket.off(EVENTS.SERVER.ERROR, onError);
-  };
-  const onAck = (data: any) => {
-    if (data.key !== key) return;
-    cleanup();
-    socket.emit('admin:config-getall');
+async function saveSettingAck(key: string, value: unknown, successMsg: string) {
+  try {
+    await submitAction(EVENTS.CLIENT.ADMIN_SETTINGS_UPDATE, { key, value }, EVENTS.SERVER.SETTINGS_UPDATED, result => result.key === key);
     showToast(successMsg, 'success');
-  };
-  const onError = (data: any) => {
-    if (data.event !== EVENTS.CLIENT.ADMIN_SETTINGS_UPDATE) return;
-    cleanup();
-    showToast(data.message || '保存失败', 'error');
-  };
-  socket.on(EVENTS.SERVER.SETTINGS_UPDATED, onAck);
-  socket.on(EVENTS.SERVER.ERROR, onError);
-  socket.emit(EVENTS.CLIENT.ADMIN_SETTINGS_UPDATE, { key, value });
+  } catch (error) {
+    showToast((error as Error).message, 'error');
+  } finally {
+    getSocket()?.emit('admin:config-getall');
+  }
 }
 
 const KickedSection: React.FC = () => {
@@ -164,6 +153,7 @@ const UserChannelSettingsPanel: React.FC = () => {
                     const idx = arr.indexOf(String(t.value));
                     if (idx >= 0) arr.splice(idx, 1);
                     else arr.push(String(t.value));
+                    if (!arr.length) return showToast('至少保留一种可选音质', 'warning');
                     const newVal = arr.join(',');
                     useAdminStore.getState().setConfig({ ...config, userChannelAllowedBitrates: newVal });
                     save('config:user_channel_allowed_bitrates', newVal, '可选音质已更新');
@@ -370,96 +360,62 @@ export const AdminPanel: React.FC = () => {
 
   if (!showPanel) return null;
 
-  const handleCreate = () => {
-    if (!newName.trim()) return;
-    const pwd = newPassword.trim();
-    const trimmed = newName.trim();
-    const socket = getSocket();
-    if (!socket) return;
+  const handleCreate = async () => {
+    const name = newName.trim();
+    if (!name || creating) return;
+    const password = newPassword.trim();
+    if (password && password.length < 4) return setCreateError('密码需为 4–16 位');
     setCreating(true);
     setCreateError('');
-
-    const onSuccess = () => {
-      socket.off(EVENTS.SERVER.ERROR, onError);
-      setCreating(false);
+    try {
+      await submitAction(EVENTS.CLIENT.ADMIN_CHANNEL_CREATE, {
+        name, maxUsers: newMax, roomId: newRoomId.trim() || undefined, audioBitrate: newAudioBitrate,
+        password, voiceChangerEnabled: newVoiceChangerEnabled,
+      }, 'admin:channel-created');
       setShowCreate(false);
       setNewName('');
       setNewRoomId('');
       setNewPassword('');
-      showToast(`频道 "${trimmed}" 已创建`, 'success');
-    };
-    const onError = (data: any) => {
-      socket.off('admin:channel-created', onSuccess);
-      if (data.event !== EVENTS.CLIENT.ADMIN_CHANNEL_CREATE) return;
+      showToast(`频道 "${name}" 已创建`, 'success');
+    } catch (error) {
+      setCreateError((error as Error).message);
+    } finally {
       setCreating(false);
-      setCreateError(data.message || '创建失败');
-    };
-    socket.once('admin:channel-created', onSuccess);
-    socket.once(EVENTS.SERVER.ERROR, onError);
-    socket.emit(EVENTS.CLIENT.ADMIN_CHANNEL_CREATE, {
-      name: trimmed,
-      maxUsers: newMax,
-      roomId: newRoomId.trim() || undefined,
-      audioBitrate: newAudioBitrate,
-      password: pwd,
-      voiceChangerEnabled: newVoiceChangerEnabled,
-    });
+    }
   };
 
-  const handleUpdate = () => {
-    if (!editRoomId || !editName.trim()) return;
-    const pwd = editPassword.trim();
-    const trimmed = editName.trim();
+  const handleUpdate = async () => {
+    const name = editName.trim();
+    if (!editRoomId || !name) return;
+    const password = editPwdTouched.current ? editPassword.trim() : undefined;
+    if (password && password.length < 4) return setEditError('密码需为 4–16 位');
     setEditError('');
-    const updates: any = {
-      roomId: editRoomId,
-      newRoomId: editNewRoomId.trim() || undefined,
-      name: trimmed,
-      maxUsers: editMax,
-      audioBitrate: editAudioBitrate,
-      voiceChangerEnabled: editVoiceChangerEnabled,
-    };
-    if (editPwdTouched.current) {
-      updates.password = pwd;
-    }
-    const socket = getSocket();
-    if (!socket) return;
-    const onSuccess = () => {
-      socket.off(EVENTS.SERVER.ERROR, onError);
+    try {
+      await submitAction(EVENTS.CLIENT.ADMIN_CHANNEL_UPDATE, {
+        roomId: editRoomId, newRoomId: editNewRoomId.trim() || undefined,
+        name, maxUsers: editMax, audioBitrate: editAudioBitrate, password, voiceChangerEnabled: editVoiceChangerEnabled,
+      }, 'admin:channel-updated', reply => reply.roomId === editRoomId);
       setEditRoomId('');
-      setEditError('');
-      showToast(`频道 "${trimmed}" 已更新`, 'success');
-    };
-    const onError = (data: any) => {
-      if (data.event !== EVENTS.CLIENT.ADMIN_CHANNEL_UPDATE) return;
-      socket.off('admin:channel-updated', onSuccess);
-      setEditError(data.message || '更新失败');
-    };
-    socket.once('admin:channel-updated', onSuccess);
-    socket.once(EVENTS.SERVER.ERROR, onError);
-    socket.emit(EVENTS.CLIENT.ADMIN_CHANNEL_UPDATE, updates);
+      showToast(`频道 "${name}" 已更新`, 'success');
+    } catch (error) {
+      setEditError((error as Error).message);
+    }
   };
 
   const handleDelete = (roomId: string) => {
     setDeleteRoomId(roomId);
   };
 
-  const confirmDelete = () => {
+  const confirmDelete = async () => {
     const roomId = deleteRoomId;
     if (!roomId) return;
-    const socket = getSocket();
-    if (!socket) return;
-    const onSuccess = () => {
-      socket.off(EVENTS.SERVER.ERROR, onError);
+    try {
+      await submitAction(EVENTS.CLIENT.ADMIN_CHANNEL_DELETE, { roomId }, 'admin:channel-deleted', reply => reply.roomId === roomId);
       setDeleteRoomId('');
       showToast('频道已删除', 'success');
-    };
-    const onError = () => {
-      socket.off('admin:channel-deleted', onSuccess);
-    };
-    socket.once('admin:channel-deleted', onSuccess);
-    socket.once(EVENTS.SERVER.ERROR, onError);
-    socket.emit(EVENTS.CLIENT.ADMIN_CHANNEL_DELETE, { roomId });
+    } catch (error) {
+      showToast((error as Error).message, 'error');
+    }
   };
 
   const handleDragStart = (index: number) => {
@@ -498,40 +454,27 @@ export const AdminPanel: React.FC = () => {
     setDragOverIndex(null);
   };
 
-  const handleAnnouncement = () => {
-    if (!announcementText.trim()) return;
-    const socket = getSocket();
-    if (!socket) return;
-    const onSuccess = () => {
-      socket.off(EVENTS.SERVER.ERROR, onError);
+  const handleAnnouncement = async () => {
+    const message = announcementText.trim();
+    if (!message) return;
+    try {
+      await submitAction(EVENTS.CLIENT.ADMIN_ANNOUNCEMENT_CREATE, { message }, 'admin:announcement-created');
+      setAnnouncementText(current => current.trim() === message ? '' : current);
       showToast('公告已发布', 'success');
       refreshAnnouncements();
-    };
-    const onError = () => {
-      socket.off('admin:announcement-created', onSuccess);
-    };
-    socket.once('admin:announcement-created', onSuccess);
-    socket.once(EVENTS.SERVER.ERROR, onError);
-    socket.emit(EVENTS.CLIENT.ADMIN_ANNOUNCEMENT_CREATE, { message: announcementText.trim() });
-    setAnnouncementText('');
+    } catch (error) {
+      showToast((error as Error).message, 'error');
+    }
   };
 
-  const handleDeleteAnnouncement = (id: string) => {
-    const socket = getSocket();
-    if (!socket) return;
-    const onSuccess = () => {
-      socket.off(EVENTS.SERVER.ERROR, onError);
-      setAdminAnnouncements((prev) =>
-        prev.map((a) => (a.id === id ? { ...a, active: false } : a))
-      );
+  const handleDeleteAnnouncement = async (id: string) => {
+    try {
+      await submitAction(EVENTS.CLIENT.ADMIN_ANNOUNCEMENT_DELETE, { id }, 'admin:announcement-deleted', result => result.id === id);
+      setAdminAnnouncements(prev => prev.map(a => a.id === id ? { ...a, active: false } : a));
       showToast('公告已删除', 'success');
-    };
-    const onError = () => {
-      socket.off('admin:announcement-deleted', onSuccess);
-    };
-    socket.once('admin:announcement-deleted', onSuccess);
-    socket.once(EVENTS.SERVER.ERROR, onError);
-    socket.emit(EVENTS.CLIENT.ADMIN_ANNOUNCEMENT_DELETE, { id });
+    } catch (error) {
+      showToast((error as Error).message, 'error');
+    }
   };
 
   const handleSiteName = () => {
@@ -669,8 +612,8 @@ export const AdminPanel: React.FC = () => {
                           <input value={editPassword}
                             onFocus={() => { if (ch.hasPassword && !editPwdTouched.current) { setEditPassword(''); } }}
                             onBlur={() => { if (ch.hasPassword && editPassword === '' && !editPwdTouched.current) { setEditPassword('••••••'); } }}
-                            onKeyDown={() => { editPwdTouched.current = true; }}
-                            onChange={(e) => { setEditPassword(e.target.value); }}
+                            onKeyDown={e => { if (e.key === 'Backspace' || e.key === 'Delete') editPwdTouched.current = true; }}
+                            onChange={(e) => { editPwdTouched.current = true; setEditPassword(e.target.value); }}
                             type="text" placeholder={ch.hasPassword ? '' : '4-16位（可选）'} maxLength={16} className="w-32 bg-gray-800/60 border border-gray-600/50 rounded-lg px-3 py-2 text-sm text-white placeholder-gray-600 focus:outline-none focus:border-primary-500/50 h-8" />
                         </div>
                       </div>

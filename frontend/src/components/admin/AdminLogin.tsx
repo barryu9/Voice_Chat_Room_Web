@@ -1,54 +1,30 @@
-import React, { useState, useEffect } from 'react';
-import { getSocket } from '../../services/socketService';
-import { useAdminStore } from '../../stores/adminStore';
+import React, { useState } from 'react';
+import { submitAction } from '../../services/actionService';
 import { EVENTS } from '../../utils/constants';
 import { useModalDialog } from '../../hooks/useModalDialog';
-
-const ADMIN_PASS_KEY = 'vc_admin_pass';
 
 export const AdminLogin: React.FC = () => {
   const [show, setShow] = useState(false);
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
-  const isAdmin = useAdminStore((s) => s.isAdmin);
+  const [waiting, setWaiting] = useState(false);
   const close = () => { setShow(false); setPassword(''); setError(''); };
   const dialogRef = useModalDialog(close, show);
 
-  useEffect(() => {
-    const saved = localStorage.getItem(ADMIN_PASS_KEY);
-    if (!saved || isAdmin) return;
-
-    const onResult = (data: any) => {
-      if (!data.success) localStorage.removeItem(ADMIN_PASS_KEY);
-    };
-
-    if (getSocket()?.connected) {
-      getSocket()?.once(EVENTS.SERVER.ADMIN_AUTH_RESULT, onResult);
-      getSocket()?.emit(EVENTS.CLIENT.ADMIN_AUTH, { password: saved });
-    } else {
-      getSocket()?.once('connect', () => {
-        getSocket()?.once(EVENTS.SERVER.ADMIN_AUTH_RESULT, onResult);
-        getSocket()?.emit(EVENTS.CLIENT.ADMIN_AUTH, { password: saved });
-      });
-    }
-  }, [isAdmin]);
-
-  const handleLogin = (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (waiting) return;
     setError('');
-
-    const socket = getSocket();
-    socket?.emit(EVENTS.CLIENT.ADMIN_AUTH, { password });
-
-    socket?.once(EVENTS.SERVER.ADMIN_AUTH_RESULT, (data: any) => {
-      if (data.success) {
-        localStorage.setItem(ADMIN_PASS_KEY, password);
-        setShow(false);
-        setPassword('');
-      } else {
-        setError('密码错误');
-      }
-    });
+    setWaiting(true);
+    try {
+      const result = await submitAction(EVENTS.CLIENT.ADMIN_AUTH, { password }, EVENTS.SERVER.ADMIN_AUTH_RESULT);
+      if (result.success) close();
+      else setError('密码错误');
+    } catch (error) {
+      setError((error as Error).message);
+    } finally {
+      setWaiting(false);
+    }
   };
 
   if (!show) {
@@ -71,7 +47,7 @@ export const AdminLogin: React.FC = () => {
         <h3 id="admin-login-title" className="text-lg font-semibold text-white mb-4">管理员认证</h3>
         <form onSubmit={handleLogin} className="space-y-3">
           <input
-            type="password"
+            type="password" autoComplete="current-password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="输入管理员密码"
@@ -89,7 +65,7 @@ export const AdminLogin: React.FC = () => {
             </button>
             <button
               type="submit"
-              disabled={!password}
+              disabled={!password || waiting}
               className="flex-1 bg-primary-600 hover:bg-primary-500 disabled:bg-gray-700 disabled:text-gray-500 text-white text-sm py-2.5 rounded-xl transition-all"
             >
               确认

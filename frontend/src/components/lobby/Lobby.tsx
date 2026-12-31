@@ -1,11 +1,12 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { useRoomStore } from '../../stores/roomStore';
-import { useUserStore, ConnectionState } from '../../stores/userStore';
+import { useUserStore } from '../../stores/userStore';
 import { useAdminStore } from '../../stores/adminStore';
 import { useMediaStore } from '../../stores/mediaStore';
+import { submitAction } from '../../services/actionService';
 import { endCurrentSession, getSocket } from '../../services/socketService';
 import { EVENTS } from '../../utils/constants';
-import { deleteCookie, getCookie, setCookie } from '../../utils/cookies';
+import { deleteCookie, setCookie } from '../../utils/cookies';
 import { containsBlockedWord } from '../../utils/blockedWords';
 import { ChannelCard } from './ChannelCard';
 import { NicknameModal } from './NicknameModal';
@@ -31,7 +32,6 @@ export const Lobby: React.FC = () => {
   const setNickname = useUserStore((s) => s.setNickname);
   const logout = useUserStore((s) => s.logout);
   const announcement = useRoomStore((s) => s.notification);
-  const setNotification = useRoomStore((s) => s.setNotification);
   const announcements = useRoomStore((s) => s.announcements);
   const siteName = useRoomStore((s) => s.siteName);
   const version = useRoomStore((s) => s.version);
@@ -46,6 +46,7 @@ export const Lobby: React.FC = () => {
   const [editingNickname, setEditingNickname] = useState(false);
   const [newNickname, setNewNickname] = useState('');
   const [editError, setEditError] = useState('');
+  const [savingNickname, setSavingNickname] = useState(false);
   const [pwdRoomId, setPwdRoomId] = useState('');
   const [pwdError, setPwdError] = useState('');
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -62,20 +63,6 @@ export const Lobby: React.FC = () => {
 
   useEffect(() => {
     getSocket()?.emit(EVENTS.CLIENT.ROOM_LIST);
-    getSocket()?.emit('user:channel-config');
-    const handler = (config: any) => {
-      useAdminStore.getState().setConfig({
-        ...useAdminStore.getState().config,
-        userChannelEnabled: config.enabled !== false,
-        userChannelMaxNameLen: config.maxNameLen ?? 6,
-        userChannelMaxUsers: config.maxUsers ?? 10,
-        userChannelAllowedBitrates: config.allowedBitrates ?? '48',
-        userChannelMaxPerDevice: config.maxPerDevice ?? 1,
-        voiceChangerEnabled: config.voiceChangerEnabled !== false,
-      });
-    };
-    getSocket()?.on('user:channel-config', handler);
-    return () => { getSocket()?.off('user:channel-config', handler); };
   }, []);
 
   useEffect(() => {
@@ -136,14 +123,16 @@ export const Lobby: React.FC = () => {
     setDeleteChannelRoomId(roomId);
   };
 
-  const confirmDeleteChannel = () => {
+  const confirmDeleteChannel = async () => {
     const roomId = deleteChannelRoomId;
     if (!roomId) return;
-    const socket = getSocket();
-    if (!socket) return;
-    socket.once('user:channel-deleted', () => { showToast('频道已删除', 'success'); setDeleteChannelRoomId(''); });
-    socket.once('user:channel-error', (data: any) => { showToast(data.message || '删除失败', 'error'); });
-    socket.emit('user:channel-delete', { roomId });
+    try {
+      await submitAction('user:channel-delete', { roomId }, 'user:channel-deleted', reply => reply.roomId === roomId);
+      showToast('频道已删除', 'success');
+      setDeleteChannelRoomId('');
+    } catch (error) {
+      showToast((error as Error).message, 'error');
+    }
   };
 
   const handleLogout = () => {
@@ -159,7 +148,8 @@ export const Lobby: React.FC = () => {
     setEditingNickname(true);
   };
 
-  const handleSaveNickname = () => {
+  const handleSaveNickname = async () => {
+    if (savingNickname) return;
     const trimmed = newNickname.trim();
     if (!trimmed || trimmed === nickname) {
       setEditingNickname(false);
@@ -169,14 +159,21 @@ export const Lobby: React.FC = () => {
       setEditError('昵称包含违规词汇，请修改');
       return;
     }
-    getSocket()?.emit('user:updateNickname', { nickname: trimmed });
-    setNickname(trimmed);
-    setCookie('vc_nickname', trimmed);
-    setEditingNickname(false);
+    setSavingNickname(true);
+    try {
+      await submitAction('user:updateNickname', { nickname: trimmed }, 'user:nickname-updated');
+      setNickname(trimmed);
+      setCookie('vc_nickname', trimmed);
+      setEditingNickname(false);
+    } catch (error) {
+      setEditError((error as Error).message);
+    } finally {
+      setSavingNickname(false);
+    }
   };
 
   if (!isLoggedIn) {
-    return <NicknameModal onClose={() => {}} />;
+    return <NicknameModal />;
   }
 
   return (
@@ -331,7 +328,7 @@ export const Lobby: React.FC = () => {
             {editError && <p className="text-red-400 text-xs mb-4 -mt-2">{editError}</p>}
             <div className="flex gap-2 pt-1">
               <button onClick={() => setEditingNickname(false)} className="flex-1 bg-gray-700 hover:bg-gray-600 text-white text-sm py-2.5 rounded-xl transition-all">取消</button>
-              <button onClick={handleSaveNickname} className="flex-1 bg-primary-600 hover:bg-primary-500 text-white text-sm py-2.5 rounded-xl transition-all">保存</button>
+              <button disabled={savingNickname} onClick={handleSaveNickname} className="flex-1 bg-primary-600 hover:bg-primary-500 disabled:opacity-50 text-white text-sm py-2.5 rounded-xl transition-all">保存</button>
             </div>
           </div>
         </div>

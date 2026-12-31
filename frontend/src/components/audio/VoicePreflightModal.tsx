@@ -1,20 +1,16 @@
-import React, { useEffect } from 'react';
-import { useVoicePreflight } from '../../hooks/useVoicePreflight';
+import React from 'react';
+import type { PreflightCheck } from '../../hooks/useVoicePreflight';
 import { useModalDialog } from '../../hooks/useModalDialog';
 
 interface VoicePreflightModalProps {
-  selectedInput: string;
+  checks: PreflightCheck[];
+  running: boolean;
   onClose: () => void;
-  onContinue: () => void;
+  onRetry: () => void;
 }
 
-export const VoicePreflightModal: React.FC<VoicePreflightModalProps> = ({ selectedInput, onClose, onContinue }) => {
-  const { checks, running, canContinue, runChecks } = useVoicePreflight(selectedInput);
+export const VoicePreflightModal: React.FC<VoicePreflightModalProps> = ({ checks, running, onClose, onRetry }) => {
   const dialogRef = useModalDialog(onClose);
-
-  useEffect(() => {
-    runChecks();
-  }, [runChecks]);
 
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 backdrop-blur-sm">
@@ -38,8 +34,7 @@ export const VoicePreflightModal: React.FC<VoicePreflightModalProps> = ({ select
         </div>
         <div className="flex gap-2 pt-4">
           <button onClick={onClose} disabled={running} className="flex-1 bg-gray-700 hover:bg-gray-600 disabled:opacity-50 text-white text-sm py-2.5 rounded-xl">取消</button>
-          <button onClick={runChecks} disabled={running} className="flex-1 bg-gray-700 hover:bg-gray-600 disabled:opacity-50 text-white text-sm py-2.5 rounded-xl">{running ? '检查中...' : '重新检查'}</button>
-          <button onClick={onContinue} disabled={!canContinue || running} className="flex-1 semantic-green-button disabled:from-gray-700 disabled:to-gray-700 disabled:text-gray-500 text-sm py-2.5 rounded-xl">加入语音</button>
+          <button onClick={onRetry} disabled={running} className="flex-1 semantic-green-button disabled:opacity-50 text-sm py-2.5 rounded-xl">{running ? '检查中...' : '重新检查并加入'}</button>
         </div>
       </div>
     </div>

@@ -1,4 +1,6 @@
+import type { types } from 'mediasoup-client';
 import { create } from 'zustand';
+import { boundedNumber, loadMasterVolume, loadRemoteVolumes, loadThreshold } from '../utils/audioPreferences';
 
 interface RemoteProducer {
   producerId: string;
@@ -8,14 +10,15 @@ interface RemoteProducer {
 }
 
 interface MediaState {
-  producerTransport: any | null;
-  consumerTransport: any | null;
-  producer: any | null;
-  consumers: Map<string, any>;
+  producerTransport: types.Transport | null;
+  consumerTransport: types.Transport | null;
+  producer: types.Producer | null;
+  consumers: Map<string, types.Consumer>;
   remoteProducers: Map<string, RemoteProducer>;
   consumedProducerIds: Set<string>;
   consumingProducerIds: Set<string>;
   remoteAudioGains: Map<string, number>;
+  memberGains: Map<string, number>;
   isMicMuted: boolean;
   isVoiceConnected: boolean;
   noiseGateThreshold: number;
@@ -27,6 +30,8 @@ interface MediaState {
   autoGainControlEnabled: boolean;
   vocalEnhancerEnabled: boolean;
   masterVolume: number;
+  playbackBalanceEnabled: boolean;
+  setPlaybackBalanceEnabled: (v: boolean) => void;
   serverMutedUsers: Map<string, number>;
   amIServerMuted: boolean;
   amIServerMutedByAdmin: boolean;
@@ -35,26 +40,25 @@ interface MediaState {
   voiceReconnectRoomReady: boolean;
   audioQuality: { loss: number; rtt: number; bitrate: number; quality: string };
 
-  setProducerTransport: (t: any) => void;
-  setConsumerTransport: (t: any) => void;
-  setProducer: (p: any) => void;
-  addConsumer: (id: string, c: any) => void;
+  setProducerTransport: (t: types.Transport) => void;
+  setConsumerTransport: (t: types.Transport) => void;
+  setProducer: (p: types.Producer) => void;
+  addConsumer: (id: string, c: types.Consumer) => void;
   removeConsumer: (id: string) => void;
   addRemoteProducer: (p: RemoteProducer) => void;
   removeRemoteProducer: (producerId: string) => void;
   clearRemoteProducers: () => void;
-  getProducerIdByDeviceId: (deviceId: string) => string | undefined;
   markConsumed: (producerId: string) => void;
   markConsuming: (producerId: string) => void;
   unmarkConsuming: (producerId: string) => void;
   isConsuming: (producerId: string) => boolean;
   isConsumed: (producerId: string) => boolean;
-  setRemoteAudioGain: (producerId: string, gain: number) => void;
+  setRemoteAudioGain: (deviceId: string, userId: string, gain: number) => void;
   setMicMuted: (m: boolean) => void;
   setVoiceConnected: (v: boolean) => void;
   setNoiseGateThreshold: (v: number) => void;
   setMyAudioLevel: (v: number) => void;
-  toggleMuteUser: (deviceId: string) => void;
+  toggleMuteUser: (userId: string) => void;
   toggleMuteAll: () => void;
   setNoiseSuppressionEnabled: (v: boolean) => void;
   setEchoCancellationEnabled: (v: boolean) => void;
@@ -81,13 +85,11 @@ export const useMediaStore = create<MediaState>((set, get) => ({
   remoteProducers: new Map(),
   consumedProducerIds: new Set(),
   consumingProducerIds: new Set(),
-  remoteAudioGains: new Map(),
-  isMicMuted: false,
+  remoteAudioGains: loadRemoteVolumes(),
+  memberGains: new Map(),
+  isMicMuted: localStorage.getItem('vc_muted') === 'true',
   isVoiceConnected: false,
-  noiseGateThreshold: (() => {
-    const saved = localStorage.getItem('vc_threshold');
-    return saved !== null ? parseInt(saved) : -45;
-  })(),
+  noiseGateThreshold: loadThreshold(),
   myAudioLevel: -100,
   mutedUsers: new Set(),
   isAllMuted: false,
@@ -107,10 +109,12 @@ export const useMediaStore = create<MediaState>((set, get) => ({
     const saved = localStorage.getItem('vc_vocal_enhancer_enabled');
     return saved !== null ? saved === 'true' : false;
   })(),
-  masterVolume: (() => {
-    const saved = localStorage.getItem('vc_master_volume');
-    return saved !== null ? parseFloat(saved) : 1.0;
-  })(),
+  masterVolume: loadMasterVolume(),
+  playbackBalanceEnabled: localStorage.getItem('vc_playback_balance') !== 'false',
+  setPlaybackBalanceEnabled: (v) => {
+    localStorage.setItem('vc_playback_balance', String(v));
+    set({ playbackBalanceEnabled: v });
+  },
   serverMutedUsers: new Map(),
   amIServerMuted: false,
   amIServerMutedByAdmin: true,
@@ -152,12 +156,6 @@ export const useMediaStore = create<MediaState>((set, get) => ({
       return { remoteProducers: m };
     }),
   clearRemoteProducers: () => set({ remoteProducers: new Map() }),
-  getProducerIdByDeviceId: (deviceId) => {
-    for (const [pid, info] of get().remoteProducers) {
-      if (info.deviceId === deviceId) return pid;
-    }
-    return undefined;
-  },
   markConsumed: (producerId) =>
     set((s) => {
       const ids = new Set(s.consumedProducerIds);
@@ -181,10 +179,18 @@ export const useMediaStore = create<MediaState>((set, get) => ({
   isConsuming: (producerId) => get().consumingProducerIds.has(producerId),
   isConsumed: (producerId) => get().consumedProducerIds.has(producerId),
 
-  setRemoteAudioGain: (producerId, gain) =>
+  setRemoteAudioGain: (deviceId, userId, gain) =>
     set((s) => {
+      const value = boundedNumber(gain, 1, 0, 1);
+      // Multi-login can give two people the same public device ID. A local
+      // adjustment then belongs to this member only, including after reconnect.
+      const shared = [...s.remoteProducers.values()].some(peer => peer.deviceId === deviceId && peer.userId !== userId);
+      if (shared || s.memberGains.has(userId)) {
+        return { memberGains: new Map(s.memberGains).set(userId, value) };
+      }
       const m = new Map(s.remoteAudioGains);
-      m.set(producerId, gain);
+      m.set(deviceId, value);
+      try { localStorage.setItem('vc_remote_volumes', JSON.stringify(Object.fromEntries(m))); } catch { /* storage quota */ }
       return { remoteAudioGains: m };
     }),
   setMicMuted: (m) => set({ isMicMuted: m }),
@@ -207,6 +213,7 @@ export const useMediaStore = create<MediaState>((set, get) => ({
   },
 
   setMasterVolume: (v) => {
+    v = boundedNumber(v, 1, 0, 1);
     localStorage.setItem('vc_master_volume', String(v));
     set({ masterVolume: v });
   },
@@ -234,11 +241,11 @@ export const useMediaStore = create<MediaState>((set, get) => ({
   clearVoiceReconnect: () => set({ voiceReconnectPending: false, voiceReconnectTargetRoom: null, voiceReconnectRoomReady: false }),
   setAudioQuality: (audioQuality) => set({ audioQuality }),
 
-  toggleMuteUser: (deviceId) =>
+  toggleMuteUser: (userId) =>
     set((s) => {
       const m = new Set(s.mutedUsers);
-      if (m.has(deviceId)) m.delete(deviceId);
-      else m.add(deviceId);
+      if (m.has(userId)) m.delete(userId);
+      else m.add(userId);
       return { mutedUsers: m };
     }),
 
@@ -253,8 +260,9 @@ export const useMediaStore = create<MediaState>((set, get) => ({
       consumers: new Map(),
       consumedProducerIds: new Set(),
       consumingProducerIds: new Set(),
-      isMicMuted: false,
+      isMicMuted: localStorage.getItem('vc_muted') === 'true',
       isVoiceConnected: false,
+      myAudioLevel: -100,
       audioQuality: { loss: 0, rtt: 0, bitrate: 64000, quality: '检测中' },
     }),
 
@@ -267,16 +275,17 @@ export const useMediaStore = create<MediaState>((set, get) => ({
       remoteProducers: new Map(),
       consumedProducerIds: new Set(),
       consumingProducerIds: new Set(),
-      remoteAudioGains: new Map(),
-      isMicMuted: false,
+      remoteAudioGains: loadRemoteVolumes(),
+      memberGains: new Map(),
+      isMicMuted: localStorage.getItem('vc_muted') === 'true',
       isVoiceConnected: false,
-      noiseGateThreshold: (() => {
-        const saved = localStorage.getItem('vc_threshold');
-        return saved !== null ? parseInt(saved) : -45;
-      })(),
       myAudioLevel: -100,
+      noiseGateThreshold: loadThreshold(),
       mutedUsers: new Set(),
       isAllMuted: false,
+      serverMutedUsers: new Map(),
+      amIServerMuted: false,
+      amIServerMutedByAdmin: true,
       voiceReconnectPending: false,
       voiceReconnectTargetRoom: null,
       voiceReconnectRoomReady: false,

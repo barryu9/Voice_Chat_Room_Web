@@ -1,8 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { useRoomStore } from '../../stores/roomStore';
 import { useUserStore } from '../../stores/userStore';
 import { useAdminStore } from '../../stores/adminStore';
-import { getSocket } from '../../services/socketService';
+import { submitAction } from '../../services/actionService';
 import { EVENTS, type OnlineUser } from '../../utils/constants';
 import { showToast } from './Toast';
 import { ConfirmModal } from './ConfirmModal';
@@ -19,7 +19,10 @@ export const OnlineMembersPanel: React.FC = () => {
   const selfId = useUserStore((s) => s.userId);
   const currentRoom = useUserStore((s) => s.currentRoom);
   const isAdmin = useAdminStore((s) => s.isAdmin);
-  const [banTarget, setBanTarget] = useState<OnlineUser | null>(null);
+  const banTarget = useAdminStore(s => s.banTarget);
+  const setBanTarget = useAdminStore(s => s.setBanTarget);
+  const [banning, setBanning] = useState(false);
+  const [banError, setBanError] = useState('');
   const sidebarOpen = useRoomStore((s) => s.onlineSidebarOpen);
   const setSidebarOpen = useRoomStore((s) => s.setOnlineSidebarOpen);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -47,32 +50,26 @@ export const OnlineMembersPanel: React.FC = () => {
     ].filter((group) => group.users.length > 0);
   }, [currentRoom, orderedUsers]);
 
-  const confirmBan = () => {
-    if (!banTarget) return;
-    const socket = getSocket();
-    if (!socket) {
-      showToast('连接已断开', 'error');
-      return;
-    }
-    const cleanup = () => {
-      socket.off(EVENTS.SERVER.ADMIN_BANNED, onBanned);
-      socket.off(EVENTS.SERVER.ERROR, onError);
-    };
-    const onBanned = (data: { deviceId: string }) => {
-      if (data.deviceId !== banTarget.deviceId) return;
-      cleanup();
-      setBanTarget(null);
+  const closeBan = useCallback(() => {
+    setBanTarget(null);
+    setBanError('');
+  }, [setBanTarget]);
+
+  const confirmBan = useCallback(async () => {
+    if (!banTarget || banning) return;
+    setBanning(true);
+    setBanError('');
+    try {
+      await submitAction(EVENTS.CLIENT.ADMIN_BAN, { targetDeviceId: banTarget.deviceId, reason: '管理员封禁' },
+        EVENTS.SERVER.ADMIN_BANNED, data => data.deviceId === banTarget.deviceId);
+      closeBan();
       showToast('用户已封禁', 'success');
-    };
-    const onError = (data: { event?: string; message?: string }) => {
-      if (data.event !== EVENTS.CLIENT.ADMIN_BAN) return;
-      cleanup();
-      showToast(data.message || '封禁失败', 'error');
-    };
-    socket.on(EVENTS.SERVER.ADMIN_BANNED, onBanned);
-    socket.on(EVENTS.SERVER.ERROR, onError);
-    socket.emit(EVENTS.CLIENT.ADMIN_BAN, { targetDeviceId: banTarget.deviceId, reason: '管理员封禁' });
-  };
+    } catch (error) {
+      setBanError((error as Error).message);
+    } finally {
+      setBanning(false);
+    }
+  }, [banTarget, banning, closeBan]);
 
   return (
     <>
@@ -117,7 +114,10 @@ export const OnlineMembersPanel: React.FC = () => {
         </aside>
       </div>}
 
-      {banTarget && <ConfirmModal title="封禁用户" message={`确定封禁“${banTarget.nickname}”吗？该用户将被强制下线。`} onCancel={() => setBanTarget(null)} onConfirm={confirmBan} />}
+      {isAdmin && banTarget && (
+        <ConfirmModal title="封禁用户" message={`确定封禁“${banTarget.nickname}”吗？该设备上的账号都将被强制下线。`}
+          confirmLabel="确认封禁" pending={banning} error={banError} onCancel={closeBan} onConfirm={confirmBan} />
+      )}
     </>
   );
 };

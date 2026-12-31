@@ -1,7 +1,8 @@
 import { useCallback, useState } from 'react';
 import { getRtpCapabilities } from '../services/mediasoupService';
+import { voiceGeneration } from '../services/voiceSessionService';
 import { getSocket } from '../services/socketService';
-import { getUserAudioStream } from './useDevices';
+import { getUserAudioStream } from '../services/captureService';
 
 export type PreflightStatus = 'idle' | 'checking' | 'passed' | 'failed';
 
@@ -28,6 +29,7 @@ export function useVoicePreflight(selectedInput: string) {
   }, []);
 
   const runChecks = useCallback(async () => {
+    const session = voiceGeneration();
     setRunning(true);
     setChecks(initialChecks.map((check) => ({ ...check, status: 'checking' })));
 
@@ -38,28 +40,11 @@ export function useVoicePreflight(selectedInput: string) {
     const socketReady = !!socket?.connected;
     updateCheck('socket', socketReady ? 'passed' : 'failed', socketReady ? '已连接到语音服务器' : '服务器连接未建立，请等待重连后重试');
 
-    let microphoneReady = false;
-    try {
-      const stream = await getUserAudioStream(selectedInput || undefined);
-      const track = stream.getAudioTracks()[0];
-      const label = track?.label || '所选麦克风';
-      stream.getTracks().forEach((item) => item.stop());
-      updateCheck('microphone', 'passed', `${label} 可用`);
-      microphoneReady = true;
-    } catch (error) {
-      const name = (error as { name?: string }).name;
-      const detail = name === 'NotAllowedError'
-        ? '麦克风权限被拒绝，请在浏览器地址栏中允许访问'
-        : '无法打开所选麦克风，请检查设备是否被其他程序占用';
-      updateCheck('microphone', 'failed', detail);
-    }
-
-    let mediaReady = false;
+    let capabilities;
     if (socketReady) {
       try {
-        const capabilities = await getRtpCapabilities();
+        capabilities = await getRtpCapabilities();
         updateCheck('media', capabilities ? 'passed' : 'failed', capabilities ? '语音媒体服务响应正常' : '媒体服务未返回能力信息');
-        mediaReady = !!capabilities;
       } catch (error) {
         updateCheck('media', 'failed', (error as Error).message || '媒体服务不可用');
       }
@@ -67,10 +52,33 @@ export function useVoicePreflight(selectedInput: string) {
       updateCheck('media', 'failed', '服务器未连接，无法检查媒体服务');
     }
 
+    // Never open the microphone while waiting for a server that may be offline.
+    if (!secure || !capabilities || !socket?.connected || session !== voiceGeneration()) {
+      updateCheck('microphone', 'idle', '连接恢复后再检查麦克风');
+      setRunning(false);
+      return null;
+    }
+    let stream: MediaStream | null = null;
+    try {
+      stream = await getUserAudioStream(selectedInput || undefined);
+      const track = stream.getAudioTracks()[0];
+      const label = track?.label || '所选麦克风';
+      updateCheck('microphone', 'passed', `${label} 可用`);
+    } catch (error) {
+      const { name, message } = error as Error;
+      const detail = name === 'NotAllowedError'
+        ? '麦克风权限被拒绝，请在浏览器地址栏中允许访问'
+        : name === 'NotFoundError' || name === 'OverconstrainedError'
+          ? '找不到所选麦克风，请在麦克风设置中选择其他设备'
+          : message?.includes('超时') ? message : '无法打开所选麦克风，请检查设备是否被其他程序占用';
+      updateCheck('microphone', 'failed', detail);
+    }
+
     setRunning(false);
-    return secure && socketReady && microphoneReady && mediaReady;
+    if (stream && socket.connected && session === voiceGeneration()) return { stream, capabilities };
+    stream?.getTracks().forEach(item => item.stop());
+    return null;
   }, [selectedInput, updateCheck]);
 
-  const canContinue = checks.every((check) => check.status === 'passed');
-  return { checks, running, canContinue, runChecks };
+  return { checks, running, runChecks };
 }

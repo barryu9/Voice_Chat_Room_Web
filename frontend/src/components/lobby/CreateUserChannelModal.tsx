@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { getSocket } from '../../services/socketService';
+import { submitAction } from '../../services/actionService';
 import { AUDIO_QUALITY_TIERS } from '../../utils/constants';
 import { StepperInput } from '../common/StepperInput';
 import { showToast } from '../common/Toast';
@@ -28,36 +28,27 @@ export const CreateUserChannelModal: React.FC<Props> = ({ onClose, maxNameLen, m
     inputRef.current?.focus();
   }, []);
 
-  useEffect(() => {
-    const handler = (data: any) => {
-      setError(data.message || '创建失败');
-      setLoading(false);
-    };
-    getSocket()?.on('user:channel-error', handler);
-    return () => { getSocket()?.off('user:channel-error', handler); };
-  }, []);
-
   const handleSubmit = async () => {
     const trimmed = name.trim();
     if (!trimmed || trimmed.length > maxNameLen) {
       setError(`频道名需为 1-${maxNameLen} 个字符`);
       return;
     }
+    const password = pwd.trim();
+    if (password && password.length < 4) return setError('密码需为 4–16 位');
     setLoading(true);
     setError('');
-    const password = pwd.trim();
-    getSocket()?.once('user:channel-created', () => {
-      setLoading(false);
+    try {
+      await submitAction('user:channel-create', {
+        name: trimmed, maxUsers: Math.min(max, maxUsers), audioBitrate: bitrate, password, voiceChangerEnabled,
+      }, 'user:channel-created');
       showToast('频道已创建', 'success');
       onClose();
-    });
-    getSocket()?.emit('user:channel-create', {
-      name: trimmed,
-      maxUsers: Math.min(max, maxUsers),
-      audioBitrate: bitrate,
-      password,
-      voiceChangerEnabled,
-    });
+    } catch (error) {
+      setError((error as Error).message);
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (

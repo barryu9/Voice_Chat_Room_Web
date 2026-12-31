@@ -1,58 +1,46 @@
 import { useMediaStore } from '../stores/mediaStore';
 import { useRoomStore } from '../stores/roomStore';
 import { useUserStore } from '../stores/userStore';
+import { useVoiceChangerStore } from '../stores/voiceChangerStore';
+import { EVENTS } from '../utils/constants';
 import { destroyAudioGraph } from './audioService';
+import { stopAudioQualityMonitor } from './audioQualityService';
+import { getSocket } from './socketService';
 import { playSound } from './soundService';
 
-type VoiceLossReason = 'socket' | 'transport';
+let generation = 0;
+export const voiceGeneration = () => generation;
 
-let handlingLoss = false;
-
-export function handleLocalVoiceSessionLost(reason: VoiceLossReason) {
+// Invalidate pending joins before closing anything. A delayed permission grant
+// or an ACK from a previous transport cannot resurrect a failed session.
+export function releaseVoice(notifyServer = true) {
+  ++generation;
   const media = useMediaStore.getState();
-  const user = useUserStore.getState();
-  const wasInRoom = !!user.currentRoom;
-  const wasVoiceConnected = media.isVoiceConnected || !!media.producer || media.consumers.size > 0;
-
-  if (!wasInRoom && !wasVoiceConnected) return;
-  if (handlingLoss) return;
-  handlingLoss = true;
-
-  try {
-    try { media.producerTransport?.close(); } catch {}
-    try { media.producer?.close(); } catch {}
-    try { media.consumerTransport?.close(); } catch {}
-    for (const [, consumer] of media.consumers) {
-      try { consumer.close(); } catch {}
-    }
-    destroyAudioGraph();
-
-    if (wasVoiceConnected && user.currentRoom) {
-      useMediaStore.getState().requestVoiceReconnect(user.currentRoom);
-    }
-
-    if (reason === 'socket') {
-      useMediaStore.getState().resetVoice();
-      useMediaStore.getState().clearRemoteProducers();
-      useRoomStore.getState().setNotification(
-        wasVoiceConnected ? '连接已断开，正在频道内自动重连语音...' : '连接已断开，正在重新连接频道...'
-      );
-    } else {
-      useMediaStore.getState().resetVoice();
-      if (wasVoiceConnected && user.currentRoom) {
-        useMediaStore.getState().setVoiceReconnectRoomReady(true);
-        useRoomStore.getState().setNotification('语音连接已断开，正在自动重连...');
-      } else {
-        useRoomStore.getState().setNotification('语音连接已断开，请重新加入语音');
-      }
-    }
-
-    if (reason !== 'socket') {
-      playSound('disconnected');
-    }
-  } finally {
-    window.setTimeout(() => {
-      handlingLoss = false;
-    }, 500);
+  const socket = getSocket();
+  if (notifyServer && socket?.connected && (media.producerTransport || media.consumerTransport)) {
+    socket.emit(EVENTS.CLIENT.PRODUCER_CLOSE, {
+      producerId: media.producer?.id, transportId: media.producerTransport?.id,
+    });
   }
+  stopAudioQualityMonitor();
+  media.resetVoice();
+  media.producerTransport?.close();
+  media.consumerTransport?.close();
+  destroyAudioGraph();
+  useVoiceChangerStore.getState().reset();
+}
+
+export function handleLocalVoiceSessionLost(reason: 'socket' | 'transport') {
+  const media = useMediaStore.getState();
+  const room = useUserStore.getState().currentRoom;
+  if (!room) return;
+  const wasInVoice = media.isVoiceConnected || !!media.producer || media.voiceReconnectPending;
+  releaseVoice(reason === 'transport');
+  if (wasInVoice) {
+    media.requestVoiceReconnect(room);
+    if (reason === 'transport') media.setVoiceReconnectRoomReady(true);
+  }
+  if (reason === 'socket') media.clearRemoteProducers();
+  else playSound('disconnected');
+  useRoomStore.getState().setNotification(wasInVoice ? '连接已断开，正在频道内自动重连语音...' : '连接已断开，正在重新连接频道...');
 }

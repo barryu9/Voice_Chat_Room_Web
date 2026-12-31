@@ -11,17 +11,15 @@ export function useLatency() {
       const socket = getSocket();
       if (!socket?.connected) return;
 
-      const start = Date.now();
-      socket.timeout(3000).emit('latency:ping', () => {
-        const rtt = Date.now() - start;
-        useRoomStore.getState().setPeerLatency(
-          useUserStore.getState().deviceId || '',
-          rtt
-        );
-        socket.emit('latency:report', {
-          deviceId: useUserStore.getState().deviceId,
-          latency: rtt,
-        });
+      const { userId, currentRoom } = useUserStore.getState();
+      if (!userId || !currentRoom) return;
+      const start = performance.now();
+      socket.timeout(3000).emit('latency:ping', (error: Error | null) => {
+        const current = useUserStore.getState();
+        if (error || !socket.connected || userId !== current.userId || currentRoom !== current.currentRoom) return;
+        const latency = Math.round(performance.now() - start);
+        useRoomStore.getState().setPeerLatency(userId, latency);
+        socket.emit('latency:report', { latency });
       });
     };
 

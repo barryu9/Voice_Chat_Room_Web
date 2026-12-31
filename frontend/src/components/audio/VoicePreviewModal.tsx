@@ -1,6 +1,6 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState } from 'react';
 import { VOICE_PRESETS } from '../../utils/voicePresets';
-import { startRecording, stopRecording, getRecordedBuffer, playPreview, stopPreview, getIsRecording, getIsPlaying, destroyPreview } from '../../services/previewService';
+import { useVoicePreview } from '../../hooks/useVoicePreview';
 import { useModalDialog } from '../../hooks/useModalDialog';
 
 interface Props {
@@ -12,69 +12,7 @@ const presetEntries = Object.entries(VOICE_PRESETS);
 export const VoicePreviewModal: React.FC<Props> = ({ onClose }) => {
   const dialogRef = useModalDialog(onClose);
   const [presetId, setPresetId] = useState(presetEntries[0]?.[0] || '');
-  const [countdown, setCountdown] = useState(0);
-  const [hasRecorded, setHasRecorded] = useState(false);
-  const [playing, setPlaying] = useState(false);
-  const [error, setError] = useState('');
-  const [recording, setRecording] = useState(false);
-  const timerRef = useRef<ReturnType<typeof setInterval>>();
-
-  useEffect(() => {
-    return () => {
-      clearInterval(timerRef.current);
-      destroyPreview();
-    };
-  }, []);
-
-  const handleRecord = async () => {
-    setError('');
-    try {
-      await startRecording();
-      setRecording(true);
-      let sec = 5;
-      setCountdown(sec);
-      timerRef.current = setInterval(() => {
-        sec--;
-        setCountdown(sec);
-        if (sec <= 0) {
-          clearInterval(timerRef.current);
-          stopRecording();
-          setRecording(false);
-          setHasRecorded(true);
-          setCountdown(0);
-        }
-      }, 1000);
-    } catch (e: any) {
-      setError('无法访问麦克风，请检查权限');
-    }
-  };
-
-  const handlePlay = () => {
-    if (!presetId) return;
-    setError('');
-    try {
-      playPreview(presetId);
-      setPlaying(true);
-      const buf = getRecordedBuffer();
-      if (buf) {
-        const duration = buf.duration * 1000;
-        setTimeout(() => setPlaying(false), duration + 200);
-      }
-    } catch {
-      setError('播放失败');
-      setPlaying(false);
-    }
-  };
-
-  const handleStop = () => {
-    stopPreview();
-    setPlaying(false);
-  };
-
-  const handleReRecord = () => {
-    setHasRecorded(false);
-    destroyPreview();
-  };
+  const { countdown, recording, playing, hasRecorded, error, record, play, reset, stop } = useVoicePreview();
 
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 backdrop-blur-sm">
@@ -92,7 +30,8 @@ export const VoicePreviewModal: React.FC<Props> = ({ onClose }) => {
             <span className="text-xs text-gray-400">选择预设</span>
             <select
               value={presetId}
-              onChange={(e) => { setPresetId(e.target.value); setHasRecorded(false); }}
+              disabled={playing}
+              onChange={(e) => setPresetId(e.target.value)}
               className="w-full bg-gray-800/60 border border-gray-600/50 rounded-lg px-2 h-8 text-xs text-white focus:outline-none focus:border-primary-500/50"
             >
               {presetEntries.map(([id, p]) => (
@@ -104,30 +43,30 @@ export const VoicePreviewModal: React.FC<Props> = ({ onClose }) => {
           <div className="flex items-center justify-center gap-2 pt-1">
             {!hasRecorded ? (
               <button
-                onClick={handleRecord}
+                onClick={() => void record()}
                 disabled={recording}
                 className="bg-gray-700 hover:bg-gray-600 disabled:opacity-50 text-white text-sm px-5 py-2 rounded-xl"
               >
-                {recording ? `录音中... ${countdown}s` : '开始录音 (5秒)'}
+                {recording ? (countdown ? `录音中... ${countdown}s` : '准备录音…') : '开始录音 (5秒)'}
               </button>
             ) : (
               <div className="flex gap-2">
                 <button
-                  onClick={handleReRecord}
+                  onClick={reset}
                   className="bg-gray-700 hover:bg-gray-600 text-white text-sm px-3 py-2 rounded-xl"
                 >
                   重新录音
                 </button>
                 {playing ? (
                   <button
-                    onClick={handleStop}
+                    onClick={stop}
                     className="bg-yellow-500 hover:bg-yellow-400 text-white text-sm px-3 py-2 rounded-xl"
                   >
                     停止
                   </button>
                 ) : (
                   <button
-                    onClick={handlePlay}
+                    onClick={() => void play(presetId)}
                     className="bg-primary-600 hover:bg-primary-500 text-white text-sm px-3 py-2 rounded-xl"
                   >
                     播放预览

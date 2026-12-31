@@ -22,7 +22,14 @@ interface AdminConfig {
   randomDeviceId: boolean;
 }
 
+interface BanTarget {
+  deviceId: string;
+  nickname: string;
+}
+
 interface AdminState {
+  banTarget: BanTarget | null;
+  setBanTarget: (target: BanTarget | null) => void;
   isAdmin: boolean;
   showPanel: boolean;
   bans: { deviceId: string; nickname: string; reason: string; createdAt: string; remaining?: number }[];
@@ -30,7 +37,7 @@ interface AdminState {
   config: AdminConfig;
   setAdmin: (v: boolean) => void;
   setShowPanel: (v: boolean) => void;
-  setBans: (b: any[]) => void;
+  setBans: (b: AdminState['bans']) => void;
   setKickedList: (list: KickedUser[]) => void;
   setConfig: (c: AdminConfig) => void;
 }
@@ -41,7 +48,9 @@ export const useAdminStore = create<AdminState>((set) => ({
   bans: [],
   kickedList: [],
   config: { multiLogin: false, banDuration: 1440, muteDuration: 60, kickDuration: 60, pwdCooldown: 5, userChannelEnabled: false, voiceChangerEnabled: true, userChannelMaxPerDevice: 1, userChannelMaxUsers: 10, userChannelAllowedBitrates: '48', userChannelAutoDelete: 10, userChannelMaxNameLen: 6, randomDeviceId: false },
-  setAdmin: (v) => set({ isAdmin: v }),
+  banTarget: null,
+  setBanTarget: (banTarget) => set({ banTarget }),
+  setAdmin: (isAdmin) => set(isAdmin ? { isAdmin } : { isAdmin, banTarget: null, bans: [], showPanel: false }),
   setShowPanel: (v) => set({ showPanel: v }),
   setBans: (b) => set({ bans: b }),
   setKickedList: (list) => set({ kickedList: list }),

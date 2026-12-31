@@ -1,266 +1,134 @@
-import * as mediasoup from 'mediasoup-client';
-import { getSocket } from './socketService';
-import { EVENTS } from '../utils/constants';
+import type { Device, types } from 'mediasoup-client';
 import { useMediaStore } from '../stores/mediaStore';
 import { useUserStore } from '../stores/userStore';
+import { EVENTS } from '../utils/constants';
+import { getSocket } from './socketService';
 import { handleLocalVoiceSessionLost } from './voiceSessionService';
 
 const JOIN_TIMEOUT_MS = 15000;
 
-function timeoutPromise<T>(ms: number, label: string): Promise<T> {
-  return new Promise((_, reject) => {
-    setTimeout(() => reject(new Error(`${label} 超时，请检查网络连接或浏览器权限`)), ms);
-  });
-}
-
-export async function getRtpCapabilities(): Promise<any> {
+async function request<T>(event: string, data: object): Promise<T> {
   const socket = getSocket();
-  if (!socket) throw new Error('Socket not connected');
-
-  return new Promise((resolve, reject) => {
-    let settled = false;
-    const done = (result: any) => {
-      if (settled) return;
-      settled = true;
-      if (result?.error) {
-        reject(new Error(`获取 RTP 能力失败: ${result.error}`));
-      } else {
-        resolve(result);
-      }
-    };
-
-    socket.emit(EVENTS.CLIENT.RTP_GET_CAPABILITIES, {}, (rtpCapabilities: any) => {
-      done(rtpCapabilities);
-    });
-
-    setTimeout(() => done({ error: 'RTP 能力获取超时' }), JOIN_TIMEOUT_MS);
-  });
+  if (!socket?.connected) throw new Error('服务器未连接');
+  // Per-request ACKs keep a late response or a failed subscription from
+  // settling other producers' pending requests.
+  const result = await socket.timeout(JOIN_TIMEOUT_MS).emitWithAck(event, data);
+  if (result?.error) throw new Error(result.error);
+  return result as T;
 }
 
-async function createTransport(direction: 'producer' | 'consumer'): Promise<any> {
-  const socket = getSocket();
-  const roomId = useUserStore.getState().currentRoom;
-  if (!socket || !roomId) throw new Error('Not in room');
-
-  return new Promise((resolve, reject) => {
-    let settled = false;
-    let timeoutId: ReturnType<typeof setTimeout>;
-
-    const cleanup = () => {
-      clearTimeout(timeoutId);
-      socket.off(EVENTS.SERVER.TRANSPORT_CREATED, onCreated);
-      socket.off(EVENTS.SERVER.ERROR, onError);
-    };
-
-    const onCreated = (data: any) => {
-      if (data.direction !== direction) return;
-      if (settled) return;
-      settled = true;
-      cleanup();
-      resolve(data);
-    };
-
-    const onError = (data: any) => {
-      if (data.event !== EVENTS.CLIENT.TRANSPORT_CREATE) return;
-      if (settled) return;
-      settled = true;
-      cleanup();
-      reject(new Error(data.message || 'Transport 创建失败'));
-    };
-
-    socket.on(EVENTS.SERVER.TRANSPORT_CREATED, onCreated);
-    socket.on(EVENTS.SERVER.ERROR, onError);
-
-    timeoutId = setTimeout(() => {
-      if (settled) return;
-      settled = true;
-      cleanup();
-      reject(new Error(`${direction === 'producer' ? '发送' : '接收'}通道创建超时，请检查网络连接`));
-    }, JOIN_TIMEOUT_MS);
-
-    socket.emit(EVENTS.CLIENT.TRANSPORT_CREATE, { roomId, direction });
-  });
+export function getRtpCapabilities() {
+  return request<types.RtpCapabilities>(EVENTS.CLIENT.RTP_GET_CAPABILITIES, {});
 }
 
-function watchTransportConnection(transport: any, label: 'producer' | 'consumer') {
-  let disconnectTimer: ReturnType<typeof window.setTimeout> | null = null;
-  const isCurrentTransport = () => {
+function watchTransport(transport: types.Transport) {
+  let grace: number | undefined;
+  let deadline: number | undefined;
+  let applying = false;
+  const current = () => {
     const state = useMediaStore.getState();
-    return label === 'producer' ? state.producerTransport === transport : state.consumerTransport === transport;
+    return !transport.closed && getSocket()?.connected &&
+      (state.producerTransport === transport || state.consumerTransport === transport);
   };
-
-  transport.on('connectionstatechange', (state: string) => {
-    if (disconnectTimer && state !== 'disconnected') {
-      window.clearTimeout(disconnectTimer);
-      disconnectTimer = null;
+  const clear = () => {
+    window.clearTimeout(grace);
+    window.clearTimeout(deadline);
+    grace = deadline = undefined;
+  };
+  const reconnect = () => {
+    clear();
+    if (current()) handleLocalVoiceSessionLost('transport');
+  };
+  const restartIce = async () => {
+    if (!current() || deadline != null) return;
+    // Preserve the other transport, audio graph, mute state and producer.
+    // A stalled renegotiation or a closed server transport still gets a
+    // bounded fallback to the regular voice reconnection workflow.
+    applying = true;
+    deadline = window.setTimeout(reconnect, 8000);
+    try {
+      const params = await request<{ iceParameters: types.IceParameters }>(
+        EVENTS.CLIENT.TRANSPORT_RESTART_ICE, { transportId: transport.id },
+      );
+      if (!current()) return;
+      await transport.restartIce(params);
+      if (transport.connectionState === 'connected') clear();
+    } catch {
+      reconnect();
+    } finally {
+      applying = false;
     }
-
-    if (state === 'failed') {
-      if (!isCurrentTransport()) return;
-      console.warn(`[Mediasoup] ${label} transport failed`);
-      handleLocalVoiceSessionLost('transport');
-      return;
-    }
-
-    if (state === 'disconnected') {
-      console.warn(`[Mediasoup] ${label} transport disconnected`);
-      disconnectTimer = window.setTimeout(() => {
-        disconnectTimer = null;
-        if (!isCurrentTransport()) return;
-        handleLocalVoiceSessionLost('transport');
-      }, 5000);
-    }
+  };
+  transport.on('connectionstatechange', state => {
+    window.clearTimeout(grace);
+    if (applying) return;
+    if (state === 'connected') clear();
+    else if (state === 'failed') void restartIce();
+    else if (state === 'disconnected') grace = window.setTimeout(restartIce, 2500);
   });
+  transport.observer.once('close', clear);
 }
 
-export async function createProducerTransport(device: mediasoup.Device): Promise<{ transport: any; params: any }> {
-  const params = await createTransport('producer');
-  const transport = device.createSendTransport({
-    id: params.transportId,
-    iceParameters: params.iceParameters,
-    iceCandidates: params.iceCandidates,
-    dtlsParameters: params.dtlsParameters,
-  });
-
-  transport.on('connect', async ({ dtlsParameters }: any, cb: any) => {
-    getSocket()?.emit(EVENTS.CLIENT.TRANSPORT_CONNECT, {
-      transportId: params.transportId,
-      dtlsParameters,
-    });
-    cb();
-  });
-
-  transport.on('produce', ({ kind, rtpParameters }: any, cb: any, errback: (error: Error) => void) => {
-    const socket = getSocket();
-    if (!socket) {
-      errback(new Error('Socket not connected'));
-      return;
-    }
-
-    let settled = false;
-    const cleanup = () => {
-      clearTimeout(timeoutId);
-      socket.off(EVENTS.SERVER.PRODUCER_CREATED, onCreated);
-      socket.off(EVENTS.SERVER.ERROR, onError);
-    };
-    const finish = (fn: () => void) => {
-      if (settled) return;
-      settled = true;
-      cleanup();
-      fn();
-    };
-    const onCreated = (data: any) => finish(() => cb({ id: data.producerId }));
-    const onError = (data: any) => {
-      if (data.event === EVENTS.CLIENT.PRODUCER_CREATE) {
-        finish(() => errback(new Error(data.message || '创建音频流失败')));
-      }
-    };
-    const timeoutId = setTimeout(() => finish(() => errback(new Error('创建音频流超时'))), JOIN_TIMEOUT_MS);
-
-    socket.on(EVENTS.SERVER.PRODUCER_CREATED, onCreated);
-    socket.on(EVENTS.SERVER.ERROR, onError);
-    socket.emit(EVENTS.CLIENT.PRODUCER_CREATE, { transportId: params.transportId, kind, rtpParameters });
-  });
-
-  watchTransportConnection(transport, 'producer');
-  useMediaStore.getState().setProducerTransport(transport);
-  return { transport, params };
-}
-
-export async function createConsumerTransport(device: mediasoup.Device): Promise<any> {
-  const params = await createTransport('consumer');
-  const transport = device.createRecvTransport({
-    id: params.transportId,
-    iceParameters: params.iceParameters,
-    iceCandidates: params.iceCandidates,
-    dtlsParameters: params.dtlsParameters,
-  });
-
-  transport.on('connect', async ({ dtlsParameters }: any, cb: any) => {
-    getSocket()?.emit(EVENTS.CLIENT.TRANSPORT_CONNECT, {
-      transportId: params.transportId,
-      dtlsParameters,
-    });
-    cb();
-  });
-
-  watchTransportConnection(transport, 'consumer');
-  useMediaStore.getState().setConsumerTransport(transport);
-  return { transport, params };
-}
-
-export async function consumeProducer(
-  transport: any,
-  device: mediasoup.Device,
-  producerId: string
-): Promise<mediasoup.types.Consumer | null> {
-  const socket = getSocket();
+export async function createTransport(device: Device, direction: 'producer' | 'consumer', isCurrent: () => boolean) {
   const roomId = useUserStore.getState().currentRoom;
-  if (!socket || !roomId) return null;
-
-  return new Promise((resolve, reject) => {
-    let settled = false;
-    let timeoutId: ReturnType<typeof setTimeout>;
-
-    const cleanup = () => {
-      clearTimeout(timeoutId);
-      socket.off(EVENTS.SERVER.CONSUMER_CREATED, onCreated);
-      socket.off(EVENTS.SERVER.ERROR, onError);
-    };
-
-    const onCreated = async (data: any) => {
-      if (data.producerId !== producerId) return;
-      if (settled) return;
-      settled = true;
-      cleanup();
-      try {
-        const consumer = await transport.consume({
-          id: data.consumerId,
-          producerId: data.producerId,
-          kind: data.kind,
-          rtpParameters: data.rtpParameters,
-        });
-        resolve(consumer);
-      } catch (e) {
-        resolve(null);
-      }
-    };
-
-    const onError = (data: any) => {
-      if (data.event !== EVENTS.CLIENT.CONSUMER_CREATE) return;
-      if (settled) return;
-      settled = true;
-      cleanup();
-      resolve(null);
-    };
-
-    socket.on(EVENTS.SERVER.CONSUMER_CREATED, onCreated);
-    socket.on(EVENTS.SERVER.ERROR, onError);
-
-    timeoutId = setTimeout(() => {
-      if (settled) return;
-      settled = true;
-      cleanup();
-      resolve(null);
-    }, JOIN_TIMEOUT_MS);
-
-    socket.emit(EVENTS.CLIENT.CONSUMER_CREATE, {
-      transportId: transport.id,
-      producerId,
-      rtpCapabilities: device.rtpCapabilities,
-    });
+  const params = await request<Omit<types.TransportOptions, 'id'> & { transportId: string }>(
+    EVENTS.CLIENT.TRANSPORT_CREATE, { roomId, direction },
+  );
+  const transportId = params.transportId;
+  if (!isCurrent()) {
+    if (getSocket()?.connected) getSocket()?.emit(EVENTS.CLIENT.PRODUCER_CLOSE, { transportId });
+    throw new Error('语音会话已结束');
+  }
+  const options = { ...params, id: transportId };
+  const transport = direction === 'producer' ? device.createSendTransport(options) : device.createRecvTransport(options);
+  transport.on('connect', ({ dtlsParameters }, done, fail) => {
+    request(EVENTS.CLIENT.TRANSPORT_CONNECT, { transportId, dtlsParameters }).then(() => done(), fail);
   });
+
+  if (direction === 'producer') {
+    transport.on('produce', ({ kind, rtpParameters }, done, fail) => {
+      request<{ producerId: string }>(EVENTS.CLIENT.PRODUCER_CREATE, {
+        transportId, kind, rtpParameters, muted: useMediaStore.getState().isMicMuted,
+      }).then(({ producerId }) => done({ id: producerId }), fail);
+    });
+    useMediaStore.getState().setProducerTransport(transport);
+  } else {
+    useMediaStore.getState().setConsumerTransport(transport);
+  }
+  watchTransport(transport);
+  return transport;
 }
 
-export function pauseConsumer(consumerId: string) {
-  getSocket()?.emit(EVENTS.CLIENT.CONSUMER_PAUSE, { consumerId });
-}
-
-export function resumeConsumer(consumerId: string) {
-  getSocket()?.emit(EVENTS.CLIENT.CONSUMER_RESUME, { consumerId });
-}
-
-export function sendMuteSelf(muted: boolean) {
-  getSocket()?.emit(EVENTS.CLIENT.USER_MUTE_SELF, { muted });
-  useMediaStore.getState().setMicMuted(muted);
+export async function consumeProducer(transport: types.Transport, device: Device, producerId: string) {
+  const result = await request<{
+    consumerId: string;
+    kind: types.MediaKind;
+    rtpParameters: types.RtpParameters;
+  }>(EVENTS.CLIENT.CONSUMER_CREATE, {
+    transportId: transport.id, producerId, rtpCapabilities: device.rtpCapabilities,
+  });
+  const socket = getSocket();
+  const cancel = () => {
+    if (!transport.closed && socket?.connected) {
+      socket.emit(EVENTS.CLIENT.CONSUMER_CLOSE, { consumerId: result.consumerId });
+    }
+  };
+  if (transport.closed || !useMediaStore.getState().remoteProducers.has(producerId)) {
+    cancel();
+    return null;
+  }
+  let consumer: types.Consumer | undefined;
+  try {
+    consumer = await transport.consume({
+      id: result.consumerId, producerId, kind: result.kind, rtpParameters: result.rtpParameters,
+    });
+    // A local decoder failure must also release the server's paused subscription.
+    consumer.observer.once('close', cancel);
+    await request(EVENTS.CLIENT.CONSUMER_RESUME, { consumerId: consumer.id });
+    return consumer;
+  } catch (error) {
+    if (consumer) consumer.close();
+    else cancel();
+    throw error;
+  }
 }
