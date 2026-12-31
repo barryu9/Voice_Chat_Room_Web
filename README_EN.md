@@ -64,7 +64,7 @@ npm run dev
 
 Open [the app](https://127.0.0.1:5173) and [the health check](http://127.0.0.1:3001/health). Development servers listen on loopback by default. Without `MONGODB_URI` the development database is temporary. The bundled word filters are empty. Private `frontend/src/utils/blockedWords.ts` and `backend/src/utils/blockedWords.js` files take precedence.
 
-Keep the development password and certificate local. To test on a LAN, change the password, install a trusted HTTPS certificate, configure `HOST` and `MEDIASOUP_LISTEN_IP`, set `MEDIASOUP_ANNOUNCED_IP` to a reachable LAN address and pass the desired `--host` to Vite.
+Keep the development certificate local. Set a private `ADMIN_PASSWORD` of at least 15 characters before activating an owner. To test on a LAN, install a trusted HTTPS certificate, configure `HOST` and `MEDIASOUP_LISTEN_IP`, set `MEDIASOUP_ANNOUNCED_IP` to a reachable LAN address and pass the desired `--host` to Vite.
 
 ## Audio Pipeline
 
@@ -112,20 +112,26 @@ Built-in primary colors:
 - Custom color for dark appearances
 - Custom color for light appearances
 
+[See the updated lobby, mobile controls and moderation settings](README.md#界面预览).
+
 ## Admin Panel
 
-Admins can:
+Guests still join with a nickname. Before upgrading, replace the old shared password with a private bootstrap secret in `ADMIN_PASSWORD`. Open `/?admin`, enter a nickname, select the shield, activate an owner account and enroll an authenticator. Store the recovery codes offline. Subsequent sign-ins require an individual password and TOTP or a single-use recovery code. Back up the separate `admin-keys` volume along with MongoDB. See the [administration guide in Chinese](docs/ADMIN_SECURITY.md).
+
+Administrators can perform the following tasks.
 
 - Create, edit, and delete channels
 - Configure capacity, passwords, and feature switches
 - Publish and manage announcements
 - Kick users
 - Ban users
-- Update site settings
+- Update site settings, control chat and links, and set a posting interval
+- Review abuse reports, remove messages and limit a device to voice for ten minutes
+- Change passwords and replace authenticators. Only the owner can manage other accounts and view the 90-day audit log
 
 Admin operations use a request-ACK pattern: the frontend waits for the backend acknowledgement before showing success feedback.
 
-Nicknames and device identifiers cannot prove identity. Use passwords for private channels. Before opening the service to the public, consider expiring invitations, admission controls and separate administrator accounts.
+Nicknames and device identifiers cannot prove identity. Use passwords for private channels. Before opening the service to the public, review admission controls and rate limits for shared networks.
 
 ## Production Deployment
 
@@ -148,7 +154,7 @@ Notes:
 - The Docker backend uses host networking and listens on `0.0.0.0:3001` by default. Restrict external access to signaling.
 - Nginx binds to `127.0.0.1:8080` by default.
 - WebRTC prefers UDP ports `40000-49999`. Deployment scripts leave the firewall unchanged. Review media port rules including any TCP fallback.
-- Production requires a unique administrator password of at least 15 characters, explicit HTTPS origins in `CORS_ORIGIN` and a persistent MongoDB instance.
+- Production requires a private bootstrap secret of at least 15 characters, explicit HTTPS origins in `CORS_ORIGIN` and a persistent MongoDB instance.
 
 ## Project Structure
 
@@ -174,12 +180,13 @@ npm run build
 npm run test:browser
 npm run test:voice
 npm run test:room
+npm run test:security
 npm run test:effects
 npm run test:a11y
 npm run test:production
 ```
 
-`test:room` tests all eight additions with three guests, including independent QR decoding. `test:voice` checks preview, reconnection and moderation. `test:effects` measures denoising, levels and pitch. `test:a11y` checks accessibility and keyboard use. `test:production` builds an isolated preview and checks response headers and audio.
+`test:security` checks MFA, roles, audit and moderation. `test:room` tests all eight additions with three guests, including independent QR decoding. `test:voice` checks preview, reconnection and moderation. `test:effects` measures denoising, levels and pitch. `test:a11y` checks accessibility and keyboard use. `test:production` builds an isolated preview and checks response headers and audio.
 
 To compare all 18 effects and both noise suppression strengths offline, supply a local WAV file. This example uses the first 5 seconds. The resulting `local-audio-review/listen.html` includes the audio and is excluded from Git. Use a recording you are allowed to store and share.
 

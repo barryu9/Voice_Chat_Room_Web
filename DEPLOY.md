@@ -54,7 +54,7 @@ chmod 600 deploy.conf
 # 编辑 deploy.conf 填入实际的 IP、域名、密码
 ```
 
-此分支尚未推送时，远端默认分支不包含本轮修改。可按下方「离线部署」从本地已提交版本打包。`deploy.conf` 由 Bash 加载，请只使用自己维护的配置。带美元符号的口令可用单引号包裹。只部署前端的主机无需复制后端管理密码。
+此分支尚未推送时，远端默认分支不包含本轮修改。可按下方「离线部署」从本地已提交版本打包。`deploy.conf` 由 Bash 加载，请只使用自己维护的配置。带美元符号的口令可用单引号包裹。只部署前端的主机无需复制后端初始化口令。
 
 ### 2. 上传屏蔽词库（可选）
 
@@ -201,6 +201,12 @@ mkdir -p voice-chat-room && cd voice-chat-room
 tar -xzf ../vc.tar.gz
 ```
 
+## 管理身份升级
+
+首次部署或从共享管理密码升级时，先生成新的 `ADMIN_PASSWORD`，在受限网络中启动新版本并访问 `/?admin`，用昵称进入大厅，点击盾牌 → 激活账号。设置独立长密码和验证器，安全保存 8 个一次性恢复码，然后再开放站点。初始化成功后，原共享口令不能用于登录或重置账号。
+
+**请分别备份 MongoDB 与 `admin-keys` 命名卷。** 容器使用 `/app/.admin-private/mfa.key` 解密验证器密钥。迁移、换 Compose 项目名或清理卷之前，先核对备份和恢复流程。已有账号时密钥缺失会导致后端启动失败。直接运行后端的密钥配置、单实例限制和升级验收见[管理安全指南](docs/ADMIN_SECURITY.md)。
+
 ## 环境变量
 
 全栈及后端部署脚本从 `deploy.conf` 生成权限为 600 的 `docker/.env`。注意 [Compose 环境变量优先级与转义](https://docs.docker.com/compose/how-tos/environment-variables/variable-interpolation/)，不要在部署终端或 CI 中导出会覆盖这些值的同名变量。`bash tests/deploy.sh` 用模拟值验证配置解析，不启动容器。避免将含真实密码的 Compose 解析结果写入日志。
@@ -208,7 +214,7 @@ tar -xzf ../vc.tar.gz
 | 变量 | 说明 |
 |---|---|
 | `PUBLIC_IP` | 由 `PUBLIC_IP_BACKEND` 生成，用于向 WebRTC 客户端公布可达的媒体地址 |
-| `ADMIN_PASSWORD` | 单独生成的强密码，去除首尾空白后至少 15 个字符，最长 1,024 个代码单元。部署脚本接受单行输入 |
+| `ADMIN_PASSWORD` | 首位站长激活口令，去除首尾空白后至少 15 个字符，最长 1,024 个代码单元。部署脚本接受单行输入 |
 | `MONGODB_URI` | Compose 根据 `MONGO_PORT` 和 `MONGO_DB_NAME` 生成本机 MongoDB 连接串 |
 | `CORS_ORIGIN` | 前端完整 HTTPS 来源，多个值用英文逗号分隔，不含路径或通配符。未指定时默认 `https://DOMAIN_FRONTEND` |
 | `TRUSTED_PROXY_IP` | 可选，仅信任这一个直连反向代理写入的 `X-Real-IP` |
