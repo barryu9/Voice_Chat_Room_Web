@@ -9,6 +9,7 @@ import { playSound } from './soundService';
 import { EVENTS } from '../utils/constants';
 import { clearChannelUrlParam } from '../utils/helpers';
 import { cleanupRemoteAudio } from './remoteAudioService';
+import { requestMicrophone, silenceLocalMic } from './microphoneService';
 import { handleLocalVoiceSessionLost, releaseVoice } from './voiceSessionService';
 
 const SOCKET_URL = import.meta.env.VITE_SOCKET_URL || undefined;
@@ -142,13 +143,17 @@ function registerConnectionListeners() {
     if (isReconnect && useUserStore.getState().currentRoom) {
       // The server replaces the old peer connections even on a fast reconnect.
       handleLocalVoiceSessionLost('socket');
+      useUserStore.getState().setConnectionState('reconnecting');
+    } else {
+      useUserStore.getState().setConnectionState('connected');
     }
-    useUserStore.getState().setConnectionState('connected');
     if (isReconnect) emitCurrentLogin(true);
   });
 
   socket.on('disconnect', (reason) => {
     clearSocketDisconnectTimer();
+    const media = useMediaStore.getState();
+    if (media.micOpening || (media.pushToTalk && !media.isMicMuted)) silenceLocalMic();
     if (reason === 'io client disconnect') return;
     if (reason === 'io server disconnect') {
       exitRoom();
@@ -178,11 +183,6 @@ function registerConnectionListeners() {
     }
   });
 
-  socket.io.on('reconnect', () => {
-    clearSocketDisconnectTimer();
-    useUserStore.getState().setConnectionState('connected');
-  });
-
   socket.io.on('reconnect_error', () => {
     useUserStore.getState().setConnectionState('reconnecting');
   });
@@ -210,6 +210,9 @@ function registerListeners() {
       media.requestVoiceReconnect(roomToRestore);
     }
     if (roomToRestore) {
+      // A live transport alone cannot serve channel-scoped media requests.
+      // Keep join controls gated through login and the new room snapshot.
+      useUserStore.getState().setConnectionState('reconnecting');
       restoringRoom = true;
       socket?.emit(EVENTS.CLIENT.ROOM_JOIN, { roomId: roomToRestore });
     }
@@ -221,6 +224,7 @@ function registerListeners() {
   });
 
   socket.on(EVENTS.SERVER.LOGIN_ERROR, (data) => {
+    useUserStore.getState().setConnectionState('connected');
     if (useUserStore.getState().isLoggedIn) {
       exitRoom();
       clearSession();
@@ -240,6 +244,7 @@ function registerListeners() {
       releaseVoice(false);
       useMediaStore.getState().clearVoiceReconnect();
     }
+    if (restoringRoom) useUserStore.getState().setConnectionState('connected');
     restoringRoom = false;
     for (const timer of speakerExpiryTimers.values()) clearTimeout(timer);
     speakerExpiryTimers.clear();
@@ -422,6 +427,12 @@ function registerListeners() {
   });
 
   socket.on(EVENTS.SERVER.PRODUCER_CLOSED, (data) => {
+    if (data.reason === 'mic-error' && data.producerId === useMediaStore.getState().producer?.id) {
+      silenceLocalMic();
+      releaseVoice(false);
+      showToast('麦克风状态异常，已断开语音，请重新加入', 'warning');
+      return;
+    }
     useMediaStore.getState().consumers.get(data.producerId)?.close();
     cleanupRemoteAudio(data.producerId);
     useMediaStore.getState().removeRemoteProducer(data.producerId);
@@ -460,6 +471,7 @@ function registerListeners() {
     const isAdminEvent = data.event?.startsWith('admin:');
     if (isAdminEvent) return;
     if (isRoomJoin && restoringRoom) {
+      useUserStore.getState().setConnectionState('connected');
       const roomId = useUserStore.getState().currentRoom;
       exitRoom();
       if (isPasswordError && roomId) useRoomStore.getState().setPendingChannelId(roomId);
@@ -490,22 +502,38 @@ function registerListeners() {
     if (data.siteName) useRoomStore.getState().setSiteName(data.siteName);
   });
 
-  socket.on('user:server-muted', (data: { userId: string; expiresAt: number; remaining: number; byAdmin?: boolean }) => {
-    useMediaStore.getState().setServerMutedUser(data.userId, data.expiresAt);
+  const moderatorMute = () => {
+    // An open may still be in transit in the other direction, particularly
+    // for a one-shot mute. Supersede it on the same socket as well.
+    if (useMediaStore.getState().micOpening) void requestMicrophone(true);
+    else silenceLocalMic();
+  };
+
+  socket.on('temp-muted', (data: { userId: string; byAdmin: boolean }) => {
+    if (data.userId !== useUserStore.getState().userId) return;
+    moderatorMute();
+    const actor = data.byAdmin ? '管理员' : '频道创建者';
+    useRoomStore.getState().setNotification(`${actor}已关闭你的麦克风`);
+    playSound('micMuted');
+  });
+
+  type Restriction = { userId: string; remaining: number; byAdmin?: boolean };
+  socket.on('user:server-muted', (data: Restriction) => {
+    useMediaStore.getState().setServerMutedUser(data.userId, Date.now() + data.remaining);
     if (data.userId === useUserStore.getState().userId) {
+      moderatorMute();
       useMediaStore.getState().setAmIServerMuted(true, data.byAdmin);
     }
   });
 
-  socket.on('user:server-muted-list', (data: { muted: Array<{ userId: string; expiresAt: number; byAdmin?: boolean }> }) => {
-    const store = useMediaStore.getState();
-    store.clearServerMutedUsers();
-    for (const m of data.muted || []) {
-      store.setServerMutedUser(m.userId, m.expiresAt);
-      if (m.userId === useUserStore.getState().userId) {
-        store.setAmIServerMuted(true, m.byAdmin);
-      }
-    }
+  socket.on('user:server-muted-list', ({ muted }: { muted: Restriction[] }) => {
+    const now = Date.now();
+    const mine = muted.find(m => m.userId === useUserStore.getState().userId);
+    if (mine && !useMediaStore.getState().amIServerMuted) moderatorMute();
+    useMediaStore.setState({
+      serverMutedUsers: new Map(muted.map(m => [m.userId, now + m.remaining])),
+      amIServerMuted: !!mine, amIServerMutedByAdmin: mine?.byAdmin ?? true,
+    });
   });
 
   socket.on('user:server-unmuted', (data: { userId: string }) => {

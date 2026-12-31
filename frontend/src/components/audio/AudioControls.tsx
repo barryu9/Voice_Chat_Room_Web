@@ -1,4 +1,5 @@
-import { AudioLines, ScanLine } from 'lucide-react';
+import { AudioLines, LoaderCircle, ScanLine } from 'lucide-react';
+import { useMediaStore } from '../../stores/mediaStore';
 import { usePushToTalk } from '../../hooks/usePushToTalk';
 import { currentScene, scenes, type Scene } from '../../utils/audioScenes';
 import React, { useState, useRef, useCallback, useEffect, useLayoutEffect } from 'react';
@@ -149,6 +150,10 @@ export const AudioControls: React.FC<AudioControlsProps> = ({
   const [popup, setPopup] = useState<Popup | null>(null);
   const timer = useRef(0);
   const ptt = usePushToTalk();
+  const micOpening = useMediaStore(s => s.micOpening);
+  const micTitle = amIServerMuted ? '已被禁言'
+    : micOpening ? (ptt.enabled ? '正在开麦，松开取消' : '正在开麦，点击取消')
+    : ptt.enabled ? '按住说话 (V)' : muted ? '取消静音' : '静音';
   const micBtnRef = useRef<HTMLButtonElement>(null);
   const speakerBtnRef = useRef<HTMLButtonElement>(null);
   const micArrowRef = useRef<HTMLButtonElement>(null);
@@ -247,6 +252,8 @@ export const AudioControls: React.FC<AudioControlsProps> = ({
       <div className="flex items-center gap-0.5 sm:gap-0" onMouseEnter={() => { if (!ptt.enabled) enter('mic'); }} onMouseLeave={leave}>
         <button
           ref={micBtnRef}
+          data-mic-toggle
+          aria-busy={micOpening}
           data-ptt={ptt.enabled ? 'true' : undefined}
           aria-pressed={ptt.enabled ? !muted : undefined}
           aria-keyshortcuts={ptt.enabled ? 'V' : undefined}
@@ -260,14 +267,15 @@ export const AudioControls: React.FC<AudioControlsProps> = ({
               ? 'audio-muted-mic border'
               : 'bg-gray-800/60 text-gray-300 border border-gray-600/50 hover:border-primary-500/40'
           }`}
-          aria-label={ptt.enabled ? (amIServerMuted ? '已被禁言' : '按住说话 (V)') : undefined}
-          title={amIServerMuted ? '已被管理员禁言' : ptt.enabled ? '按住说话 (V)' : muted ? '取消静音' : '静音'}
+          aria-label={micTitle}
+          title={micTitle}
         >
           <div
             className="absolute bottom-0 left-0 right-0 bg-green-500/40 transition-all duration-100"
             style={{ height: muted || amIServerMuted ? '0%' : `${pct}%` }}
           />
-          {ptt.enabled ? <span className="relative block w-5 h-5 text-sm font-bold" aria-hidden="true">{muted ? 'V' : '讲'}</span> : (muted || amIServerMuted) ? (
+          {micOpening ? <LoaderCircle aria-hidden="true" className="w-5 h-5 motion-safe:animate-spin" /> :
+            ptt.enabled ? <span className="relative block w-5 h-5 text-sm font-bold" aria-hidden="true">{muted ? 'V' : '讲'}</span> : (muted || amIServerMuted) ? (
             <svg className="w-5 h-5 relative z-10" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" />
               <line x1="1" y1="1" x2="23" y2="23" stroke="currentColor" strokeWidth="2" />

@@ -23,6 +23,7 @@ interface MediaState {
   memberGains: Map<string, number>;
   pushToTalk: boolean;
   isMicMuted: boolean;
+  micOpening: boolean;
   isVoiceConnected: boolean;
   noiseGateThreshold: number;
   myAudioLevel: number;
@@ -59,7 +60,6 @@ interface MediaState {
   isConsuming: (producerId: string) => boolean;
   isConsumed: (producerId: string) => boolean;
   setRemoteAudioGain: (deviceId: string, userId: string, gain: number) => void;
-  setMicMuted: (m: boolean) => void;
   setVoiceConnected: (v: boolean) => void;
   setNoiseGateThreshold: (v: number) => void;
   setMyAudioLevel: (v: number) => void;
@@ -74,7 +74,6 @@ interface MediaState {
   setMasterVolume: (v: number) => void;
   setServerMutedUser: (userId: string, expiresAt: number) => void;
   removeServerMutedUser: (userId: string) => void;
-  clearServerMutedUsers: () => void;
   setAmIServerMuted: (v: boolean, byAdmin?: boolean) => void;
   requestVoiceReconnect: (roomId: string) => void;
   setVoiceReconnectRoomReady: (ready: boolean) => void;
@@ -95,6 +94,7 @@ export const useMediaStore = create<MediaState>((set, get) => ({
   remoteAudioGains: loadRemoteVolumes(),
   memberGains: new Map(),
   pushToTalk: preferences.getItem('vc_ptt') === 'true',
+  micOpening: false,
   isMicMuted: preferences.getItem('vc_ptt') === 'true' || preferences.getItem('vc_muted') === 'true',
   isVoiceConnected: false,
   noiseGateThreshold: loadThreshold(),
@@ -203,7 +203,6 @@ export const useMediaStore = create<MediaState>((set, get) => ({
       preferences.setItem('vc_remote_volumes', JSON.stringify(Object.fromEntries(m)));
       return { remoteAudioGains: m };
     }),
-  setMicMuted: (m) => set({ isMicMuted: m }),
   setVoiceConnected: (v) => set({ isVoiceConnected: v }),
   setNoiseGateThreshold: (v) => set({ noiseGateThreshold: v }),
   setMyAudioLevel: (v) => set({ myAudioLevel: v }),
@@ -247,7 +246,6 @@ export const useMediaStore = create<MediaState>((set, get) => ({
       return { serverMutedUsers: m };
     }),
 
-  clearServerMutedUsers: () => set({ serverMutedUsers: new Map(), amIServerMuted: false, amIServerMutedByAdmin: true }),
 
   setAmIServerMuted: (v, byAdmin) => set({ amIServerMuted: v, amIServerMutedByAdmin: byAdmin ?? true }),
 
@@ -275,6 +273,7 @@ export const useMediaStore = create<MediaState>((set, get) => ({
       consumers: new Map(),
       consumedProducerIds: new Set(),
       consumingProducerIds: new Set(),
+      micOpening: false,
       isMicMuted: get().pushToTalk || preferences.getItem('vc_muted') === 'true',
       isVoiceConnected: false,
       myAudioLevel: -100,
@@ -292,6 +291,7 @@ export const useMediaStore = create<MediaState>((set, get) => ({
       consumingProducerIds: new Set(),
       remoteAudioGains: loadRemoteVolumes(),
       memberGains: new Map(),
+      micOpening: false,
       isMicMuted: get().pushToTalk || preferences.getItem('vc_muted') === 'true',
       isVoiceConnected: false,
       myAudioLevel: -100,

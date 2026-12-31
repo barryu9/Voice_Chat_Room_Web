@@ -74,15 +74,12 @@ export const UserCard: React.FC<UserCardProps> = React.memo(({ user, code }) => 
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     if (!serverMutedExpires) return;
+    setNow(Date.now());
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [serverMutedExpires]);
-  useEffect(() => {
-    if (!serverMutedExpires || serverMutedExpires > now) return;
-    useMediaStore.getState().removeServerMutedUser(user.userId);
-    if (isSelf) useMediaStore.getState().setAmIServerMuted(false);
-  }, [serverMutedExpires, now, isSelf, user.userId]);
-  const isServerMuted = !!(serverMutedExpires && serverMutedExpires > now);
+  // The countdown is informational. Only the server releases restrictions.
+  const isServerMuted = serverMutedExpires !== undefined;
 
   const isSpeaking = !!speaker?.isSpeaking && !user.micMuted && !isReconnecting && !isServerMuted;
   const handleToggleLocalMute = () => toggleMuteUser(user.userId);

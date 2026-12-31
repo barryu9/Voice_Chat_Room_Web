@@ -2,18 +2,8 @@ import { useCallback, useEffect, useRef } from 'react';
 import type { PointerEvent } from 'react';
 import { useMediaStore } from '../stores/mediaStore';
 import { getSocket } from '../services/socketService';
-import { setMicMute } from '../services/audioService';
-import { EVENTS } from '../utils/constants';
+import { requestMicrophone } from '../services/microphoneService';
 import { preferences } from '../utils/preferences';
-
-// A held key is transient. Never persist an open mic for the next session.
-function transmit(muted: boolean) {
-  const media = useMediaStore.getState();
-  if (!muted && (!media.isVoiceConnected || media.amIServerMuted || !getSocket()?.connected)) return;
-  setMicMute(muted);
-  media.setMicMuted(muted);
-  if (media.isVoiceConnected && getSocket()?.connected) getSocket()?.emit(EVENTS.CLIENT.USER_MUTE_SELF, { muted });
-}
 
 export function usePushToTalk() {
   const enabled = useMediaStore(s => s.pushToTalk);
@@ -22,19 +12,19 @@ export function usePushToTalk() {
   const release = useCallback(() => {
     if (held.current === null) return;
     held.current = null;
-    transmit(true);
+    void requestMicrophone(true);
   }, []);
   const toggle = useCallback((value: boolean) => {
     held.current = null;
     preferences.setItem('vc_muted', 'true');
     preferences.setItem('vc_ptt', String(value));
-    transmit(true);
+    void requestMicrophone(true);
     useMediaStore.setState({ pushToTalk: value });
   }, []);
   const hold = useCallback((id: string | number) => {
-    if (!enabled || !available || held.current !== null || document.hidden || document.querySelector('[aria-modal="true"]')) return;
+    if (!enabled || !available || !getSocket()?.connected || held.current !== null || document.hidden || document.querySelector('[aria-modal="true"]')) return;
     held.current = id;
-    transmit(false);
+    void requestMicrophone(false);
   }, [available, enabled]);
   const pointerDown = useCallback((e: PointerEvent<HTMLButtonElement>) => {
     if (!enabled || !available || !e.isPrimary || e.button !== 0) return;

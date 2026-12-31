@@ -5,6 +5,7 @@ import { useUserStore } from '../stores/userStore';
 import { useMediaStore } from '../stores/mediaStore';
 import { useRoomStore } from '../stores/roomStore';
 import { getSocket } from '../services/socketService';
+import { requestMicrophone } from '../services/microphoneService';
 import { createTransport, consumeProducer, getRtpCapabilities } from '../services/mediasoupService';
 import { setupLocalAudioGraph, getProcessedStream } from '../services/audioService';
 import { setupRemoteAudio, cleanupRemoteAudio } from '../services/remoteAudioService';
@@ -94,6 +95,8 @@ export function useMediasoup() {
       });
       check();
       useMediaStore.getState().setProducer(producer);
+      // Also cover a local mute clicked while produce() was in flight.
+      if (useMediaStore.getState().isMicMuted) void requestMicrophone(true);
       startAudioQualityMonitor(producer, kbps);
       const receive = await createTransport(device, 'consumer', isCurrent);
       await listenToProducers(device, receive);

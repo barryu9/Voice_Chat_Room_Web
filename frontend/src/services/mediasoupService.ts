@@ -3,6 +3,7 @@ import { useMediaStore } from '../stores/mediaStore';
 import { useUserStore } from '../stores/userStore';
 import { EVENTS } from '../utils/constants';
 import { getSocket } from './socketService';
+import { silenceLocalMic } from './microphoneService';
 import { handleLocalVoiceSessionLost } from './voiceSessionService';
 
 const JOIN_TIMEOUT_MS = 15000;
@@ -87,9 +88,13 @@ export async function createTransport(device: Device, direction: 'producer' | 'c
 
   if (direction === 'producer') {
     transport.on('produce', ({ kind, rtpParameters }, done, fail) => {
-      request<{ producerId: string }>(EVENTS.CLIENT.PRODUCER_CREATE, {
-        transportId, kind, rtpParameters, muted: useMediaStore.getState().isMicMuted,
-      }).then(({ producerId }) => done({ id: producerId }), fail);
+      const media = useMediaStore.getState();
+      request<{ producerId: string; muted: boolean }>(EVENTS.CLIENT.PRODUCER_CREATE, {
+        transportId, kind, rtpParameters, muted: media.isMicMuted || media.amIServerMuted,
+      }).then(({ producerId, muted }) => {
+        if (muted && isCurrent()) silenceLocalMic();
+        done({ id: producerId });
+      }, fail);
     });
     useMediaStore.getState().setProducerTransport(transport);
   } else {

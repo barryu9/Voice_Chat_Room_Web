@@ -12,6 +12,7 @@ import { useVoiceChangerStore } from '../../stores/voiceChangerStore';
 import { getSocket } from '../../services/socketService';
 import { playSound } from '../../services/soundService';
 import { initAudioContext, toggleNoiseSuppressor, setNoiseStrength, reconnectAudioGraph, updateDynamicsSettings, toggleVocalEnhancer } from '../../services/audioService';
+import { requestMicrophone } from '../../services/microphoneService';
 import { voiceGeneration } from '../../services/voiceSessionService';
 import { switchPreset } from '../../services/voiceChangerService';
 import type { NoiseStrength } from '../../services/rnnoiseService';
@@ -68,7 +69,7 @@ export const RoomPanel: React.FC = () => {
   const audioQuality = useMediaStore((s) => s.audioQuality);
 
   const { connectVoice, stopProduce } = useMediasoup();
-  const { gain, muted, threshold, audioLevel, toggleMute, forceMute, updateGain, updateThreshold } = useAudioGraph();
+  const { gain, muted, threshold, audioLevel, updateGain, updateThreshold } = useAudioGraph();
   useWakeLock(isVoiceConnected);
   const { selectedInput, audioInputs, audioOutputs, selectedOutput, echoCancellationEnabled, echoTransiting,
     handleDeviceChange, handleOutputChange, handleEchoCancellationToggle, setEcho } = useMicInput();
@@ -193,23 +194,35 @@ export const RoomPanel: React.FC = () => {
   }, [connectionState, connecting, connectVoice, setVoiceConnected]);
 
   const handleVoiceJoinRequest = useCallback(async () => {
-    if (connecting || preflightRunning) return;
+    const socket = getSocket();
+    if (connecting || preflightRunning || !currentRoom || !socket?.connected || connectionState !== 'connected') return;
     const session = voiceGeneration();
-    // Start the context inside the user's gesture on mobile browsers. This
-    // step does not access a device. Preflight still controls capture.
-    void initAudioContext().catch(() => {});
-    const input = await runVoicePreflight();
-    if (session !== voiceGeneration()) {
-      input?.stream.getTracks().forEach(track => track.stop());
-      return;
-    }
-    if (input) {
+    // A drop before produce() previously looked like a user who never asked
+    // to join. Remember only the active, explicit action until room recovery.
+    const interrupted = () => {
+      if (!socket.active || session !== voiceGeneration() || useUserStore.getState().currentRoom !== currentRoom) return;
+      useMediaStore.getState().requestVoiceReconnect(currentRoom);
       setShowPreflight(false);
-      await handleVoiceConnect(input);
-    } else {
-      setShowPreflight(true);
+    };
+    socket.once('disconnect', interrupted);
+    try {
+      // Start the context inside the user's gesture on mobile browsers.
+      void initAudioContext().catch(() => {});
+      const input = await runVoicePreflight();
+      if (session !== voiceGeneration() || useMediaStore.getState().voiceReconnectPending) {
+        input?.stream.getTracks().forEach(track => track.stop());
+        return;
+      }
+      if (input) {
+        setShowPreflight(false);
+        await handleVoiceConnect(input);
+      } else {
+        setShowPreflight(true);
+      }
+    } finally {
+      socket.off('disconnect', interrupted);
     }
-  }, [connecting, preflightRunning, runVoicePreflight, handleVoiceConnect]);
+  }, [connecting, preflightRunning, currentRoom, connectionState, runVoicePreflight, handleVoiceConnect]);
 
   useEffect(() => {
     if (!voiceReconnectPending || !voiceReconnectTargetRoom || !voiceReconnectRoomReady) return;
@@ -287,10 +300,14 @@ export const RoomPanel: React.FC = () => {
       showToast(`${actor}已禁言你`, 'warning');
       return;
     }
-    const newMuted = toggleMute();
-    playSound(newMuted ? 'micMuted' : 'micActivated');
-    getSocket()?.emit(EVENTS.CLIENT.USER_MUTE_SELF, { muted: newMuted });
-  }, [toggleMute, amIServerMuted, amIServerMutedByAdmin]);
+    const media = useMediaStore.getState();
+    const close = media.micOpening || !media.isMicMuted;
+    const result = requestMicrophone(close);
+    if (close) playSound('micMuted');
+    void result.then(confirmed => {
+      if (confirmed && !close) playSound('micActivated');
+    });
+  }, [amIServerMuted, amIServerMutedByAdmin]);
 
   const handleToggleMuteAll = useCallback(() => {
     toggleMuteAll();
@@ -347,9 +364,8 @@ export const RoomPanel: React.FC = () => {
   }, [isVoiceConnected, voiceChangerAllowed, voiceChangerEnabled, chainReady, presetId]);
 
   const protectMic = useCallback(() => {
-    forceMute();
-    if (isVoiceConnected) getSocket()?.emit(EVENTS.CLIENT.USER_MUTE_SELF, { muted: true });
-  }, [forceMute, isVoiceConnected]);
+    void requestMicrophone(true);
+  }, []);
 
   const handleVoiceChangerToggle = useCallback((enabled: boolean) => {
     if (enabled && !voiceChangerAllowed) return false;
@@ -434,6 +450,11 @@ export const RoomPanel: React.FC = () => {
     setPlaybackBalanceEnabled(!playbackBalanceEnabled);
   }, [playbackBalanceEnabled, setPlaybackBalanceEnabled]);
 
+  // A server-side close can end voice without a click on the hang-up button.
+  useEffect(() => {
+    if (!isVoiceConnected && !voiceReconnectPending) setCallSessionActive(false);
+  }, [isVoiceConnected, voiceReconnectPending]);
+
   useEffect(() => {
     clearInterval(durationRef.current);
     if (!callSessionActive) {
@@ -449,22 +470,6 @@ export const RoomPanel: React.FC = () => {
     const s = (d % 60).toString().padStart(2, '0');
     return `${m}:${s}`;
   };
-
-  useEffect(() => {
-    if (amIServerMuted) forceMute();
-  }, [amIServerMuted, forceMute]);
-
-  useEffect(() => {
-      const handler = (data: any) => {
-        if (data.userId !== useUserStore.getState().userId) return;
-        forceMute();
-        const actor = data.byAdmin ? '管理员' : '频道创建者';
-        useRoomStore.getState().setNotification(`${actor}已关闭你的麦克风`);
-        playSound('micMuted');
-      };
-    getSocket()?.on('temp-muted', handler);
-    return () => { getSocket()?.off('temp-muted', handler); };
-  }, [forceMute]);
 
   if (!currentRoom) return null;
 
