@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from 'playwright-core';
@@ -17,6 +17,10 @@ export async function openBrowser(backendUrl, { production = false, speechFile }
   };
   // Exercise the built chunks, but point the socket at a disposable local server.
   if (production) {
+    // Load the same response policy shipped by both Nginx configurations.
+    const policy = readFileSync(new URL('../docker/nginx/security-headers.inc', import.meta.url), 'utf8');
+    local.headers = Object.fromEntries(Array.from(policy.matchAll(/^add_header (\S+) "(.+)" always;/gm),
+      ([, name, value]) => [name, value]));
     options.build = { outDir: 'node_modules/.cache/test-preview' };
     await build(options);
   }

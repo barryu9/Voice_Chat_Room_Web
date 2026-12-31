@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
+import { preferences } from '../frontend/src/utils/preferences.ts';
 import { backend } from './server.mjs';
 
 const { createAttemptWindow } = backend('./src/services/attemptWindow');
@@ -42,4 +44,45 @@ test('attempt counters limit failures across sessions, expire, clear and bound m
   assert.equal(window.record('two', 5000), 4);
   window.clear('two');
   assert.equal(window.remaining('two', 5001), 0);
+});
+
+test('quota errors preserve the latest microphone choice on this page', t => {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  t.after(() => {
+    if (descriptor) Object.defineProperty(globalThis, 'localStorage', descriptor);
+    else delete globalThis.localStorage;
+  });
+  const disk = new Map([['vc_muted', 'false']]);
+  let blocked = true;
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: key => disk.get(key) ?? null,
+      setItem(key, value) {
+        if (blocked) throw new Error('Quota exceeded');
+        disk.set(key, value);
+      },
+      removeItem: key => disk.delete(key),
+    },
+  });
+  preferences.setItem('vc_muted', 'true');
+  assert.equal(preferences.getItem('vc_muted'), 'true');
+  assert.equal(disk.get('vc_muted'), 'false');
+  blocked = false;
+  preferences.setItem('vc_muted', 'false');
+  assert.equal(preferences.getItem('vc_muted'), 'false');
+  preferences.removeItem('vc_muted');
+  assert.equal(preferences.getItem('vc_muted'), null);
+});
+
+test('both deployment modes ship the browser policy tested on the production bundle', () => {
+  const read = path => readFileSync(new URL('../docker/' + path, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
+  assert.match(read('frontend.Dockerfile'), /COPY docker\/nginx\/security-headers\.inc \/etc\/nginx\/security-headers\.inc/);
+  for (const file of ['nginx/default.conf', 'nginx/default.conf.template', 'nginx/frontend-only.conf']) {
+    assert.match(read(file), /include \/etc\/nginx\/security-headers\.inc;/);
+  }
+  const base = read('nginx/default.conf.template');
+  const config = read('nginx/default.conf');
+  assert.match(config, /proxy_set_header Host \$http_host;/);
+  assert.equal(base.replaceAll('BACKEND_PORT_PLACEHOLDER', config.match(/host\.docker\.internal:(\d+)/)[1]), config);
 });

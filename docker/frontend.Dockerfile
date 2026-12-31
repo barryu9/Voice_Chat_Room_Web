@@ -6,6 +6,7 @@ COPY frontend/ .
 RUN npm run build
 
 FROM nginx:stable-alpine
+COPY docker/nginx/security-headers.inc /etc/nginx/security-headers.inc
 COPY docker/nginx/default.conf /etc/nginx/conf.d/default.conf
 COPY --from=builder /app/dist /usr/share/nginx/html
 EXPOSE 80

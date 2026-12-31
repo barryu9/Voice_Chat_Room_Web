@@ -28,6 +28,10 @@ async function member(index) {
     localStorage.setItem('vc_denoise_enabled', 'true');
     const open = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
     const clone = MediaStreamTrack.prototype.clone;
+    window.policyViolations = [];
+    document.addEventListener('securitypolicyviolation', e => {
+      window.policyViolations.push([e.effectiveDirective, e.blockedURI]);
+    });
     window.mics = [];
     window.loadedWorklets = [];
     const register = Worklet.prototype.addModule;
@@ -47,7 +51,13 @@ async function member(index) {
       return stream;
     };
   });
-  await page.goto(fixture.origin + '/?channel=lobby');
+  const response = await page.goto(fixture.origin + '/?channel=lobby');
+  const headers = response.headers();
+  assert.match(headers['content-security-policy'], /script-src 'self' 'wasm-unsafe-eval'/);
+  assert.match(headers['permissions-policy'], /microphone=\(self\)/);
+  assert.equal(headers['x-frame-options'], 'SAMEORIGIN');
+  assert.equal(headers['x-content-type-options'], 'nosniff');
+  assert.equal(headers['referrer-policy'], 'same-origin');
   await page.getByPlaceholder('输入你的昵称...').fill('生产测试' + index);
   await page.locator('button[type="submit"]').click();
   await page.getByRole('button', { name: '加入语音', exact: true }).waitFor();
@@ -106,6 +116,7 @@ try {
   assert.equal(room.producers.size, 2);
   await Promise.all(pages.map(p => p.getByRole('button', { name: '断开语音', exact: true }).click()));
   await Promise.all(pages.map(p => p.waitForFunction(() => window.mics.every(t => t.readyState === 'ended'))));
+  for (const page of pages) assert.deepEqual(await page.evaluate(() => window.policyViolations), []);
   assert.deepEqual(errors, []);
   console.log('PASS: production build, two-way audio, worklets, delayed permission, recording preview and effects');
 } catch (error) {
