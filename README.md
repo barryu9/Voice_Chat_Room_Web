@@ -10,10 +10,10 @@
 - 频道大厅：支持系统频道和用户自建频道，可设置人数上限、密码、公告和管理配置。
 - 实时语音：基于 Mediasoup SFU，语音成员只在真正加入语音后显示。
 - 麦克风处理：支持 RNNoise 降噪、浏览器原生回声消除、自研自动增益、手动增益、峰值限制、收声阈值和静音。
-- 人声清晰：使用 Tone.js 共享现有 AudioContext，目前保留 80Hz 低切，减少低频轰鸣。
-- 变声器：变声效果位于本地处理链路最后、发送到服务端之前，保证效果完整作用于最终语音。
+- 人声清晰可选用共享 AudioContext 的 Tone.js 均衡器。
+- 变声效果在手动增益之后生效，最后统一限幅。
 - 提示音系统：偏好设置中可开关并预览提示音。
-- 独立音量：支持总音量和单独调节其他用户音量。
+- 扬声器设置支持自动均衡人声、总音量和成员独立音量。
 - 说话状态：服务端 AudioLevelObserver 统一判断所有用户的说话状态，自己的卡片也使用同一套触发条件。
 - 主题系统：外观和主题色分离，支持暗夜、日光、涂鸦、极黑、霓虹、纸张、海盐、漫画，以及红、黄、蓝、绿、青、紫、粉、橙和自定义主题色。
 - 主题化 UI：按钮、提示、单选开关、音量条、正在说话光效、当前外观指示器等都会随主题变化。
@@ -47,74 +47,33 @@
 
 ## 快速开始
 
-### 1. 克隆项目
+推荐使用 Node.js 24，最低为 22.18。首次安装后端时需要下载与操作系统匹配的 mediasoup worker 和开发用 MongoDB 二进制文件。请在仓库根目录执行以下命令。
 
 ```bash
-git clone <your-repo-url>
+git clone https://github.com/barryu9/Voice_Chat_Room_Web.git voice-chat-room
 cd voice-chat-room
-```
-
-### 2. 安装依赖
-
-```bash
-cd backend
-npm install
-
-cd ../frontend
-npm install
-```
-
-### 3. 启动开发环境
-
-终端 1：
-
-```bash
-cd backend
+npm ci
+npm --prefix backend ci
+npm --prefix frontend ci
 npm run dev
 ```
 
-终端 2：
+前端位于 [https://127.0.0.1:5173](https://127.0.0.1:5173)，后端健康检查位于 [http://127.0.0.1:3001/health](http://127.0.0.1:3001/health)。开发模式默认只监听本机。未配置 `MONGODB_URI` 时，开发用数据库随进程退出清空。示例词库为空，可以在 `frontend/src/utils/blockedWords.ts` 和 `backend/src/utils/blockedWords.js` 配置私有词库。
 
-```bash
-cd frontend
-npm run dev
-```
-
-默认地址：
-
-- 后端：`http://localhost:3001`
-- 健康检查：`http://localhost:3001/health`
-- 前端：`https://localhost:5173`
-
-> 浏览器采集麦克风通常要求 HTTPS 或 localhost。开发环境的 Vite HTTPS 配置是为了让局域网调试也能正常申请麦克风权限。
+仓库中的证书和默认管理密码仅用于本机调试。局域网联调请先更换管理密码、使用受设备信任的 HTTPS 证书，设置后端 `HOST`、`MEDIASOUP_LISTEN_IP`，将 `MEDIASOUP_ANNOUNCED_IP` 设为客户端能访问的局域网地址，并给 Vite 指定对应的 `--host`。详见[体检报告和真机验收清单](docs/HEALTH_CHECK.md)。
 
 ## 音频链路
 
-本项目不在服务端修改用户音频。服务端负责转发和说话状态观测，所有麦克风处理都发生在本地浏览器中。
-
 ```text
-麦克风输入
-  -> RNNoise 降噪
-  -> 人声清晰 80Hz 低切
-  -> 自研 AGC 自动增益
-  -> 手动增益 / 静音
-  -> 峰值限制
-  -> 收声阈值 / 噪声门
-  -> 变声器
-  -> Mediasoup Producer
+麦克风 → 浏览器回声消除 → 可选 RNNoise → 可选人声均衡 → 85 Hz 高通
+       → 自动增益与软噪声门 → 手动增益和静音 → 可选变声 → 峰值限制
+       → Opus → mediasoup SFU → 每位发言者独立的原生 <audio>
 ```
 
-当前关键策略：
-
-- 浏览器原生 `echoCancellation` 可在麦克风设置中开关，默认开启。
-- 浏览器原生 `noiseSuppression` 固定关闭，避免和 RNNoise 混用。
-- 浏览器原生 `autoGainControl` 固定关闭，使用项目内自研 AGC。
-- 自研 AGC 默认开启，目标电平约为 `-24dB`，增益范围为 `0.5x ~ 5.0x`。
-- 峰值限制可单独开启；当自动增益开启时，峰值限制会自动生效。
-- 手动麦克风增益作为 AGC 之后的微调。
-- 变声器位于链路末尾，确保降噪、增益和限制后的声音再进入变声处理。
-
-远端播放使用原生 `<audio>` 元素，不接入 Web Audio 图，以提高跨浏览器稳定性。
+- 麦克风默认启用回声消除和应用自动增益，并请求关闭浏览器降噪和自动增益。默认启用 RNNoise，遇到兼容问题会保留原声。外放时如果吞字，可以保留回声消除，先关闭降噪试听。
+- 自动增益用增益前的浮点样本估计音量，目标为约 `−24 dBFS`，修正范围为 `−16 至 +20 dB`。软噪声门在启用回声消除时延长保持时间，手动静音独立生效。
+- 扬声器设置中的「自动均衡人声」默认开启。浏览器按接收流的近期能量分别衰减过响声音，始终保留总音量、成员音量和静音选择。原生播放音量上限为 100%，极弱输入仍需在说话端调节。
+- 服务端转发音频并观测发言状态。语音处理仅在浏览器执行，测试录音只在本机试听。
 
 ## 说话状态
 
@@ -164,12 +123,7 @@ npm run dev
 
 ## 生产部署
 
-项目提供 Docker Compose 部署方式：
-
-```bash
-git pull
-bash deploy.sh
-```
+部署前请阅读[部署指南](DEPLOY.md)，备份数据库，并在同一发布窗口更新前后端。手动生产构建默认走同源代理，分离部署需要为构建设置 `VITE_SOCKET_URL`。部署脚本会从 `deploy.conf` 生成对应配置。
 
 生产结构：
 
@@ -178,7 +132,7 @@ Internet
   -> Your reverse proxy / TLS
   -> Nginx container
      -> frontend static files
-     -> backend 127.0.0.1:3001
+     -> backend host.docker.internal:3001
         -> Mediasoup RTP UDP 40000-49999
         -> MongoDB
 ```
@@ -186,56 +140,34 @@ Internet
 注意事项：
 
 - 后端镜像使用 `node:22-slim`，不要改成 alpine，Mediasoup 与 musl 兼容性较差。
-- 后端默认绑定 `127.0.0.1:3001`。
+- Docker 后端使用宿主机网络，默认监听 `0.0.0.0:3001`，请限制信令端口的外部访问。
 - Nginx 默认绑定 `127.0.0.1:8080`。
 - 需要开放 UDP `40000-49999` 给 WebRTC RTP 使用。
 - 前端域名和后端 WebSocket/API 域名需要在环境变量中正确配置。
 
 ## 项目结构
 
-```text
-voice-chat-room/
-  backend/
-    src/
-      config/
-      handlers/
-      mediasoup/
-      models/
-      services/
-      utils/
-  frontend/
-    src/
-      components/
-      hooks/
-      services/
-      stores/
-      types/
-      utils/
-  docker-compose.yml
-  deploy.sh
-```
+| 目录 | 职责 |
+| --- | --- |
+| `frontend/src/components/` | 大厅、房间、音频设置和管理面板 |
+| `frontend/src/hooks/` | 设备选取、入房预检、通话生命周期和录音预览 |
+| `frontend/src/services/` | 音频处理、远端播放、WebRTC 和 Socket.IO 信令 |
+| `frontend/src/stores/` | Zustand 用户、频道、语音、管理和变声状态 |
+| `backend/src/socket/handlers/` | 登录与恢复、房间、媒体和管理请求 |
+| `backend/src/mediasoup/` | Worker、Router、Transport、Producer、Consumer 和发言观察 |
+| `backend/src/services/` 与 `models/` | 频道、权限、限制、公告及 MongoDB 数据模型 |
+| `docker/` 与 `mediasoup_release/` | 容器配置、Nginx 和配套 Linux worker |
+| `tests/` | 音频算法、本地服务器、浏览器和生产构建测试 |
 
 ## 常用检查
 
-前端类型检查：
+在仓库根目录运行。浏览器测试使用本机 Chrome、Edge 或 Chromium，可通过 `CHROME_PATH` 指定可执行文件。测试使用临时 MongoDB、模拟麦克风和本机回环地址。
 
 ```bash
-cd frontend
-npx tsc --noEmit
-```
-
-前端生产构建：
-
-```bash
-cd frontend
-npx vite build
-```
-
-后端单文件语法检查示例：
-
-```bash
-cd backend
-node --check src/server.js
+npm test
+npm run build
+npm run test:browser
+npm run test:production
 ```
 
 ## 许可证

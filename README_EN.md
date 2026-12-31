@@ -10,10 +10,10 @@ A lightweight real-time voice chat room with no account registration. Users ente
 - Channel lobby: supports system channels and user-created channels with capacity limits, passwords, announcements, and admin configuration.
 - Real-time voice: Mediasoup SFU transport; users appear in the room grid only after joining voice.
 - Microphone processing: RNNoise denoise, browser echo cancellation, custom AGC, manual gain, peak limiting, voice threshold, and mute.
-- Vocal clarity: Tone.js shares the existing AudioContext; the current enhancer keeps an 80Hz high-pass filter to reduce low-end rumble.
-- Voice changer: applied at the end of the local chain, right before sending to the server, so the final processed voice is transformed.
+- Optional Tone.js vocal EQ shares the microphone AudioContext.
+- A peak limiter follows manual gain and the optional voice changer.
 - Sound effects: preference modal supports toggling and previewing notification sounds.
-- Per-user output volume: users can adjust master output and individual remote users.
+- Playback includes automatic speaker balancing, master volume and individual volume controls.
 - Speaking state: server-side AudioLevelObserver drives speaking status for every user, including yourself.
 - Appearance system: appearance style and primary color are independent. Built-in appearances include Night, Sunlight, Doodle, Blackout, Neon, Paper, Sea Salt, and Comic.
 - Theme-aware UI: buttons, alerts, switches, sliders, speaking glows, and current-appearance indicators adapt to the selected theme.
@@ -47,74 +47,33 @@ A lightweight real-time voice chat room with no account registration. Users ente
 
 ## Quick Start
 
-### 1. Clone
+Use Node.js 24 or a supported version from 22.18 onward. The first backend installation downloads the native mediasoup worker and the development MongoDB binary.
 
 ```bash
-git clone <your-repo-url>
+git clone https://github.com/barryu9/Voice_Chat_Room_Web.git voice-chat-room
 cd voice-chat-room
-```
-
-### 2. Install dependencies
-
-```bash
-cd backend
-npm install
-
-cd ../frontend
-npm install
-```
-
-### 3. Run development servers
-
-Terminal 1:
-
-```bash
-cd backend
+npm ci
+npm --prefix backend ci
+npm --prefix frontend ci
 npm run dev
 ```
 
-Terminal 2:
+Open [the app](https://127.0.0.1:5173) and [the health check](http://127.0.0.1:3001/health). Development servers listen on loopback by default. Without `MONGODB_URI` the development database is temporary. The bundled word filters are empty. Private `frontend/src/utils/blockedWords.ts` and `backend/src/utils/blockedWords.js` files take precedence.
 
-```bash
-cd frontend
-npm run dev
-```
-
-Default URLs:
-
-- Backend: `http://localhost:3001`
-- Health check: `http://localhost:3001/health`
-- Frontend: `https://localhost:5173`
-
-> Browsers usually require HTTPS or localhost for microphone access. The Vite HTTPS setup helps LAN testing request microphone permission correctly.
+Keep the development password and certificate local. To test on a LAN, change the password, install a trusted HTTPS certificate, configure `HOST` and `MEDIASOUP_LISTEN_IP`, set `MEDIASOUP_ANNOUNCED_IP` to a reachable LAN address and pass the desired `--host` to Vite.
 
 ## Audio Pipeline
 
-The server does not modify user audio. It only forwards media and observes audio levels for speaking status. Microphone processing happens locally in the browser.
-
 ```text
-Microphone input
-  -> RNNoise denoise
-  -> Vocal clarity 80Hz high-pass
-  -> Custom AGC
-  -> Manual gain / mute
-  -> Peak limiter
-  -> Voice threshold / noise gate
-  -> Voice changer
-  -> Mediasoup Producer
+Microphone → browser AEC → optional RNNoise → optional vocal EQ → 85 Hz high-pass
+           → automatic gain and soft gate → manual gain and mute → optional effects
+           → peak limiting → Opus → mediasoup SFU → native <audio> per speaker
 ```
 
-Current audio decisions:
-
-- Browser-native `echoCancellation` is toggleable in microphone settings and defaults to on.
-- Browser-native `noiseSuppression` is forced off to avoid mixing it with RNNoise.
-- Browser-native `autoGainControl` is forced off; the app uses its own AGC.
-- Custom AGC defaults to on, targets about `-24dB`, and uses a `0.5x ~ 5.0x` gain range.
-- Peak limiting can be enabled manually; it is automatically active whenever AGC is on.
-- Manual microphone gain is applied after AGC as a user fine-tuning step.
-- The voice changer is the final stage before sending audio to the server.
-
-Remote audio playback uses native `<audio>` elements instead of Web Audio for better cross-browser reliability.
+- Browser echo cancellation and application gain control default to on. The app requests that the browser disable its own noise suppression and automatic gain. If words cut out on speakers, try keeping AEC on and disabling RNNoise first.
+- The controller measures floating-point samples before gain and targets about −24 dBFS with corrections between −16 and +20 dB. A longer hold reduces additional gating during brief AEC dips.
+- The speaker menu includes automatic balancing. The listener attenuates loud streams using recent receive levels while respecting master volume, individual volume and mute. Native playback is limited to 100%, so very weak inputs need attention at the microphone.
+- The SFU forwards media and monitors speaking status. Local preview recordings stay in the browser.
 
 ## Speaking State
 
@@ -164,12 +123,7 @@ Admin operations use a request-ACK pattern: the frontend waits for the backend a
 
 ## Production Deployment
 
-Docker Compose deployment is included:
-
-```bash
-git pull
-bash deploy.sh
-```
+Read [the deployment guide](DEPLOY.md), back up the database and release the client and server together. The production build defaults to a same-origin Socket.IO proxy. Set `VITE_SOCKET_URL` at build time for a separate backend. The deployment scripts read `deploy.conf`.
 
 Production layout:
 
@@ -178,7 +132,7 @@ Internet
   -> Your reverse proxy / TLS
   -> Nginx container
      -> frontend static files
-     -> backend 127.0.0.1:3001
+     -> backend host.docker.internal:3001
         -> Mediasoup RTP UDP 40000-49999
         -> MongoDB
 ```
@@ -186,56 +140,34 @@ Internet
 Notes:
 
 - The backend image uses `node:22-slim`; do not switch it to alpine because Mediasoup has poor compatibility with musl.
-- Backend binds to `127.0.0.1:3001` by default.
+- The Docker backend uses host networking and listens on `0.0.0.0:3001` by default. Restrict external access to signaling.
 - Nginx binds to `127.0.0.1:8080` by default.
 - UDP `40000-49999` must be open for WebRTC RTP.
 - Frontend and backend WebSocket/API domains must be configured correctly in environment variables.
 
 ## Project Structure
 
-```text
-voice-chat-room/
-  backend/
-    src/
-      config/
-      handlers/
-      mediasoup/
-      models/
-      services/
-      utils/
-  frontend/
-    src/
-      components/
-      hooks/
-      services/
-      stores/
-      types/
-      utils/
-  docker-compose.yml
-  deploy.sh
-```
+| Directory | Responsibility |
+| --- | --- |
+| `frontend/src/components/` | Lobby, room, audio controls and administration |
+| `frontend/src/hooks/` | Devices, preflight, calls and previews |
+| `frontend/src/services/` | Audio processing, playback, WebRTC and signaling |
+| `frontend/src/stores/` | Zustand state |
+| `backend/src/socket/handlers/` | Sessions, rooms, media and moderation |
+| `backend/src/mediasoup/` | Worker, routers, transports, producers, consumers and speaking status |
+| `backend/src/services/` and `models/` | Application logic and MongoDB records |
+| `docker/` and `mediasoup_release/` | Container configuration, Nginx and the Linux worker |
+| `tests/` | DSP, server, browser and production smoke tests |
 
 ## Common Checks
 
-Frontend type check:
+Run from the project root. The browser tests use local Chrome, Edge or Chromium, a simulated microphone and isolated loopback services. Set `CHROME_PATH` if needed. See the [health report in Chinese](docs/HEALTH_CHECK.md) for the test methodology and remaining hardware checks.
 
 ```bash
-cd frontend
-npx tsc --noEmit
-```
-
-Frontend production build:
-
-```bash
-cd frontend
-npx vite build
-```
-
-Backend syntax check example:
-
-```bash
-cd backend
-node --check src/server.js
+npm test
+npm run build
+npm run test:browser
+npm run test:production
 ```
 
 ## License

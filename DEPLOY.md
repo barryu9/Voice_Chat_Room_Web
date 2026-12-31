@@ -1,6 +1,6 @@
 # 语音聊天室 - 部署指南
 
-版本: **v2026.05.26.1**
+> 本次语音修复涉及 Socket.IO 回执和频道密码存储。请备份数据库，在同一发布窗口更新后端和前端，并提示用户刷新旧页面。新建或修改的密码采用 scrypt 存储。旧版本后端无法校验这种记录，回滚前应先核对数据兼容性。详见[发布与验收清单](docs/HEALTH_CHECK.md)。
 
 ## 架构
 
@@ -28,7 +28,7 @@
 ## 前置条件
 
 - 复制 `deploy.conf.example` 为 `deploy.conf` 并填写实际值
-- 服务器已安装 Git，能访问 Gitee
+- 服务器已安装 Git，能访问代码仓库和构建所需的软件源
 - 云服务器安全组已开放以下端口:
 
 | 端口 | 协议 | 用途 | 服务器 |
@@ -44,7 +44,7 @@
 ### 1. 拉取代码
 
 ```bash
-git clone https://gitee.com/barrix/voice-chat-room.git
+git clone https://github.com/barryu9/Voice_Chat_Room_Web.git voice-chat-room
 cd voice-chat-room
 cp deploy.conf.example deploy.conf
 # 编辑 deploy.conf 填入实际的 IP、域名、密码
@@ -52,9 +52,11 @@ cp deploy.conf.example deploy.conf
 
 ### 2. 上传屏蔽词库（可选）
 
+未创建私有文件时，程序自动加载空的示例词库。以下命令适用于首次配置，已有词库请保留。
+
 ```bash
-cp frontend/src/utils/blockedWords.example.ts frontend/src/utils/blockedWords.ts
-cp backend/src/utils/blockedWords.example.js backend/src/utils/blockedWords.js
+cp -n frontend/src/utils/blockedWords.example.ts frontend/src/utils/blockedWords.ts
+cp -n backend/src/utils/blockedWords.example.js backend/src/utils/blockedWords.js
 # 编辑词库文件填入需要屏蔽的词汇
 ```
 
