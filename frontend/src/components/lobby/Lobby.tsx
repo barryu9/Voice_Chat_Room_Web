@@ -6,7 +6,7 @@ import { useMediaStore } from '../../stores/mediaStore';
 import { submitAction } from '../../services/actionService';
 import { endCurrentSession, getSocket } from '../../services/socketService';
 import { EVENTS } from '../../utils/constants';
-import { deleteCookie, setCookie } from '../../utils/cookies';
+import { getSavedNickname, saveNickname } from '../../utils/cookies';
 import { containsBlockedWord } from '../../utils/blockedWords';
 import { ChannelCard } from './ChannelCard';
 import { NicknameModal } from './NicknameModal';
@@ -137,7 +137,7 @@ export const Lobby: React.FC = () => {
 
   const handleLogout = () => {
     endCurrentSession();
-    deleteCookie('vc_nickname');
+    saveNickname(null);
     useMediaStore.getState().reset();
     logout();
   };
@@ -163,7 +163,7 @@ export const Lobby: React.FC = () => {
     try {
       await submitAction('user:updateNickname', { nickname: trimmed }, 'user:nickname-updated');
       setNickname(trimmed);
-      setCookie('vc_nickname', trimmed);
+      if (getSavedNickname() === nickname) saveNickname(trimmed);
       setEditingNickname(false);
     } catch (error) {
       setEditError((error as Error).message);

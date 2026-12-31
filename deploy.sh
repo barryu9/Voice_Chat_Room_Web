@@ -29,10 +29,17 @@ BACKEND_PORT="${BACKEND_PORT:-3001}"
 sed "s/BACKEND_PORT_PLACEHOLDER/${BACKEND_PORT}/g" "$NGINX_TEMPLATE" > "$NGINX_CONF"
 
 # ---- 生成 docker/.env ----
+if [ "${#ADMIN_PASSWORD}" -lt 15 ] || [ "${CORS_ORIGIN:-}" = '*' ] || [ -z "${CORS_ORIGIN:-${DOMAIN_FRONTEND:-}}" ]; then
+    echo "ERROR: 请使用至少 15 个字符的管理员密码和明确的 HTTPS 前端来源"
+    exit 1
+fi
+(
+umask 077
 cat > docker/.env << EOF
 PUBLIC_IP=$PUBLIC_IP_BACKEND
 ADMIN_PASSWORD=$ADMIN_PASSWORD
 CORS_ORIGIN=${CORS_ORIGIN:-https://$DOMAIN_FRONTEND}
+TRUSTED_PROXY_IP=${TRUSTED_PROXY_IP:-}
 MONGO_PORT=${MONGO_PORT:-27017}
 MONGO_DB_NAME=${MONGO_DB_NAME:-voice-chat-prod}
 BACKEND_PORT=${BACKEND_PORT}
@@ -42,6 +49,8 @@ RTC_MIN_PORT=${RTC_MIN_PORT:-40000}
 RTC_MAX_PORT=${RTC_MAX_PORT:-49999}
 MEDIASOUP_LISTEN_IP=${MEDIASOUP_LISTEN_IP:-0.0.0.0}
 EOF
+chmod 600 docker/.env
+)
 
 # ---- 生成前端生产配置 ----
 cat > frontend/.env.production << EOF

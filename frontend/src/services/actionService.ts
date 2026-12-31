@@ -1,7 +1,7 @@
 import { getSocket } from './socketService';
 import { EVENTS } from '../utils/constants';
 
-type Reply = { event?: string; message?: string; key?: string; success?: boolean; roomId?: string; id?: string; deviceId?: string };
+type Reply = { event?: string; message?: string; key?: string; success?: boolean; roomId?: string; id?: string; userId?: string; deviceId?: string };
 
 // Legacy form actions use a named ACK and a shared error event. Only a matching
 // error can reject this action, and every exit must remove the opposite listener.

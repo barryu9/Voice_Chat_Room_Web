@@ -19,7 +19,7 @@ export const AdminLogin: React.FC = () => {
     try {
       const result = await submitAction(EVENTS.CLIENT.ADMIN_AUTH, { password }, EVENTS.SERVER.ADMIN_AUTH_RESULT);
       if (result.success) close();
-      else setError('密码错误');
+      else setError(result.message || '密码错误');
     } catch (error) {
       setError((error as Error).message);
     } finally {
@@ -44,7 +44,7 @@ export const AdminLogin: React.FC = () => {
             <h3 id="admin-login-title" className="text-lg font-semibold text-white mb-4">管理员认证</h3>
             <form onSubmit={handleLogin} className="space-y-3">
               <input
-                type="password" autoComplete="current-password"
+                type="password" maxLength={1024} autoComplete="current-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="输入管理员密码"

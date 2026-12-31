@@ -74,7 +74,7 @@ export const UserCard: React.FC<UserCardProps> = React.memo(({ user }) => {
   };
 
   const handleBan = () => {
-    useAdminStore.getState().setBanTarget({ deviceId: user.deviceId, nickname: user.nickname });
+    useAdminStore.getState().setBanTarget({ userId: user.userId, nickname: user.nickname });
     setShowMenu(false);
   };
 

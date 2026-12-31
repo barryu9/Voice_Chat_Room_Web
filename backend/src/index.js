@@ -4,6 +4,7 @@ const cors = require('cors');
 const config = require('./config/env');
 const { connectDB, disconnectDB } = require('./config/db');
 const { initSocket } = require('./socket');
+const { initGuestIdentity } = require('./services/guestIdentity');
 const { initChannels } = require('./services/channelService');
 const { getRooms, destroyRoom } = require('./mediasoup/roomManager');
 const { createWorker, getWorker } = require('./mediasoup/mediasoupManager');
@@ -30,6 +31,7 @@ async function startServer(port = config.PORT) {
   }
 
   try {
+    await initGuestIdentity();
     await createWorker();
     await initChannels(io);
     await new Promise((resolve, reject) => {

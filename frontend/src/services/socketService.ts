@@ -127,7 +127,7 @@ function registerConnectionListeners() {
   if (!socket) return;
 
   const emitCurrentLogin = (recoverSession = false) => {
-    const { isLoggedIn, nickname, deviceId } = useUserStore.getState();
+    const { isLoggedIn, nickname, loginDeviceId: deviceId } = useUserStore.getState();
     if (isLoggedIn && nickname && deviceId) {
       socket?.emit(EVENTS.CLIENT.USER_LOGIN, { nickname, deviceId, recoverSession, recoveryToken });
     }

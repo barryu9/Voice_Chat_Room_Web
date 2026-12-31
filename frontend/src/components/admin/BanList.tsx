@@ -44,8 +44,8 @@ export const BanList: React.FC = () => {
   return (
     <div className="space-y-2">
       {bans.map((ban) => (
-        <div key={ban.deviceId} className="glass-card p-3 flex items-center justify-between">
-          <div>
+        <div key={ban.deviceId} className="glass-card p-3 flex gap-2 items-center justify-between">
+          <div className="min-w-0 break-all">
             <p className="text-sm text-white">{ban.nickname || '未知用户'}</p>
             <p className="text-xs text-gray-500">{ban.deviceId.slice(0, 12)}... · {ban.reason || '无原因'}</p>
             {ban.remaining != null && (
@@ -55,7 +55,7 @@ export const BanList: React.FC = () => {
           <button
             onClick={() => handleUnban(ban.deviceId)}
             disabled={!!pending}
-            className="text-sm text-green-400 hover:text-green-300 disabled:opacity-50 transition-colors"
+            className="shrink-0 min-h-8 text-sm text-green-400 hover:text-green-300 disabled:opacity-50 transition-colors"
           >
             {pending === ban.deviceId ? '解封中…' : '解封'}
           </button>

@@ -119,7 +119,6 @@ export type Announcement = {
 };
 
 export type UserInfo = {
-  socketId: string;
   userId: string;
   nickname: string;
   deviceId: string;
@@ -127,10 +126,8 @@ export type UserInfo = {
 };
 
 export type OnlineUser = {
-  socketId: string;
   userId: string;
   nickname: string;
-  deviceId: string;
   roomId: string | null;
   inVoice: boolean;
   isAdmin: boolean;

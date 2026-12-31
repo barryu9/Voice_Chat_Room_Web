@@ -17,7 +17,11 @@ async function login(nickname) {
   });
   await page.goto(fixture.origin + '/?admin');
   await page.getByPlaceholder('输入你的昵称...').fill(nickname);
+  const remember = page.getByRole('checkbox', { name: '在此设备记住昵称并自动进入' });
+  assert.ok(!await remember.isChecked());
+  assert.equal(await page.evaluate(async () => (await import('/src/stores/userStore.ts')).useUserStore.getState().loginDeviceId), null);
   if (nickname === '访客测试') {
+    await remember.check();
     await page.getByText('服务器已连接').waitFor();
     await page.evaluate(async () => {
       const socket = (await import('/src/services/socketService.ts')).getSocket();
@@ -31,7 +35,7 @@ async function login(nickname) {
     });
     await page.locator('button[type="submit"]').click();
     await button(page, '重新登录').waitFor();
-    assert.equal(await page.evaluate(() => document.cookie.includes('vc_nickname=')), false);
+    assert.equal(await page.evaluate(() => localStorage.getItem('vc_nickname')), null);
   }
   await page.locator('button[type="submit"]').click();
   await page.getByTitle('管理员', { exact: true }).waitFor();
@@ -46,7 +50,12 @@ try {
   await guest.getByPlaceholder('输入新昵称').fill('测试改名');
   await button(guest.getByRole('dialog'), '保存').click();
   await guest.getByRole('dialog').waitFor({ state: 'hidden' });
-  assert.equal(await guest.evaluate(() => decodeURIComponent(document.cookie).includes('vc_nickname=测试改名')), true);
+  assert.equal(await guest.evaluate(() => localStorage.getItem('vc_nickname')), '测试改名');
+  assert.ok(!await guest.evaluate(() => document.cookie.includes('vc_nickname=')));
+  assert.equal(await admin.evaluate(() => localStorage.getItem('vc_nickname')), null);
+  await guest.reload();
+  await guest.getByTitle('退出登录').waitFor();
+  assert.equal(await guest.locator('header span.truncate').textContent(), '测试改名');
   assert.deepEqual(await guest.evaluate(async () => {
     const socket = (await import('/src/services/socketService.ts')).getSocket();
     return ['user:login-success', 'user:login-error', 'user:nickname-updated'].map(e => socket.listeners(e).length);
@@ -106,6 +115,13 @@ try {
 
   const device = () => guest.evaluate(async () => (await import('/src/stores/userStore.ts')).useUserStore.getState().deviceId);
   const guestId = await device();
+  assert.match(guestId, /^guest-[A-Za-z0-9_-]{43}$/);
+  const privateId = () => guest.evaluate(async () => (await import('/src/stores/userStore.ts')).useUserStore.getState().loginDeviceId);
+  const inputId = await privateId();
+  assert.ok(inputId && inputId !== guestId);
+  const roster = await admin.evaluate(async () => (await import('/src/stores/roomStore.ts')).useRoomStore.getState().onlineUsers);
+  assert.ok(!JSON.stringify(roster).includes(inputId));
+  assert.ok(roster.every(user => !('deviceId' in user) && !('socketId' in user)));
   const ban = admin.getByTitle('封禁 测试改名');
   await ban.click();
   await button(admin.getByRole('alertdialog'), '取消').click();
@@ -118,7 +134,8 @@ try {
   await guest.getByPlaceholder('输入你的昵称...').fill('原设备重试');
   await guest.locator('button[type="submit"]').click();
   await guest.getByText(/已被封禁/).waitFor();
-  assert.equal(await device(), guestId);
+  assert.equal(await privateId(), inputId);
+  assert.equal(await device(), null);
   await admin.getByTitle('管理面板').click();
   await button(admin, '封禁列表').click();
   await button(admin, '解封').click();
@@ -133,6 +150,11 @@ try {
     return ['admin:banned', 'admin:unbanned'].map(e => socket.listeners(e).length);
   }), [0, 0]);
 
+  await guest.getByTitle('退出登录').click();
+  await guest.getByPlaceholder('输入你的昵称...').waitFor();
+  assert.equal(await guest.evaluate(() => localStorage.getItem('vc_nickname')), null);
+  await guest.reload();
+  await guest.getByPlaceholder('输入你的昵称...').waitFor();
   await admin.getByTitle('退出登录').click();
   await admin.getByPlaceholder('输入你的昵称...').fill('换号');
   await admin.locator('button[type="submit"]').click();

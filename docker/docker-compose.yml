@@ -33,6 +33,7 @@ services:
       MEDIASOUP_RTC_MAX_PORT: ${RTC_MAX_PORT}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD}
       CORS_ORIGIN: ${CORS_ORIGIN}
+      TRUSTED_PROXY_IP: ${TRUSTED_PROXY_IP:-}
     depends_on:
       - mongo
 

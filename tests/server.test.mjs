@@ -66,7 +66,16 @@ test('isolated MongoDB, Socket.IO and real mediasoup worker', async t => {
     ownerLogin = await login(owner, 'owner');
     memberLogin = await login(member, 'member');
     const online = await send(admin, 'online-users:get', {}, 'online-users', result => result.users.length === 3);
-    assert.ok(online.users.every(user => !('recoveryToken' in user)));
+    assert.ok(online.users.every(user => !('recoveryToken' in user) && !('legacyDeviceId' in user)));
+    for (const user of online.users) assert.ok(!('deviceId' in user) && !('socketId' in user));
+    assert.match(memberLogin.deviceId, /^guest-[A-Za-z0-9_-]{43}$/);
+    assert.ok(!JSON.stringify(online).includes('device-member'));
+    assert.equal(online.users.find(user => user.userId === memberLogin.userId).nickname, 'member');
+    const { initGuestIdentity, deviceAlias } = backend('./src/services/guestIdentity');
+    await initGuestIdentity();
+    assert.equal(deviceAlias('device-member'), memberLogin.deviceId);
+    const config = await send(admin, 'admin:config-getall', {}, 'admin:config-list');
+    assert.ok(!Object.keys(config.config).some(key => key.includes('private:')));
     const diagnostics = await send(admin, 'admin:diagnostics-get', {}, 'admin:diagnostics');
     assert.equal(diagnostics.totals.rooms, 3);
     assert.ok(Number.isFinite(diagnostics.workerResponseMs));
@@ -254,6 +263,21 @@ test('isolated MongoDB, Socket.IO and real mediasoup worker', async t => {
     await send(guest, 'user:channel-update', { roomId: owned.roomId, name: '越权' }, 'user:channel-error');
     assert.equal(getRoom(owned.roomId).name, '归属');
     await send(admin, 'admin:channel-delete', { roomId: owned.roomId }, 'admin:channel-deleted');
+    guest.disconnect();
+  });
+
+  await t.test('legacy device bans still apply and can be removed without sending the original ID', async () => {
+    const Ban = backend('./src/models/Ban');
+    await Ban.create({ deviceId: 'device-legacy', nickname: 'legacy' });
+    const guest = await client();
+    const failed = await send(guest, 'user:login', { nickname: 'legacy', deviceId: 'device-legacy' }, 'user:login-error');
+    assert.match(failed.message, /封禁/);
+    const { bans } = await send(admin, 'admin:banlist', {}, 'admin:banlist');
+    assert.equal(bans.length, 1);
+    assert.ok(!JSON.stringify(bans).includes('device-legacy'));
+    await send(admin, 'admin:unban', { deviceId: bans[0].deviceId }, 'admin:unbanned');
+    const who = await login(guest, 'legacy');
+    assert.notEqual(who.deviceId, 'device-legacy');
     guest.disconnect();
   });
 

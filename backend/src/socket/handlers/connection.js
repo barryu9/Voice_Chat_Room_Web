@@ -1,4 +1,5 @@
 const { randomBytes, randomUUID } = require('node:crypto');
+const { deviceAlias } = require('../../services/guestIdentity');
 const { isBanned } = require('../../services/banService');
 const { getAllChannels, serializeChannels, getAnnouncements, getSiteName, getSetting } = require('../../services/channelService');
 const { getRoom } = require('../../mediasoup/roomManager');
@@ -15,17 +16,21 @@ function getOnlineUsers() {
   return Array.from(connections.values())
     .filter(conn => !conn.disconnected)
     .map(conn => ({
-      socketId: conn.socketId, userId: conn.userId, nickname: conn.nickname, deviceId: conn.deviceId,
+      userId: conn.userId, nickname: conn.nickname,
       roomId: conn.currentRoom,
       inVoice: !!getRoom(conn.currentRoom)?.getProducersForUser(conn.socketId).length,
       isAdmin: isUserIdAdmin(conn.userId),
     }));
 }
 
+function emitToGuests(io, event, payload) {
+  const ids = [];
+  for (const user of connections.values()) if (!user.disconnected) ids.push(user.socketId);
+  if (ids.length) io.to(ids).emit(event, payload);
+}
+
 function broadcastOnlineUsers(io) {
-  const users = getOnlineUsers();
-  // Only authenticated lobby sessions need the online roster.
-  if (users.length) io.to(users.map(user => user.socketId)).emit(EVENTS.SERVER.ONLINE_USERS, { users });
+  emitToGuests(io, EVENTS.SERVER.ONLINE_USERS, { users: getOnlineUsers() });
 }
 
 function clearReconnectTimers(conn) {
@@ -54,7 +59,7 @@ function recoverConnection(conn, socket, io, nickname) {
     // Replace both media transports; the old PeerConnections cannot be reused.
     conn.recoveredVoice = room.closeVoice(oldSid, 'reconnect') || conn.recoveredVoice;
     room.removeUser(oldSid);
-    room.addUser(socket.id, { ...previous, socketId: socket.id, nickname, reconnecting: false });
+    room.addUser(socket.id, { ...previous, nickname, reconnecting: false });
     socket.join(room.roomId);
   } else {
     conn.currentRoom = null;
@@ -69,17 +74,19 @@ function recoverConnection(conn, socket, io, nickname) {
 
 function handleConnection(socket, io) {
   let loggingIn = false;
-  onRequest(socket, EVENTS.CLIENT.USER_LOGIN, async ({ nickname, deviceId, recoverSession, recoveryToken }) => {
+  onRequest(socket, EVENTS.CLIENT.USER_LOGIN, async ({ nickname, deviceId: inputId, recoverSession, recoveryToken }) => {
     const fail = message => socket.emit(EVENTS.SERVER.LOGIN_ERROR, { message });
     if (loggingIn || connections.has(socket.id)) return;
-    if (typeof nickname !== 'string' || typeof deviceId !== 'string' || !deviceId.trim() || deviceId.length > 128) {
+    if (typeof nickname !== 'string' || typeof inputId !== 'string' || !inputId.trim() || inputId.length > 128) {
       return fail('缺少昵称或设备标识');
     }
     const trimmed = nickname.trim();
     if (!trimmed || trimmed.length > 16 || containsBlockedWord(trimmed)) return fail('昵称无效或包含违规词汇');
     loggingIn = true;
     try {
-      if (await isBanned(deviceId)) return fail('已被封禁');
+      // Never use a client-provided device identifier as the public member ID.
+      const deviceId = deviceAlias(inputId);
+      if (await isBanned(deviceId, inputId)) return fail('已被封禁');
       const { getConfig } = require('../../services/configService');
       const [multiLogin, channels, announcements, siteName, version, loginFooter] = await Promise.all([
         getConfig('config:multi_login'), getAllChannels(), getAnnouncements(), getSiteName(), getSetting('version'), getSetting('loginFooter'),
@@ -107,6 +114,8 @@ function handleConnection(socket, io) {
         currentRoom: null, disconnected: false, recoveredVoice: false,
         recoveryToken: randomBytes(32).toString('base64url'),
       };
+      // Only needed while counting temporary channels from older releases.
+      if (!recovered) Object.defineProperty(conn, 'legacyDeviceId', { value: inputId });
       connections.set(socket.id, conn);
       socket.emit(EVENTS.SERVER.LOGIN_SUCCESS, {
         userId: conn.userId, nickname: trimmed, deviceId, rooms: serializeChannels(channels),
@@ -196,4 +205,4 @@ function getConnection(socketId) {
   return connections.get(socketId);
 }
 
-module.exports = { handleConnection, getConnections, getConnection, broadcastOnlineUsers };
+module.exports = { handleConnection, getConnections, getConnection, broadcastOnlineUsers, emitToGuests };

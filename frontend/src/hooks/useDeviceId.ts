@@ -1,60 +1,47 @@
-import { useEffect, useRef, useState } from 'react';
-import FingerprintJS from '@fingerprintjs/fingerprintjs';
+import { useCallback } from 'react';
 import { useUserStore } from '../stores/userStore';
-import { getSocket } from '../services/socketService';
 import { useAdminStore } from '../stores/adminStore';
 
+function randomId() {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return 'device-' + Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
 function fallbackId(): string {
-  const stored = localStorage.getItem('vc_device_id');
-  if (stored) return stored;
-  const id = 'device-' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
-  localStorage.setItem('vc_device_id', id);
+  const id = randomId();
+  try {
+    const stored = localStorage.getItem('vc_device_id');
+    if (stored && stored.length <= 128) return stored;
+    localStorage.setItem('vc_device_id', id);
+  } catch {
+    // Private browsing may only allow an in-memory ID.
+  }
   return id;
 }
 
+async function resolveDeviceId() {
+  try {
+    if (import.meta.env.DEV && (localStorage.getItem('vc_random_device_id') === 'true' ||
+        useAdminStore.getState().config.randomDeviceId)) return randomId();
+    const { default: FingerprintJS } = await import('@fingerprintjs/fingerprintjs');
+    // The installed v4 browser bundle honors monitoring even though its public
+    // LoadOptions definition doesn't list the opt-out.
+    const options = { debug: false, monitoring: false };
+    const agent = await FingerprintJS.load(options);
+    return (await agent.get()).visitorId;
+  } catch {
+    return fallbackId();
+  }
+}
+
+// Defer device identification until an explicit login or a remembered visit.
+// The server returns a different, site-specific alias for other members.
 export function useDeviceId() {
-  const [deviceId, setDeviceId] = useState<string>('');
-  const initialized = useRef(false);
-
-  useEffect(() => {
-    if (initialized.current) return;
-    initialized.current = true;
-
-    const isRandomMode = () =>
-      localStorage.getItem('vc_random_device_id') === 'true' || useAdminStore.getState().config.randomDeviceId;
-
-    if (isRandomMode()) {
-      const sid = getSocket()?.id;
-      if (sid) {
-        setDeviceId(sid);
-        useUserStore.getState().setDeviceId(sid);
-      } else {
-        const tmp = 'dev-' + Math.random().toString(36).slice(2, 10);
-        setDeviceId(tmp);
-        useUserStore.getState().setDeviceId(tmp);
-        getSocket()?.once('connect', () => {
-          const realId = getSocket()?.id || tmp;
-          setDeviceId(realId);
-          useUserStore.getState().setDeviceId(realId);
-        });
-      }
-      return;
-    }
-
-    (async () => {
-      try {
-        const fp = await FingerprintJS.load();
-        const result = await fp.get();
-        const id = result.visitorId;
-        setDeviceId(id);
-        useUserStore.getState().setDeviceId(id);
-      } catch {
-        const id = fallbackId();
-        setDeviceId(id);
-        useUserStore.getState().setDeviceId(id);
-      }
-    })();
+  return useCallback(async () => {
+    const current = useUserStore.getState().loginDeviceId;
+    if (current) return current;
+    const id = await resolveDeviceId();
+    useUserStore.getState().setLoginDeviceId(id);
+    return id;
   }, []);
-
-  return deviceId;
 }

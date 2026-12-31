@@ -1,7 +1,7 @@
 const { onRequest } = require('../request');
 const { openNewRoom, createUserChannel, getUserChannelCount, updateUserChannel, deleteUserChannel, getAllChannels, serializeChannels } = require('../../services/channelService');
 const { removeRoom, getRoom } = require('../../mediasoup/roomManager');
-const { getConnection } = require('./connection');
+const { getConnection, emitToGuests } = require('./connection');
 const { containsBlockedWord } = require('../../utils/blockedWords');
 const { getUserChannelConfig } = require('../../services/configService');
 const creatingDevices = new Set();
@@ -32,7 +32,7 @@ function handleUserChannelEvents(socket, io) {
       return;
     }
 
-    const count = await getUserChannelCount(conn.deviceId);
+    const count = await getUserChannelCount(conn.deviceId, conn.legacyDeviceId);
     if (count >= maxPerDevice) {
       socket.emit('user:channel-error', { message: `最多只能创建 ${maxPerDevice} 个频道` });
       return;
@@ -75,7 +75,7 @@ function handleUserChannelEvents(socket, io) {
       // Auto-join creator
       if (conn.currentRoom) leaveCurrentRoom(socket, io);
       conn.currentRoom = ch.roomId;
-      room.addUser(socket.id, { socketId: socket.id, userId: conn.userId, nickname: conn.nickname, deviceId: conn.deviceId });
+      room.addUser(socket.id, { userId: conn.userId, nickname: conn.nickname, deviceId: conn.deviceId });
       socket.join(ch.roomId);
       const { refreshActivity } = require('../../services/channelService');
       refreshActivity(ch.roomId).catch(() => {});
@@ -89,7 +89,7 @@ function handleUserChannelEvents(socket, io) {
       socket.emit(EVENTS.SERVER.ROOM_USERS, { roomId: ch.roomId, users: [], count: 0 });
 
       const allCh = await getAllChannels();
-      io.emit('room:list', { rooms: serializeChannels(allCh) });
+      emitToGuests(io, 'room:list', { rooms: serializeChannels(allCh) });
       socket.emit('user:channel-created', { roomId: ch.roomId });
     } catch (e) {
       socket.emit('user:channel-error', { message: '创建失败' });
@@ -158,7 +158,7 @@ function handleUserChannelEvents(socket, io) {
     }
 
     const allCh = await getAllChannels();
-    io.emit('room:list', { rooms: serializeChannels(allCh) });
+    emitToGuests(io, 'room:list', { rooms: serializeChannels(allCh) });
     socket.emit('user:channel-updated', { roomId: data.roomId });
   });
 
@@ -197,7 +197,7 @@ function handleUserChannelEvents(socket, io) {
     if (room) await room.close();
 
     const allCh = await getAllChannels();
-    io.emit('room:list', { rooms: serializeChannels(allCh) });
+    emitToGuests(io, 'room:list', { rooms: serializeChannels(allCh) });
     socket.emit('user:channel-deleted', { roomId: data.roomId });
   });
 

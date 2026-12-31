@@ -4,7 +4,9 @@ import { useRoomStore } from '../../stores/roomStore';
 import { submitAction } from '../../services/actionService';
 import { getSocket } from '../../services/socketService';
 import { EVENTS } from '../../utils/constants';
-import { setCookie } from '../../utils/cookies';
+import { getSavedNickname, saveNickname } from '../../utils/cookies';
+import { useDeviceId } from '../../hooks/useDeviceId';
+import { showToast } from '../common/Toast';
 import { containsBlockedWord } from '../../utils/blockedWords';
 import { TechBackground } from '../common/TechBackground';
 import { PreferencesModal } from '../common/SettingsPanel';
@@ -18,11 +20,12 @@ const connectionStatusConfig: Record<ConnectionState, { text: string; color: str
 };
 
 export const NicknameModal: React.FC = () => {
-  const [nickname, setNickname] = useState('');
+  const [nickname, setNickname] = useState(() => getSavedNickname() || '');
+  const [remember, setRemember] = useState(!!nickname);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [showPreferences, setShowPreferences] = useState(false);
-  const deviceId = useUserStore((s) => s.deviceId);
+  const getDeviceId = useDeviceId();
   const notification = useRoomStore((s) => s.notification);
   const siteName = useRoomStore((s) => s.siteName);
   const version = useRoomStore((s) => s.version);
@@ -62,7 +65,7 @@ export const NicknameModal: React.FC = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = nickname.trim();
-    if (!trimmed || !deviceId || loading || connectionState !== 'connected') return;
+    if (!trimmed || loading || connectionState !== 'connected') return;
 
     if (containsBlockedWord(trimmed)) {
       setError('昵称包含违规词汇，请修改');
@@ -72,9 +75,12 @@ export const NicknameModal: React.FC = () => {
     setError('');
     setLoading(true);
     try {
+      const deviceId = await getDeviceId();
       await submitAction(EVENTS.CLIENT.USER_LOGIN, { nickname: trimmed, deviceId }, EVENTS.SERVER.LOGIN_SUCCESS);
       // The global success listener has already populated the session.
-      setCookie('vc_nickname', useUserStore.getState().nickname);
+      if (!saveNickname(remember ? useUserStore.getState().nickname : null) && remember) {
+        showToast('已进入聊天室，此浏览器无法保存昵称', 'warning');
+      }
     } catch (error) {
       setError((error as Error).message);
     } finally {
@@ -88,16 +94,15 @@ export const NicknameModal: React.FC = () => {
 
       <div className="relative w-full max-w-md m-auto px-4">
         <div className="glass-panel p-5 sm:p-8 animate-in zoom-in-95 fade-in duration-300">
-          <h1 className="text-2xl font-bold text-center mb-1 text-white">欢迎来到</h1>
-          <p className="theme-brand-title text-center mb-2 text-lg bg-gradient-to-r from-primary-400 to-primary-600 bg-clip-text text-transparent font-semibold">
+          <h1 className="theme-brand-title text-center break-words mb-2 text-2xl bg-gradient-to-r from-primary-400 to-primary-600 bg-clip-text text-transparent font-semibold">
             {siteName}
-          </p>
-          <label htmlFor="guest-nickname" className="block text-gray-500 text-center mb-4 text-sm">输入昵称开始聊天</label>
+          </h1>
+          <label htmlFor="guest-nickname" className="block text-gray-500 text-center mb-4 text-sm">免注册，输入昵称即可进入</label>
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
               <input
-                id="guest-nickname" type="text" autoComplete="nickname"
+                id="guest-nickname" type="text" autoComplete={remember ? "nickname" : "off"}
                 value={nickname}
                 onChange={(e) => { setNickname(e.target.value); setError(''); }}
                 placeholder="输入你的昵称..."
@@ -109,6 +114,12 @@ export const NicknameModal: React.FC = () => {
                 <p role="alert" className="text-red-400 text-xs mt-1.5">{error}</p>
               )}
             </div>
+
+            <label className="flex items-center gap-2 text-sm text-gray-300 cursor-pointer">
+              <input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)}
+                className="h-4 w-4 shrink-0 rounded accent-primary-500" />
+              在此设备记住昵称并自动进入
+            </label>
 
             <div role="status" className={`flex items-center gap-2 text-xs ${statusColor} justify-center`}>
               <span className={connectionState === 'reconnecting' || connectionState === 'connecting' ? 'animate-spin inline-block' : ''}>
@@ -128,7 +139,7 @@ export const NicknameModal: React.FC = () => {
             ) : (
               <button
                 type="submit"
-                disabled={!nickname.trim() || !deviceId || loading || connectionState !== 'connected'}
+                disabled={!nickname.trim() || loading || connectionState !== 'connected'}
                 className="w-full bg-primary-600 hover:bg-primary-500 disabled:bg-gray-700 disabled:text-gray-500 text-white font-medium py-3 rounded-xl transition-all active:scale-[0.98]"
               >
                 {loading
@@ -139,6 +150,9 @@ export const NicknameModal: React.FC = () => {
               </button>
             )}
           </form>
+          <p className="text-xs text-gray-500 mt-4 leading-relaxed">
+            昵称可重复。进入时会读取浏览器设备标识，用于限制多开和处理封禁。加入语音前不会自动打开麦克风。
+          </p>
         </div>
 
         <div className="mt-3 flex justify-center">

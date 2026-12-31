@@ -261,7 +261,7 @@ function broadcastAllRoomOnlineCounts(io) {
       voiceCount: room.getVoiceUserCount(),
     });
   }
-  io.emit(EVENTS.SERVER.ROOM_ONLINE_UPDATED, { counts });
+  require('../socket/handlers/connection').emitToGuests(io, EVENTS.SERVER.ROOM_ONLINE_UPDATED, { counts });
 }
 
 module.exports = { rooms, getRooms, getRoom, createRoom, removeRoom, renameRoom, destroyRoom, broadcastAllRoomOnlineCounts };

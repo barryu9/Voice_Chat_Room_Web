@@ -1,4 +1,5 @@
 import React, { lazy, Suspense, useEffect, useRef } from 'react';
+import { useAdminStore } from './stores/adminStore';
 import { useUserStore } from './stores/userStore';
 import { useRoomStore } from './stores/roomStore';
 import { useSocket } from './hooks/useSocket';
@@ -6,7 +7,8 @@ import { useDeviceId } from './hooks/useDeviceId';
 import { useLatency } from './hooks/useLatency';
 import { getSocket } from './services/socketService';
 import { EVENTS } from './utils/constants';
-import { getCookie } from './utils/cookies';
+import { getSavedNickname } from './utils/cookies';
+import { submitAction } from './services/actionService';
 import { useMediaStore } from './stores/mediaStore';
 import { preloadAllSounds, playSound, unlockAudio } from './services/soundService';
 import { Lobby } from './components/lobby/Lobby';
@@ -28,7 +30,8 @@ const App: React.FC = () => {
   const setAppLoading = useUserStore((s) => s.setAppLoading);
   const connectionState = useUserStore((s) => s.connectionState);
   const logout = useUserStore((s) => s.logout);
-  const deviceId = useDeviceId();
+  const getDeviceId = useDeviceId();
+  const showAdminPanel = useAdminStore(s => s.isAdmin && s.showPanel);
   const autoLoginTried = useRef(false);
   const failHandled = useRef(false);
   const wasConnected = useRef(false);
@@ -89,40 +92,29 @@ const App: React.FC = () => {
   }, [connectionState, isLoggedIn, currentRoom]);
 
   useEffect(() => {
-    if (isLoggedIn || !deviceId) return;
-
-    const saved = getCookie('vc_nickname');
-    if (!saved) {
-      setAppLoading(false);
-      autoLoginTried.current = true;
-      return;
-    }
-
-    if (autoLoginTried.current) return;
-    if (!getSocket()?.connected) return;
-
-    autoLoginTried.current = true;
-
-    const doLogin = () => {
-      getSocket()?.emit(EVENTS.CLIENT.USER_LOGIN, { nickname: saved, deviceId });
-    };
-
-    if (getSocket()?.connected) {
-      doLogin();
-    } else {
-      getSocket()?.once('connect', doLogin);
-    }
-  }, [deviceId, isLoggedIn, connectionState]);
-
-  useEffect(() => {
     if (isLoggedIn) {
       setAppLoading(false);
-    } else if (autoLoginTried.current && connectionState === 'connected') {
-      setAppLoading(false);
+      return;
     }
-  }, [isLoggedIn, connectionState]);
+    if (autoLoginTried.current) return;
+    const nickname = getSavedNickname();
+    if (!nickname) {
+      autoLoginTried.current = true;
+      setAppLoading(false);
+      return;
+    }
+    if (!getSocket()?.connected) return;
+    autoLoginTried.current = true;
+    getDeviceId()
+      .then(deviceId => submitAction(EVENTS.CLIENT.USER_LOGIN, { nickname, deviceId }, EVENTS.SERVER.LOGIN_SUCCESS))
+      .catch(error => {
+        useRoomStore.getState().setNotification(`登录失败: ${error.message}`);
+      })
+      .finally(() => setAppLoading(false));
+  }, [getDeviceId, isLoggedIn, connectionState, setAppLoading]);
 
   useEffect(() => {
+    if (!isLoggedIn) return;
     const interval = setInterval(() => {
       if (getSocket()?.connected) {
         getSocket()?.emit(EVENTS.CLIENT.ROOM_LIST);
@@ -130,7 +122,7 @@ const App: React.FC = () => {
     }, 30000);
 
     return () => clearInterval(interval);
-  }, []);
+  }, [isLoggedIn]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -192,7 +184,7 @@ const App: React.FC = () => {
       <div className={`transition-[padding] duration-200 ${isLoggedIn && onlineSidebarOpen ? 'lg:pl-64' : ''}`}>
         {currentRoom ? <RoomPanel /> : <Lobby />}
       </div>
-      <Suspense fallback={null}><AdminPanel /></Suspense>
+      {showAdminPanel && <Suspense fallback={null}><AdminPanel /></Suspense>}
       <ToastContainer />
     </>
   );

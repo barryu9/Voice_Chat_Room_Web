@@ -22,10 +22,17 @@ if [ -z "$PUBLIC_IP_BACKEND" ] || [ -z "$ADMIN_PASSWORD" ]; then
     exit 1
 fi
 
+if [ "${#ADMIN_PASSWORD}" -lt 15 ] || [ "${CORS_ORIGIN:-}" = '*' ] || [ -z "${CORS_ORIGIN:-${DOMAIN_FRONTEND:-}}" ]; then
+    echo "ERROR: 请使用至少 15 个字符的管理员密码和明确的 HTTPS 前端来源"
+    exit 1
+fi
+(
+umask 077
 cat > docker/.env << EOF
 PUBLIC_IP=$PUBLIC_IP_BACKEND
 ADMIN_PASSWORD=$ADMIN_PASSWORD
 CORS_ORIGIN=${CORS_ORIGIN:-https://$DOMAIN_FRONTEND}
+TRUSTED_PROXY_IP=${TRUSTED_PROXY_IP:-}
 MONGO_PORT=${MONGO_PORT:-27017}
 MONGO_DB_NAME=${MONGO_DB_NAME:-voice-chat-prod}
 BACKEND_PORT=${BACKEND_PORT:-3001}
@@ -34,6 +41,8 @@ RTC_MIN_PORT=${RTC_MIN_PORT:-40000}
 RTC_MAX_PORT=${RTC_MAX_PORT:-49999}
 MEDIASOUP_LISTEN_IP=${MEDIASOUP_LISTEN_IP:-0.0.0.0}
 EOF
+chmod 600 docker/.env
+)
 
 BLOCKED_WORDS_FILE="$SCRIPT_DIR/backend/src/utils/blockedWords.js"
 BLOCKED_WORDS_EXAMPLE="$SCRIPT_DIR/backend/src/utils/blockedWords.example.js"

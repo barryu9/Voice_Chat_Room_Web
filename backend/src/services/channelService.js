@@ -190,8 +190,8 @@ async function createUserChannel(data) {
   return ch;
 }
 
-async function getUserChannelCount(deviceId) {
-  return Channel.countDocuments({ type: 'user', creatorDeviceId: deviceId });
+async function getUserChannelCount(deviceId, legacyDeviceId) {
+  return Channel.countDocuments({ type: 'user', creatorDeviceId: { $in: [deviceId, legacyDeviceId] } });
 }
 
 async function getUserChannelsByDevice(deviceId) {

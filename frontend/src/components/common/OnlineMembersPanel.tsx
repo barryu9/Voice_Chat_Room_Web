@@ -85,8 +85,8 @@ export const OnlineMembersPanel: React.FC = () => {
     setBanning(true);
     setBanError('');
     try {
-      await submitAction(EVENTS.CLIENT.ADMIN_BAN, { targetDeviceId: banTarget.deviceId, reason: '管理员封禁' },
-        EVENTS.SERVER.ADMIN_BANNED, data => data.deviceId === banTarget.deviceId);
+      await submitAction(EVENTS.CLIENT.ADMIN_BAN, { targetUserId: banTarget.userId, reason: '管理员封禁' },
+        EVENTS.SERVER.ADMIN_BANNED, data => data.userId === banTarget.userId);
       closeBan();
       showToast('用户已封禁', 'success');
     } catch (error) {
@@ -110,7 +110,7 @@ export const OnlineMembersPanel: React.FC = () => {
           {userGroups.map((group) => <div key={group.label}><p className="mb-1.5 px-1 text-[10px] font-medium text-gray-500">{group.label} · {group.users.length}</p><div className="space-y-1.5">{group.users.map((user) => {
             const isSelf = user.userId === selfId;
             return (
-              <div key={user.socketId} className={`rounded-lg px-2 py-2 ${isSelf ? 'bg-primary-500/10' : 'hover:bg-white/5'}`}>
+              <div key={user.userId} className={`rounded-lg px-2 py-2 ${isSelf ? 'bg-primary-500/10' : 'hover:bg-white/5'}`}>
                 <div className="flex min-w-0 items-center gap-2">
                   <span className={`h-2 w-2 shrink-0 rounded-full ${user.inVoice ? 'bg-green-400 shadow-[0_0_8px_rgba(74,222,128,0.7)]' : 'bg-gray-500'}`} />
                   <span className="truncate text-xs font-medium text-white">{user.nickname}{isSelf ? '（你）' : ''}</span>
@@ -130,13 +130,13 @@ export const OnlineMembersPanel: React.FC = () => {
         <div ref={drawerRef} role="dialog" aria-modal="true" tabIndex={-1} className="absolute bottom-0 left-0 top-0 w-72 border-r border-[var(--border)] bg-[var(--bg-panel)] p-4 shadow-2xl backdrop-blur-xl animate-in slide-in-from-left-2" onClick={(event) => event.stopPropagation()} aria-label="在线成员">
           <div className="mb-3 flex items-center justify-between"><h2 className="text-base font-semibold text-white">在线成员</h2><button type="button" aria-label="关闭在线成员" onClick={() => setMobileOpen(false)} className="p-2 text-gray-400">✕</button></div>
           <div className="max-h-[calc(100dvh-5rem)] space-y-3 overflow-y-auto">
-            {userGroups.map((group) => <div key={group.label}><p className="mb-1.5 px-1 text-xs font-medium text-gray-500">{group.label} · {group.users.length}</p><div className="space-y-1.5">{group.users.map((user) => { const isSelf = user.userId === selfId; return <div key={user.socketId} className={`rounded-lg px-2 py-2 ${isSelf ? 'bg-primary-500/10' : 'bg-white/5'}`}><div className="flex items-center gap-2"><span className={`h-2 w-2 rounded-full ${user.inVoice ? 'bg-green-400' : 'bg-gray-500'}`} /><span className="min-w-0 flex-1 truncate text-sm text-white">{user.nickname}{isSelf ? '（你）' : ''}</span>{user.isAdmin && <span className="rounded bg-primary-500/20 px-1 py-0.5 text-[9px] text-primary-300">管理员</span>}{isAdmin && !isSelf && !user.isAdmin && <button type="button" onClick={() => { setBanTarget(user); }} className="text-xs text-red-400">封禁</button>}</div><p className="ml-4 mt-1 text-xs text-gray-500">{getStatus(user, channelNames)}</p></div>; })}</div></div>)}
+            {userGroups.map((group) => <div key={group.label}><p className="mb-1.5 px-1 text-xs font-medium text-gray-500">{group.label} · {group.users.length}</p><div className="space-y-1.5">{group.users.map((user) => { const isSelf = user.userId === selfId; return <div key={user.userId} className={`rounded-lg px-2 py-2 ${isSelf ? 'bg-primary-500/10' : 'bg-white/5'}`}><div className="flex items-center gap-2"><span className={`h-2 w-2 rounded-full ${user.inVoice ? 'bg-green-400' : 'bg-gray-500'}`} /><span className="min-w-0 flex-1 truncate text-sm text-white">{user.nickname}{isSelf ? '（你）' : ''}</span>{user.isAdmin && <span className="rounded bg-primary-500/20 px-1 py-0.5 text-[9px] text-primary-300">管理员</span>}{isAdmin && !isSelf && !user.isAdmin && <button type="button" onClick={() => { setBanTarget(user); }} className="text-xs text-red-400">封禁</button>}</div><p className="ml-4 mt-1 text-xs text-gray-500">{getStatus(user, channelNames)}</p></div>; })}</div></div>)}
           </div>
         </div>
       </div>}
 
       {isAdmin && banTarget && (
-        <ConfirmModal title="封禁用户" message={`确定封禁“${banTarget.nickname}”吗？该设备上的账号都将被强制下线。`}
+        <ConfirmModal title="封禁用户" message={`确定封禁“${banTarget.nickname}”吗？该设备上的其他访客也将下线。`}
           confirmLabel="确认封禁" pending={banning} error={banError} onCancel={closeBan} onConfirm={confirmBan} />
       )}
     </>

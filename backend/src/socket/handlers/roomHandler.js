@@ -1,6 +1,6 @@
 const { onRequest } = require('../request');
 const { getRoom, broadcastAllRoomOnlineCounts, removeRoom } = require('../../mediasoup/roomManager');
-const { getConnection, broadcastOnlineUsers } = require('./connection');
+const { getConnection, broadcastOnlineUsers, emitToGuests } = require('./connection');
 const { EVENTS } = require('../events');
 
 async function startAutoDelete(roomId, io) {
@@ -19,7 +19,7 @@ async function startAutoDelete(roomId, io) {
       if (!await deleteUserChannel(id) || getRoom(id) !== room) return;
       removeRoom(id);
       await room.close();
-      io.emit('room:list', { rooms: serializeChannels(await getAllChannels()) });
+      emitToGuests(io, 'room:list', { rooms: serializeChannels(await getAllChannels()) });
     } catch (error) {
       console.error('[AutoDelete]', error.message);
     } finally {
@@ -41,6 +41,7 @@ function handleRoomEvents(socket, io) {
 
   let joinVersion = 0;
   onRequest(socket, EVENTS.CLIENT.ROOM_LIST, async (_, cb) => {
+    if (!getConnection(socket.id)) return;
     const { getAllChannels, serializeChannels } = require('../../services/channelService');
     const rooms = serializeChannels(await getAllChannels());
     socket.emit(EVENTS.SERVER.ROOM_LIST, { rooms });
@@ -81,46 +82,13 @@ function handleRoomEvents(socket, io) {
     }
     const alreadyJoined = conn.currentRoom === roomId && room.users.has(socket.id);
     if (!alreadyJoined && ch.password && !isUserIdAdmin(conn.userId) && ch.creatorUserId !== conn.userId) {
-      const { getStatus, recordAttempt, lock, clear, MAX_ATTEMPTS } = require('../../services/passwordRateLimit');
-      const { getConfig, getDurationMs } = require('../../services/configService');
-
-      if (typeof password !== 'string' || !password) {
-        socket.emit(EVENTS.SERVER.ERROR, { event: EVENTS.CLIENT.ROOM_JOIN, message: '请输入频道密码' });
+      const { checkRoomPassword } = require('../../services/passwordRateLimit');
+      const message = await checkRoomPassword(room, socket, conn.deviceId, password, ch.password);
+      if (!socket.connected || getConnection(socket.id) !== conn || joining !== joinVersion) return;
+      if (message) {
+        socket.emit(EVENTS.SERVER.ERROR, { event: EVENTS.CLIENT.ROOM_JOIN, message });
         return;
       }
-      const status = getStatus(roomId, conn.deviceId);
-      if (status.locked) {
-        const waitMin = Math.ceil(status.waitSeconds / 60);
-        socket.emit(EVENTS.SERVER.ERROR, {
-          event: EVENTS.CLIENT.ROOM_JOIN,
-          message: `密码错误次数过多，请 ${waitMin} 分钟后再试`,
-        });
-        return;
-      }
-
-      const { verifyPassword } = require('../../services/channelPassword');
-      const valid = await verifyPassword(password, ch.password);
-      if (getConnection(socket.id) !== conn || room !== getRoom(roomId) || joining !== joinVersion) return;
-      if (!valid) {
-        const count = recordAttempt(roomId, conn.deviceId);
-        if (count >= MAX_ATTEMPTS) {
-          const cdMin = await getConfig('config:pwd_retry_cooldown');
-          if (getRoom(roomId) !== room || !socket.connected) return;
-          lock(roomId, conn.deviceId, getDurationMs(cdMin));
-          socket.emit(EVENTS.SERVER.ERROR, {
-            event: EVENTS.CLIENT.ROOM_JOIN,
-            message: `密码错误次数过多，请 ${cdMin} 分钟后再试`,
-          });
-        } else {
-          socket.emit(EVENTS.SERVER.ERROR, {
-            event: EVENTS.CLIENT.ROOM_JOIN,
-            message: `密码错误 (${count}/${MAX_ATTEMPTS})`,
-          });
-        }
-        return;
-      }
-
-      clear(roomId, conn.deviceId);
     }
 
     // Check after the database read, in the same turn as seat assignment.
@@ -136,7 +104,7 @@ function handleRoomEvents(socket, io) {
     if (conn.currentRoom && !alreadyJoined) leaveCurrentRoom(socket, io);
 
     conn.currentRoom = roomId;
-    room.addUser(socket.id, { socketId: socket.id, userId: conn.userId, nickname: conn.nickname, deviceId: conn.deviceId });
+    room.addUser(socket.id, { userId: conn.userId, nickname: conn.nickname, deviceId: conn.deviceId });
     socket.join(roomId);
 
     clearAutoDelete(roomId);

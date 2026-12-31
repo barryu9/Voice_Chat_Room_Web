@@ -1,5 +1,6 @@
 const path = require('path');
 const fs = require('fs');
+const { parseOrigins, validateProduction } = require('./requestPolicy');
 
 const envFile = process.env.NODE_ENV === 'production'
   ? '.env.production'
@@ -13,7 +14,8 @@ if (fs.existsSync(envPath)) {
 }
 
 const required = ['MEDIASOUP_LISTEN_IP', 'MEDIASOUP_ANNOUNCED_IP', 'ADMIN_PASSWORD'];
-if (process.env.NODE_ENV === 'production') required.push('MONGODB_URI');
+const production = process.env.NODE_ENV === 'production';
+if (production) required.push('MONGODB_URI', 'CORS_ORIGIN');
 for (const key of required) {
   if (!process.env[key]) {
     if (process.env.NODE_ENV === 'production') {
@@ -22,6 +24,8 @@ for (const key of required) {
     console.warn(`[WARN] Missing env variable: ${key} (using default)`);
   }
 }
+
+if (production) validateProduction(process.env.ADMIN_PASSWORD, process.env.TRUSTED_PROXY_IP);
 
 module.exports = {
   NODE_ENV:                 process.env.NODE_ENV || 'development',
@@ -33,5 +37,6 @@ module.exports = {
   MEDIASOUP_RTC_MIN_PORT:   parseInt(process.env.MEDIASOUP_RTC_MIN_PORT, 10) || 40000,
   MEDIASOUP_RTC_MAX_PORT:   parseInt(process.env.MEDIASOUP_RTC_MAX_PORT, 10) || 49999,
   ADMIN_PASSWORD:           process.env.ADMIN_PASSWORD || 'admin123',
-  CORS_ORIGIN:              process.env.CORS_ORIGIN || 'http://localhost:5173',
+  CORS_ORIGIN:              parseOrigins(process.env.CORS_ORIGIN || 'http://localhost:5173', production),
+  TRUSTED_PROXY_IP:         process.env.TRUSTED_PROXY_IP || '',
 };

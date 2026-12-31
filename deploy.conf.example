@@ -13,12 +13,14 @@ DOMAIN_BACKEND=""
 PUBLIC_IP_FRONTEND=""
 DOMAIN_FRONTEND=""
 
-# --- 管理员 ---
+# --- 管理员，生产密码至少 15 个字符 ---
 ADMIN_PASSWORD=""
 
 # --- CORS ---
-# 与 DOMAIN_FRONTEND 一致
+# 填完整 HTTPS 来源，多个用英文逗号分隔。默认使用 https://DOMAIN_FRONTEND
 CORS_ORIGIN=""
+# 仅在直连后端的代理覆盖 X-Real-IP 时设置为该代理的 IP
+TRUSTED_PROXY_IP=""
 
 # --- 容器端口 (保持默认即可) ---
 MONGO_PORT="27017"

@@ -19,7 +19,7 @@ const DEFAULTS = {
 };
 
 function validSetting(key, value) {
-  if (typeof key !== 'string') return false;
+  if (typeof key !== 'string' || (!isDev && key === 'config:random_device_id')) return false;
   if (['siteName', 'version', 'loginFooter', 'announcement'].includes(key)) {
     return typeof value === 'string' && value.length <= 4096 &&
       (!['siteName', 'version'].includes(key) || !!value.trim());

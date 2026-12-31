@@ -23,7 +23,7 @@ interface AdminConfig {
 }
 
 interface BanTarget {
-  deviceId: string;
+  userId: string;
   nickname: string;
 }
 

@@ -1,4 +1,5 @@
 const config = require('../config/env');
+const { allowHandshake } = require('../config/requestPolicy');
 const socketIO = require('socket.io');
 const { EVENTS } = require('./events');
 const { handleConnection } = require('./handlers/connection');
@@ -17,6 +18,11 @@ function initSocket(server) {
       origin: config.CORS_ORIGIN,
       methods: ['GET', 'POST'],
     },
+    allowRequest(request, done) {
+      const allowed = allowHandshake(request.headers, config.CORS_ORIGIN, config.NODE_ENV === 'production');
+      done(allowed ? null : 'Origin not allowed', allowed);
+    },
+    maxHttpBufferSize: 96 * 1024,
     pingTimeout: 5000,
     pingInterval: 1000,
   });

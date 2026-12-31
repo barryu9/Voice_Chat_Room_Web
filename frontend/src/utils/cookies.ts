@@ -1,13 +1,34 @@
-export function getCookie(name: string): string | null {
-  const match = document.cookie.match(new RegExp('(?:^|; )' + name.replace(/([.$?*|{}()\[\]\\/+^])/g, '\\$1') + '=([^;]*)'));
-  return match ? decodeURIComponent(match[1]) : null;
+const key = 'vc_nickname';
+
+function removeLegacyCookie() {
+  try { document.cookie = key + '=; Max-Age=0; path=/; SameSite=Lax'; } catch { /* Cookies disabled. */ }
 }
 
-export function setCookie(name: string, value: string, days: number = 365) {
-  const expires = new Date(Date.now() + days * 864e5).toUTCString();
-  document.cookie = name + '=' + encodeURIComponent(value) + '; expires=' + expires + '; path=/; SameSite=Lax';
+// Nicknames are a convenience only. They should not be attached to unrelated
+// HTTP requests and must never restore a previous role or private room.
+export function saveNickname(nickname: string | null): boolean {
+  removeLegacyCookie();
+  try {
+    if (nickname) localStorage.setItem(key, nickname);
+    else localStorage.removeItem(key);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
-export function deleteCookie(name: string) {
-  document.cookie = name + '=; Max-Age=-99999999; path=/';
+export function getSavedNickname(): string | null {
+  try {
+    const current = localStorage.getItem(key);
+    if (current?.trim() && current.length <= 16) return current;
+    const legacy = document.cookie.match(/(?:^|;\s*)vc_nickname=([^;]*)/);
+    if (!legacy) return null;
+    removeLegacyCookie();
+    const nickname = decodeURIComponent(legacy[1]).trim();
+    if (!nickname || nickname.length > 16) return null;
+    saveNickname(nickname);
+    return nickname;
+  } catch {
+    return null;
+  }
 }

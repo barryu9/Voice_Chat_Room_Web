@@ -129,7 +129,7 @@ async function member(index, speech) {
   if (index === 1 || index === 2) {
     await page.evaluate(async () => {
       const { useUserStore } = await import('/src/stores/userStore.ts');
-      useUserStore.getState().setDeviceId('shared-device');
+      useUserStore.getState().setLoginDeviceId('shared-device');
     });
   }
   await page.locator('button[type="submit"]').click();
@@ -289,8 +289,8 @@ try {
   }, i ? '👋' : '👍')));
   await waitForValue(phone, async () => {
     const state = (await import('/src/stores/roomStore.ts')).useRoomStore.getState();
-    const peers = [...state.roomUsers.values()].filter(user => user.deviceId === 'shared-device');
-    return peers.length === 2 && peers.every(user => state.activeSpeakers.has(user.userId) &&
+    const peers = [...state.roomUsers.values()].filter(user => ['测试1', '测试2'].includes(user.nickname));
+    return peers.length === 2 && peers[0].deviceId === peers[1].deviceId && peers[0].deviceId !== 'shared-device' && peers.every(user => state.activeSpeakers.has(user.userId) &&
       state.emojis.get(user.userId)?.value === (user.nickname === '测试1' ? '👍' : '👋'));
   });
 
@@ -448,8 +448,8 @@ try {
   const quietId = await phone.evaluate(async () => {
     const { useMediaStore } = await import('/src/stores/mediaStore.ts');
     const { useRoomStore } = await import('/src/stores/roomStore.ts');
-    const peers = [...useRoomStore.getState().roomUsers.values()].filter(peer => peer.deviceId === 'shared-device');
-    if (peers.length !== 2) throw new Error('Expected two members on the same device');
+    const peers = [...useRoomStore.getState().roomUsers.values()].filter(peer => ['测试1', '测试2'].includes(peer.nickname));
+    if (peers.length !== 2 || peers[0].deviceId !== peers[1].deviceId) throw new Error('Expected two members on the same device');
     const quiet = peers.find(peer => peer.nickname === '测试1');
     const state = useMediaStore.getState();
     state.setRemoteAudioGain(quiet.deviceId, quiet.userId, 0.4);

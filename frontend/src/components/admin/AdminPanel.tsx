@@ -16,6 +16,7 @@ const DiagnosticsPanel = React.lazy(() => import('./DiagnosticsPanel').then((mod
 async function saveSettingAck(key: string, value: unknown, successMsg: string) {
   try {
     await submitAction(EVENTS.CLIENT.ADMIN_SETTINGS_UPDATE, { key, value }, EVENTS.SERVER.SETTINGS_UPDATED, result => result.key === key);
+    if (import.meta.env.DEV && key === 'config:random_device_id') localStorage.setItem('vc_random_device_id', String(value));
     showToast(successMsg, 'success');
   } catch (error) {
     showToast((error as Error).message, 'error');
@@ -215,7 +216,7 @@ const SettingsPanel: React.FC = () => {
           onChange={() => save('config:multi_login', !config.multiLogin, '同设备多开已更新')} />
       </div>
 
-      <div className="glass-card p-4 flex items-center justify-between">
+      {import.meta.env.DEV && <div className="glass-card p-4 flex items-center justify-between">
         <div>
           <p className="text-sm text-white">随机设备 ID <span className="text-[10px] text-yellow-400">(DEV)</span></p>
           <p className="text-xs text-gray-500">每次打开页面使用随机设备ID，便于多开测试</p>
@@ -223,10 +224,9 @@ const SettingsPanel: React.FC = () => {
         <Switch label="随机设备 ID" checked={config.randomDeviceId}
           onChange={() => {
             const next = !config.randomDeviceId;
-            localStorage.setItem('vc_random_device_id', String(next));
             save('config:random_device_id', next, '随机设备ID已更新');
           }} />
-      </div>
+      </div>}
 
       <div className="glass-card p-4 flex items-center justify-between">
         <div>
