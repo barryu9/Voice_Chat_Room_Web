@@ -1,3 +1,4 @@
+import type { Scene } from '../../utils/audioScenes';
 import type { MicAdvice } from '../../utils/micCalibration';
 import React, { lazy, Suspense, useCallback, useState, useEffect, useRef } from 'react';
 import { useUserStore } from '../../stores/userStore';
@@ -66,7 +67,7 @@ export const RoomPanel: React.FC = () => {
   const { gain, muted, threshold, audioLevel, toggleMute, forceMute, updateGain, updateThreshold } = useAudioGraph();
   useWakeLock(isVoiceConnected);
   const { selectedInput, audioInputs, audioOutputs, selectedOutput, echoCancellationEnabled, echoTransiting,
-    handleDeviceChange, handleOutputChange, handleEchoCancellationToggle } = useMicInput();
+    handleDeviceChange, handleOutputChange, handleEchoCancellationToggle, setEcho } = useMicInput();
   const { checks, runChecks: runVoicePreflight, running: preflightRunning } = useVoicePreflight(selectedInput);
   const { isSupported: installSupported, isInstalled, installApp } = useInstallPrompt();
 
@@ -377,10 +378,35 @@ export const RoomPanel: React.FC = () => {
 
   const applyNoise = useCallback(async (noise: NoiseStrength | 'off') => {
     const enabled = noise !== 'off';
-    if (noiseSuppressionEnabled !== enabled && !await toggleNoiseSuppressor(enabled)) return false;
+    if (useMediaStore.getState().noiseSuppressionEnabled !== enabled && !await toggleNoiseSuppressor(enabled)) return false;
     if (enabled) setNoiseStrength(noise);
     return true;
-  }, [noiseSuppressionEnabled]);
+  }, []);
+
+  const applyScene = useCallback(async (scene: Scene) => {
+    if (noiseTransiting || echoTransiting) return;
+    setNoiseTransiting(true);
+    const previous = useMediaStore.getState();
+    try {
+      if (!await setEcho(scene.echo)) {
+        showToast('无法应用场景，请检查麦克风和回声消除设置', 'warning');
+        return;
+      }
+      if (!await applyNoise(scene.noise)) {
+        await setEcho(previous.echoCancellationEnabled);
+        showToast('场景需要的降噪不可用，请检查设置', 'warning');
+        return;
+      }
+      setAutoGainControlEnabled(scene.agc);
+      updateThreshold(scene.threshold);
+      if (previous.vocalEnhancerEnabled !== scene.clarity) toggleVocalEnhancer(scene.clarity);
+      showToast('已切换至' + scene.name, 'success');
+    } catch {
+      showToast('场景应用失败，请检查麦克风设置', 'error');
+    } finally {
+      setNoiseTransiting(false);
+    }
+  }, [noiseTransiting, echoTransiting, setEcho, applyNoise, setAutoGainControlEnabled, updateThreshold]);
 
   const applyCalibration = useCallback(async (advice: MicAdvice, native: boolean) => {
     if (!native && !await applyNoise(advice.noise)) return false;
@@ -566,6 +592,7 @@ export const RoomPanel: React.FC = () => {
             onVoiceChangerToggle={handleVoiceChangerToggle}
             onVoiceChangerPresetChange={handleVoiceChangerPresetChange}
             onVoiceChangerPreview={() => setPreview('voice')}
+            onScene={applyScene}
             onCalibrate={() => setPreview('calibrate')}
             onMicTest={() => setPreview('mic')}
             vcTransiting={vcTransiting}

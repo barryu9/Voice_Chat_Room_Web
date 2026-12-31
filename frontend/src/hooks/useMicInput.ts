@@ -52,21 +52,27 @@ export function useMicInput() {
     }
   }, [changeInput, setSelectedInput]);
 
-  const handleEchoCancellationToggle = useCallback(async () => {
-    if (busy.current) return;
-    const next = !echoCancellationEnabled;
+  const setEcho = useCallback(async (next: boolean) => {
+    if (busy.current) return false;
+    if (next === useMediaStore.getState().echoCancellationEnabled) return true;
     setEchoTransiting(true);
     try {
       if (await changeInput(selectedInput, next)) {
         useMediaStore.getState().setEchoCancellationEnabled(next);
         await refreshCaptureProcessing();
+        return true;
       }
     } catch {
       showToast('回声消除切换失败，请检查设备支持情况', 'error');
     } finally {
       setEchoTransiting(false);
     }
-  }, [changeInput, echoCancellationEnabled, selectedInput]);
+    return false;
+  }, [changeInput, selectedInput]);
+
+  const handleEchoCancellationToggle = useCallback(() => {
+    void setEcho(!echoCancellationEnabled);
+  }, [setEcho, echoCancellationEnabled]);
 
   const handleOutputChange = useCallback(async (deviceId: string) => {
     try {
@@ -124,5 +130,5 @@ export function useMicInput() {
     };
   }, [connected, selectedInput, changeInput]);
 
-  return { ...devices, echoCancellationEnabled, echoTransiting, handleDeviceChange, handleOutputChange, handleEchoCancellationToggle };
+  return { ...devices, setEcho, echoCancellationEnabled, echoTransiting, handleDeviceChange, handleOutputChange, handleEchoCancellationToggle };
 }

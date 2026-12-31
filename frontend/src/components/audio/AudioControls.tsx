@@ -1,3 +1,4 @@
+import { currentScene, scenes, type Scene } from '../../utils/audioScenes';
 import React, { useState, useRef, useCallback, useEffect, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
 import type { NoiseStrength } from '../../services/rnnoiseService';
@@ -36,6 +37,7 @@ interface AudioControlsProps {
   onVoiceChangerToggle: (enabled: boolean) => void;
   onVoiceChangerPresetChange: (presetId: string) => void;
   onVoiceChangerPreview: () => void;
+  onScene: (scene: Scene) => void;
   onCalibrate: () => void;
   onMicTest: () => void;
   noiseStrength: NoiseStrength;
@@ -140,7 +142,7 @@ export const AudioControls: React.FC<AudioControlsProps> = ({
   onInputChange, onOutputChange,
   isAllMuted, masterVolume, amIServerMuted, playbackBalanceEnabled, onPlaybackBalanceToggle,
   onToggleMuteAll, onMasterVolumeChange,
-  voiceChangerEnabled, onVoiceChangerToggle, onVoiceChangerPresetChange, onVoiceChangerPreview, onMicTest, onCalibrate, noiseStrength, deviceNoise, onNoiseStrengthChange, vcTransiting,
+  voiceChangerEnabled, onVoiceChangerToggle, onVoiceChangerPresetChange, onVoiceChangerPreview, onMicTest, onCalibrate, onScene, noiseStrength, deviceNoise, onNoiseStrengthChange, vcTransiting,
 }) => {
   const [popup, setPopup] = useState<Popup | null>(null);
   const timer = useRef(0);
@@ -303,6 +305,18 @@ export const AudioControls: React.FC<AudioControlsProps> = ({
             <option key={d.deviceId} value={d.deviceId}>{d.label}</option>
           ))}
         </select>
+        <label className="flex items-center gap-2 mb-2 text-xs text-gray-400">场景
+          <select aria-label="音频场景" className="min-w-0 flex-1 bg-gray-800/60 border border-gray-600/50 rounded-lg px-2 h-8 text-white"
+            disabled={noiseTransiting || echoTransiting || agcTransiting || vocalEnhancerTransiting}
+            value={currentScene(echoCancellationEnabled, noiseSuppressionEnabled ? noiseStrength : 'off', autoGainControlEnabled, vocalEnhancerEnabled, threshold)}
+            onChange={e => {
+              const scene = scenes.find(s => s.id === e.target.value);
+              if (scene) onScene(scene);
+            }}>
+            <option value="" disabled>自定义</option>
+            {scenes.map(scene => <option key={scene.id} value={scene.id}>{scene.name}</option>)}
+          </select>
+        </label>
         <div className="flex items-center gap-2 mb-1.5">
           <span className="text-xs text-gray-400 w-10 shrink-0">增益</span>
           <input type="range" min="0" max="4" step="0.1" value={gain}
