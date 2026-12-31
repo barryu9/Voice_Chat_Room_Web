@@ -90,6 +90,8 @@ docker compose -f docker/docker-compose.yml ps
 
 ## 更新部署
 
+先检查 `git status`。部署脚本会生成 `frontend/.env.production`，全栈部署还会生成 `docker/nginx/default.conf`。若服务器在这些受版本控制的文件中有自定义配置，请先备份并核对与 `deploy.conf` 的对应关系，避免更新时覆盖本机设置。
+
 ```bash
 cd voice-chat-room
 git pull
@@ -174,7 +176,7 @@ docker system df
 
 ## 离线部署
 
-如果服务器无法访问代码仓库，可以传输当前已提交的版本。首次构建仍需访问镜像源和 npm 软件源。
+如果服务器无法访问代码仓库，可以传输当前已提交的版本。压缩包不会包含本机的 `deploy.conf`、私有词库或未提交的修改，请在部署端保留这些文件。首次构建仍需访问镜像源和 npm 软件源。
 
 ```bash
 # 本地打包
