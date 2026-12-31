@@ -72,6 +72,8 @@ export async function recordSample(signal: AbortSignal, onStart: () => void): Pr
 
 export interface PreviewSettings {
   presetId?: string;
+  gain?: number;
+  threshold?: number;
   noise: NoiseStrength | 'off';
 }
 
@@ -81,7 +83,7 @@ export async function playSample(sample: Sample, options: PreviewSettings, signa
   const ctx = await initAudioContext();
   signal.throwIfAborted();
   const state = useMediaStore.getState();
-  const gain = loadMicGain();
+  const gain = options.gain ?? loadMicGain();
   const source = ctx.createBufferSource();
   const highpass = createHighpass(ctx);
   const volume = ctx.createGain();
@@ -89,7 +91,7 @@ export async function playSample(sample: Sample, options: PreviewSettings, signa
   const fallback = ctx.createGain();
   const { limiter, safety } = createOutputProtection(ctx);
   const settings = {
-    autoGain: state.autoGainControlEnabled, manualGain: gain, threshold: state.noiseGateThreshold,
+    autoGain: state.autoGainControlEnabled, manualGain: gain, threshold: options.threshold ?? state.noiseGateThreshold,
     echoCancellation: sample.echoCancellation, muted: false,
   };
   let timer: number | undefined;

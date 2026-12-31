@@ -36,6 +36,7 @@ interface AudioControlsProps {
   onVoiceChangerToggle: (enabled: boolean) => void;
   onVoiceChangerPresetChange: (presetId: string) => void;
   onVoiceChangerPreview: () => void;
+  onCalibrate: () => void;
   onMicTest: () => void;
   noiseStrength: NoiseStrength;
   deviceNoise: boolean;
@@ -139,7 +140,7 @@ export const AudioControls: React.FC<AudioControlsProps> = ({
   onInputChange, onOutputChange,
   isAllMuted, masterVolume, amIServerMuted, playbackBalanceEnabled, onPlaybackBalanceToggle,
   onToggleMuteAll, onMasterVolumeChange,
-  voiceChangerEnabled, onVoiceChangerToggle, onVoiceChangerPresetChange, onVoiceChangerPreview, onMicTest, noiseStrength, deviceNoise, onNoiseStrengthChange, vcTransiting,
+  voiceChangerEnabled, onVoiceChangerToggle, onVoiceChangerPresetChange, onVoiceChangerPreview, onMicTest, onCalibrate, noiseStrength, deviceNoise, onNoiseStrengthChange, vcTransiting,
 }) => {
   const [popup, setPopup] = useState<Popup | null>(null);
   const timer = useRef(0);
@@ -286,6 +287,10 @@ export const AudioControls: React.FC<AudioControlsProps> = ({
             className="min-h-7 text-gray-500 hover:text-primary-400 transition-colors ml-0.5"
           >
             （测试）
+          </button>
+          <button type="button" className="float-right min-h-7 hover:text-white text-gray-300"
+            onClick={() => { micArrowRef.current?.focus({ preventScroll: true }); close(); onCalibrate(); }}>
+            智能校准
           </button>
         </div>
         <select

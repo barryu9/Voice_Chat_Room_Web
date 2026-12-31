@@ -1,3 +1,4 @@
+import type { MicAdvice } from '../../utils/micCalibration';
 import React, { lazy, Suspense, useCallback, useState, useEffect, useRef } from 'react';
 import { useUserStore } from '../../stores/userStore';
 import { useRoomStore } from '../../stores/roomStore';
@@ -74,7 +75,7 @@ export const RoomPanel: React.FC = () => {
   const [duration, setDuration] = useState(0);
   const [callSessionActive, setCallSessionActive] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
-  const [preview, setPreview] = useState<'voice' | 'mic' | null>(null);
+  const [preview, setPreview] = useState<'voice' | 'mic' | 'calibrate' | null>(null);
   const [showShareModal, setShowShareModal] = useState(false);
   const [showMobileActions, setShowMobileActions] = useState(false);
   const actionsRef = useRef<HTMLDivElement>(null);
@@ -381,6 +382,14 @@ export const RoomPanel: React.FC = () => {
     return true;
   }, [noiseSuppressionEnabled]);
 
+  const applyCalibration = useCallback(async (advice: MicAdvice, native: boolean) => {
+    if (!native && !await applyNoise(advice.noise)) return false;
+    updateGain(advice.gain);
+    updateThreshold(advice.threshold);
+    showToast('已应用麦克风校准建议', 'success');
+    return true;
+  }, [applyNoise, updateGain, updateThreshold]);
+
   useEffect(() => {
     if (voiceChangerAllowed) return;
     setPreview(mode => (mode === 'voice' || voiceChangerEnabled) ? null : mode);
@@ -557,6 +566,7 @@ export const RoomPanel: React.FC = () => {
             onVoiceChangerToggle={handleVoiceChangerToggle}
             onVoiceChangerPresetChange={handleVoiceChangerPresetChange}
             onVoiceChangerPreview={() => setPreview('voice')}
+            onCalibrate={() => setPreview('calibrate')}
             onMicTest={() => setPreview('mic')}
             vcTransiting={vcTransiting}
           />
@@ -673,7 +683,7 @@ export const RoomPanel: React.FC = () => {
 
       {preview && (
         <Suspense fallback={null}>
-          <VoicePreviewModal mode={preview} onApplyPreset={applyPreset} onApplyNoise={applyNoise}
+          <VoicePreviewModal mode={preview} onCalibrate={applyCalibration} onApplyPreset={applyPreset} onApplyNoise={applyNoise}
             onMute={protectMic} onClose={() => setPreview(null)} />
         </Suspense>
       )}

@@ -1,3 +1,4 @@
+import { measureMic } from '../utils/micCalibration';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { playSample, recordSample, PreviewError, type PreviewSettings } from '../services/previewService';
 import { useMediaStore } from '../stores/mediaStore';
@@ -7,6 +8,7 @@ export function useVoicePreview() {
   const [countdown, setCountdown] = useState(0);
   const [recording, setRecording] = useState(false);
   const [deviceNoise, setDeviceNoise] = useState(false);
+  const [calibration, setCalibration] = useState<ReturnType<typeof measureMic>>(null);
   const [hasRecorded, setHasRecorded] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [error, setError] = useState('');
@@ -30,6 +32,7 @@ export function useVoicePreview() {
     buffer.current = null;
     setDeviceNoise(false);
     setHasRecorded(false);
+    setCalibration(null);
     setError('');
   }, [stop]);
   useEffect(() => {
@@ -37,7 +40,7 @@ export function useVoicePreview() {
     return cancel;
   }, [connected, cancel, reset]);
 
-  const record = useCallback(async () => {
+  const record = useCallback(async (calibrate = false) => {
     if (active.current) return false;
     reset();
     const controller = active.current = new AbortController();
@@ -49,6 +52,8 @@ export function useVoicePreview() {
       });
       if (controller.signal.aborted) return false;
       buffer.current = sample;
+      if (calibrate) setCalibration(measureMic(sample.buffer.getChannelData(0), sample.buffer.sampleRate,
+        useMediaStore.getState().autoGainControlEnabled));
       setDeviceNoise(sample.deviceNoise);
       setHasRecorded(true);
       return true;
@@ -74,5 +79,5 @@ export function useVoicePreview() {
     }
   }, [stop]);
 
-  return { countdown, recording, playing, hasRecorded, deviceNoise, error, record, play, reset, stop };
+  return { calibration, countdown, recording, playing, hasRecorded, deviceNoise, error, record, play, reset, stop };
 }
