@@ -1,4 +1,4 @@
-import React, { useRef, useCallback } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 
 interface Props {
   value: number;
@@ -8,60 +8,66 @@ interface Props {
 }
 
 export const StepperInput: React.FC<Props> = ({ value, onChange, min, max }) => {
-  const timerRef = useRef<number>(0);
-  const stepRef = useRef(1);
+  const [draft, setDraft] = useState<string | null>(null);
+  const timer = useRef(0);
+  const repeated = useRef(false);
+  const clamp = (next: number) => Math.max(min, Math.min(max, next));
 
-  const startRepeat = useCallback((delta: number) => {
-    stepRef.current = delta;
-    onChange(Math.max(min, Math.min(value + delta, max)));
-    const start = Date.now();
-    const loop = () => {
-      if (Date.now() - start > 400) stepRef.current = delta * 5;
-      onChange(Math.max(min, Math.min(parseInt(String(value)) + stepRef.current, max)));
-      timerRef.current = window.setTimeout(loop, 500);
-    };
-    timerRef.current = window.setTimeout(loop, 500);
-  }, [value, min, max, onChange]);
+  const stop = () => window.clearTimeout(timer.current);
+  useEffect(() => stop, []);
 
-  const stopRepeat = useCallback(() => {
-    clearTimeout(timerRef.current);
-    timerRef.current = 0;
-  }, []);
+  function stepButton(delta: number) {
+    return (
+      <button
+        type="button" aria-label={delta < 0 ? '减少人数上限' : '增加人数上限'}
+        disabled={delta < 0 ? value <= min : value >= max}
+        onPointerDown={event => {
+          if (event.button !== 0 || !event.isPrimary) return;
+          stop();
+          repeated.current = false;
+          let current = value;
+          const repeat = () => {
+            repeated.current = true;
+            current = clamp(current + delta);
+            onChange(current);
+            if (current > min && current < max) timer.current = window.setTimeout(repeat, 150);
+          };
+          timer.current = window.setTimeout(repeat, 500);
+        }}
+        onPointerUp={stop} onPointerCancel={stop} onPointerLeave={stop} onBlur={stop}
+        onClick={event => {
+          if (!repeated.current || event.detail === 0) onChange(clamp(value + delta));
+        }}
+        className="w-7 h-7 shrink-0 flex items-center justify-center text-gray-400 text-sm select-none disabled:opacity-50"
+      >{delta < 0 ? '-' : '+'}</button>
+    );
+  }
 
   return (
     <div className="stepper-input flex items-center rounded-lg border border-gray-600/50 bg-gray-800/60 overflow-hidden h-8">
-      <button
-        onMouseDown={() => startRepeat(-1)}
-        onMouseUp={stopRepeat}
-        onMouseLeave={stopRepeat}
-        onTouchStart={() => startRepeat(-1)}
-        onTouchEnd={stopRepeat}
-        className="w-7 h-7 shrink-0 flex items-center justify-center text-gray-400 text-sm select-none"
-      >-</button>
+      {stepButton(-1)}
       <span className="stepper-divider h-4 shrink-0 bg-gray-600/50" />
       <input
-        type="text"
-        inputMode="numeric"
-        value={value}
-        onChange={(e) => {
-          const v = parseInt(e.target.value);
-          if (!isNaN(v)) onChange(Math.max(min, Math.min(v, max)));
+        type="text" inputMode="numeric" role="spinbutton" aria-label="人数上限"
+        aria-valuemin={min} aria-valuemax={max} aria-valuenow={value}
+        value={draft ?? value}
+        onChange={event => {
+          const next = event.target.value;
+          if (!/^\d*$/.test(next)) return;
+          setDraft(next);
+          if (next) onChange(clamp(Number(next)));
         }}
-        onBlur={() => {
-          if (value < min) onChange(min);
-          if (value > max) onChange(max);
+        onBlur={() => setDraft(null)}
+        onKeyDown={event => {
+          if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+          event.preventDefault();
+          setDraft(null);
+          onChange(clamp(value + (event.key === 'ArrowUp' ? 1 : -1)));
         }}
         className="flex-1 min-w-0 h-7 text-center bg-transparent text-sm text-white outline-none"
       />
       <span className="stepper-divider h-4 shrink-0 bg-gray-600/50" />
-      <button
-        onMouseDown={() => startRepeat(1)}
-        onMouseUp={stopRepeat}
-        onMouseLeave={stopRepeat}
-        onTouchStart={() => startRepeat(1)}
-        onTouchEnd={stopRepeat}
-        className="w-7 h-7 shrink-0 flex items-center justify-center text-gray-400 text-sm select-none"
-      >+</button>
+      {stepButton(1)}
     </div>
   );
 };

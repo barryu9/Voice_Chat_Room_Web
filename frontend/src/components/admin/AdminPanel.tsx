@@ -3,6 +3,7 @@ import { useRoomStore } from '../../stores/roomStore';
 import { useAdminStore } from '../../stores/adminStore';
 import { submitAction } from '../../services/actionService';
 import { getSocket } from '../../services/socketService';
+import { Switch } from '../common/Switch';
 import { StepperInput } from '../common/StepperInput';
 import { showToast } from '../common/Toast';
 import { BanList } from './BanList';
@@ -110,30 +111,26 @@ const UserChannelSettingsPanel: React.FC = () => {
           <p className="text-sm text-white">临时频道功能</p>
           <p className="text-xs text-gray-500">允许用户自行创建临时语音频道</p>
         </div>
-        <button
-          onClick={() => save('config:user_channel_enabled', !config.userChannelEnabled, '临时频道功能已更新')}
-          className={`relative w-9 h-5 rounded-full transition-colors ${config.userChannelEnabled ? 'bg-primary-500' : 'bg-gray-600'}`}
-        >
-          <div className={`absolute top-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform ${config.userChannelEnabled ? 'translate-x-4' : 'translate-x-0.5'}`} />
-        </button>
+        <Switch label="临时频道功能" checked={config.userChannelEnabled}
+          onChange={() => save('config:user_channel_enabled', !config.userChannelEnabled, '临时频道功能已更新')} />
       </div>
 
       <div className="glass-card p-4 space-y-3">
-        <h4 className="text-sm font-medium text-gray-300">同设备最大创建数</h4>
+        <label htmlFor="setting-userChannelMaxPerDevice" className="text-sm font-medium text-gray-300">同设备最大创建数</label>
         <div className="flex items-center gap-2">
-          <input type="number" min="0" max="20" value={config.userChannelMaxPerDevice}
+          <input id="setting-userChannelMaxPerDevice" type="number" min="0" max="20" value={config.userChannelMaxPerDevice}
             onChange={(e) => useAdminStore.getState().setConfig({ ...config, userChannelMaxPerDevice: parseInt(e.target.value) || 0 })}
-            className="flex-1 bg-gray-800/60 border border-gray-600/50 rounded-lg px-3 py-1.5 text-sm text-white focus:outline-none focus:border-primary-500/50" />
+            className="min-w-0 flex-1 bg-gray-800/60 border border-gray-600/50 rounded-lg px-3 py-1.5 text-sm text-white focus:outline-none focus:border-primary-500/50" />
           <button onClick={() => save('config:user_channel_max_per_device', config.userChannelMaxPerDevice, '最大创建数已更新')} className="text-sm bg-primary-600 hover:bg-primary-500 text-white px-3 py-1.5 rounded-lg">保存</button>
         </div>
       </div>
 
       <div className="glass-card p-4 space-y-3">
-        <h4 className="text-sm font-medium text-gray-300">最大人数上限</h4>
+        <label htmlFor="setting-userChannelMaxUsers" className="text-sm font-medium text-gray-300">最大人数上限</label>
         <div className="flex items-center gap-2">
-          <input type="number" min="2" max="100" value={config.userChannelMaxUsers}
+          <input id="setting-userChannelMaxUsers" type="number" min="2" max="100" value={config.userChannelMaxUsers}
             onChange={(e) => useAdminStore.getState().setConfig({ ...config, userChannelMaxUsers: parseInt(e.target.value) || 2 })}
-            className="flex-1 bg-gray-800/60 border border-gray-600/50 rounded-lg px-3 py-1.5 text-sm text-white focus:outline-none focus:border-primary-500/50" />
+            className="min-w-0 flex-1 bg-gray-800/60 border border-gray-600/50 rounded-lg px-3 py-1.5 text-sm text-white focus:outline-none focus:border-primary-500/50" />
           <button onClick={() => save('config:user_channel_max_users', config.userChannelMaxUsers, '人数上限已更新')} className="text-sm bg-primary-600 hover:bg-primary-500 text-white px-3 py-1.5 rounded-lg">保存</button>
         </div>
       </div>
@@ -168,11 +165,11 @@ const UserChannelSettingsPanel: React.FC = () => {
       </div>
 
       <div className="glass-card p-4 space-y-3">
-        <h4 className="text-sm font-medium text-gray-300">频道名最大字数</h4>
+        <label htmlFor="setting-userChannelMaxNameLen" className="text-sm font-medium text-gray-300">频道名最大字数</label>
         <div className="flex items-center gap-2">
-          <input type="number" min="1" max="20" value={config.userChannelMaxNameLen}
+          <input id="setting-userChannelMaxNameLen" type="number" min="1" max="20" value={config.userChannelMaxNameLen}
             onChange={(e) => useAdminStore.getState().setConfig({ ...config, userChannelMaxNameLen: parseInt(e.target.value) || 1 })}
-            className="flex-1 bg-gray-800/60 border border-gray-600/50 rounded-lg px-3 py-1.5 text-sm text-white focus:outline-none focus:border-primary-500/50" />
+            className="min-w-0 flex-1 bg-gray-800/60 border border-gray-600/50 rounded-lg px-3 py-1.5 text-sm text-white focus:outline-none focus:border-primary-500/50" />
           <button onClick={() => save('config:user_channel_max_name_len', config.userChannelMaxNameLen, '频道名最大字数已更新')} className="text-sm bg-primary-600 hover:bg-primary-500 text-white px-3 py-1.5 rounded-lg">保存</button>
         </div>
       </div>
@@ -211,32 +208,24 @@ const SettingsPanel: React.FC = () => {
     <div className="space-y-4">
       <div className="glass-card p-4 flex items-center justify-between">
         <div>
-          <p className="text-sm text-white">允许多设备登录</p>
-          <p className="text-xs text-gray-500">同一设备可同时登录多个账号</p>
+          <p className="text-sm text-white">同设备多开</p>
+          <p className="text-xs text-gray-500">允许同一设备同时使用多个访客身份</p>
         </div>
-        <button
-          onClick={() => save('config:multi_login', !config.multiLogin, '多设备登录已更新')}
-          className={`relative w-9 h-5 rounded-full transition-colors ${config.multiLogin ? 'bg-primary-500' : 'bg-gray-600'}`}
-        >
-          <div className={`absolute top-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform ${config.multiLogin ? 'translate-x-4' : 'translate-x-0.5'}`} />
-        </button>
+        <Switch label="同设备多开" checked={config.multiLogin}
+          onChange={() => save('config:multi_login', !config.multiLogin, '同设备多开已更新')} />
       </div>
 
       <div className="glass-card p-4 flex items-center justify-between">
         <div>
-          <p className="text-sm text-white">随机设备ID <span className="text-[10px] text-yellow-400">(DEV)</span></p>
+          <p className="text-sm text-white">随机设备 ID <span className="text-[10px] text-yellow-400">(DEV)</span></p>
           <p className="text-xs text-gray-500">每次打开页面使用随机设备ID，便于多开测试</p>
         </div>
-        <button
-          onClick={() => {
+        <Switch label="随机设备 ID" checked={config.randomDeviceId}
+          onChange={() => {
             const next = !config.randomDeviceId;
             localStorage.setItem('vc_random_device_id', String(next));
             save('config:random_device_id', next, '随机设备ID已更新');
-          }}
-          className={`relative w-9 h-5 rounded-full transition-colors ${config.randomDeviceId ? 'bg-primary-500' : 'bg-gray-600'}`}
-        >
-          <div className={`absolute top-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform ${config.randomDeviceId ? 'translate-x-4' : 'translate-x-0.5'}`} />
-        </button>
+          }} />
       </div>
 
       <div className="glass-card p-4 flex items-center justify-between">
@@ -244,53 +233,49 @@ const SettingsPanel: React.FC = () => {
           <p className="text-sm text-white">全局变声器</p>
           <p className="text-xs text-gray-500">关闭后所有频道隐藏变声器功能</p>
         </div>
-        <button
-          onClick={() => save('config:voice_changer_enabled', !config.voiceChangerEnabled, '变声器全局开关已更新')}
-          className={`relative w-9 h-5 rounded-full transition-colors ${config.voiceChangerEnabled ? 'bg-primary-500' : 'bg-gray-600'}`}
-        >
-          <div className={`absolute top-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform ${config.voiceChangerEnabled ? 'translate-x-4' : 'translate-x-0.5'}`} />
-        </button>
+        <Switch label="全局变声器" checked={config.voiceChangerEnabled}
+          onChange={() => save('config:voice_changer_enabled', !config.voiceChangerEnabled, '变声器全局开关已更新')} />
       </div>
 
       <div className="glass-card p-4 space-y-3">
-        <h4 className="text-sm font-medium text-gray-300">封禁时长（分钟）</h4>
+        <label htmlFor="setting-banDuration" className="text-sm font-medium text-gray-300">封禁时长（分钟）</label>
         <div className="flex items-center gap-2">
-          <input type="number" min="1" value={config.banDuration}
+          <input id="setting-banDuration" type="number" min="1" value={config.banDuration}
             onChange={(e) => useAdminStore.getState().setConfig({ ...config, banDuration: parseInt(e.target.value) || 1 })}
-            className="flex-1 bg-gray-800/60 border border-gray-600/50 rounded-lg px-3 py-1.5 text-sm text-white focus:outline-none focus:border-primary-500/50" />
+            className="min-w-0 flex-1 bg-gray-800/60 border border-gray-600/50 rounded-lg px-3 py-1.5 text-sm text-white focus:outline-none focus:border-primary-500/50" />
           <button onClick={() => save('config:ban_duration', config.banDuration, '封禁时长已更新')}
             className="text-sm bg-primary-600 hover:bg-primary-500 text-white px-3 py-1.5 rounded-lg">保存</button>
         </div>
       </div>
 
       <div className="glass-card p-4 space-y-3">
-        <h4 className="text-sm font-medium text-gray-300">禁言时长（分钟）</h4>
+        <label htmlFor="setting-muteDuration" className="text-sm font-medium text-gray-300">禁言时长（分钟）</label>
         <div className="flex items-center gap-2">
-          <input type="number" min="1" value={config.muteDuration}
+          <input id="setting-muteDuration" type="number" min="1" value={config.muteDuration}
             onChange={(e) => useAdminStore.getState().setConfig({ ...config, muteDuration: parseInt(e.target.value) || 1 })}
-            className="flex-1 bg-gray-800/60 border border-gray-600/50 rounded-lg px-3 py-1.5 text-sm text-white focus:outline-none focus:border-primary-500/50" />
+            className="min-w-0 flex-1 bg-gray-800/60 border border-gray-600/50 rounded-lg px-3 py-1.5 text-sm text-white focus:outline-none focus:border-primary-500/50" />
           <button onClick={() => save('config:mute_duration', config.muteDuration, '禁言时长已更新')}
             className="text-sm bg-primary-600 hover:bg-primary-500 text-white px-3 py-1.5 rounded-lg">保存</button>
         </div>
       </div>
 
       <div className="glass-card p-4 space-y-3">
-        <h4 className="text-sm font-medium text-gray-300">踢出冷却时长（分钟）</h4>
+        <label htmlFor="setting-kickDuration" className="text-sm font-medium text-gray-300">踢出冷却时长（分钟）</label>
         <div className="flex items-center gap-2">
-          <input type="number" min="1" value={config.kickDuration}
+          <input id="setting-kickDuration" type="number" min="1" value={config.kickDuration}
             onChange={(e) => useAdminStore.getState().setConfig({ ...config, kickDuration: parseInt(e.target.value) || 1 })}
-            className="flex-1 bg-gray-800/60 border border-gray-600/50 rounded-lg px-3 py-1.5 text-sm text-white focus:outline-none focus:border-primary-500/50" />
+            className="min-w-0 flex-1 bg-gray-800/60 border border-gray-600/50 rounded-lg px-3 py-1.5 text-sm text-white focus:outline-none focus:border-primary-500/50" />
           <button onClick={() => save('config:kick_duration', config.kickDuration, '踢出冷却时长已更新')}
             className="text-sm bg-primary-600 hover:bg-primary-500 text-white px-3 py-1.5 rounded-lg">保存</button>
         </div>
       </div>
 
       <div className="glass-card p-4 space-y-3">
-        <h4 className="text-sm font-medium text-gray-300">密码错误冷却（分钟）</h4>
+        <label htmlFor="setting-pwdCooldown" className="text-sm font-medium text-gray-300">密码错误冷却（分钟）</label>
         <div className="flex items-center gap-2">
-          <input type="number" min="1" value={config.pwdCooldown}
+          <input id="setting-pwdCooldown" type="number" min="1" value={config.pwdCooldown}
             onChange={(e) => useAdminStore.getState().setConfig({ ...config, pwdCooldown: parseInt(e.target.value) || 1 })}
-            className="flex-1 bg-gray-800/60 border border-gray-600/50 rounded-lg px-3 py-1.5 text-sm text-white focus:outline-none focus:border-primary-500/50" />
+            className="min-w-0 flex-1 bg-gray-800/60 border border-gray-600/50 rounded-lg px-3 py-1.5 text-sm text-white focus:outline-none focus:border-primary-500/50" />
           <button onClick={() => save('config:pwd_retry_cooldown', config.pwdCooldown, '密码错误冷却已更新')}
             className="text-sm bg-primary-600 hover:bg-primary-500 text-white px-3 py-1.5 rounded-lg">保存</button>
         </div>
@@ -304,7 +289,8 @@ export const AdminPanel: React.FC = () => {
   const setShowPanel = useAdminStore((s) => s.setShowPanel);
   const voiceChangerGlobalEnabled = useAdminStore((s) => s.config.voiceChangerEnabled);
   const channels = useRoomStore((s) => s.channels);
-  const setChannels = useRoomStore((s) => s.setChannels);
+  const fixedChannels = channels.filter(ch => ch.type !== 'user');
+  const [reordering, setReordering] = useState(false);
   const siteName = useRoomStore((s) => s.siteName);
 
   const [tab, setTab] = useState<'channels' | 'announcement' | 'bans' | 'settings' | 'userchannels' | 'diagnostics'>('channels');
@@ -327,6 +313,7 @@ export const AdminPanel: React.FC = () => {
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [createError, setCreateError] = useState('');
+  const panelRef = useModalDialog(() => setShowPanel(false), showPanel);
   const createDialogRef = useModalDialog(() => { setShowCreate(false); setCreateError(''); }, showCreate);
   const [creating, setCreating] = useState(false);
   const [deleteRoomId, setDeleteRoomId] = useState('');
@@ -427,26 +414,26 @@ export const AdminPanel: React.FC = () => {
     setDragOverIndex(index);
   };
 
-  const handleDrop = () => {
-    if (dragIndex === null || dragOverIndex === null || dragIndex === dragOverIndex) {
-      setDragIndex(null);
-      setDragOverIndex(null);
-      return;
+  const moveChannel = async (from: number, to: number) => {
+    if (reordering || from === to || !fixedChannels[from] || !fixedChannels[to]) return;
+    const reordered = [...fixedChannels];
+    reordered.splice(to, 0, ...reordered.splice(from, 1));
+    setReordering(true);
+    try {
+      await submitAction(EVENTS.CLIENT.ADMIN_CHANNELS_REORDER, {
+        channels: reordered.map((ch, sortOrder) => ({ roomId: ch.roomId, sortOrder })),
+      }, 'admin:channels-reordered');
+      showToast('频道顺序已更新', 'success');
+    } catch (error) {
+      showToast((error as Error).message, 'error');
+    } finally {
+      setReordering(false);
     }
+  };
 
-    const reordered = [...channels];
-    const [moved] = reordered.splice(dragIndex, 1);
-    reordered.splice(dragOverIndex, 0, moved);
-
-    const updated = reordered.map((ch, i) => ({ ...ch, sortOrder: i }));
-    setChannels(updated);
-
-    getSocket()?.emit(EVENTS.CLIENT.ADMIN_CHANNELS_REORDER, {
-      channels: updated.map((ch) => ({ roomId: ch.roomId, sortOrder: ch.sortOrder })),
-    });
-
-    setDragIndex(null);
-    setDragOverIndex(null);
+  const handleDrop = () => {
+    if (dragIndex !== null && dragOverIndex !== null) void moveChannel(dragIndex, dragOverIndex);
+    handleDragEnd();
   };
 
   const handleDragEnd = () => {
@@ -496,25 +483,26 @@ export const AdminPanel: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 z-40 flex items-start justify-center pt-16 bg-black/40 backdrop-blur-sm">
-      <div className="theme-admin-panel glass-panel w-full max-w-2xl mx-4 max-h-[80vh] flex flex-col animate-in slide-in-from-top-4 fade-in isolate">
-        <div className="theme-admin-header shrink-0 backdrop-blur-xl p-5 border-b flex items-center justify-between rounded-t-2xl overflow-hidden">
-          <h2 className="theme-admin-title text-xl font-bold">管理面板</h2>
+    <div className="fixed inset-0 z-40 flex items-center sm:items-start justify-center sm:pt-[8dvh] bg-black/40 backdrop-blur-sm">
+      <div ref={panelRef} role="dialog" aria-modal="true" aria-labelledby="admin-panel-title" tabIndex={-1}
+        className="theme-admin-panel glass-panel min-w-0 w-full max-w-2xl mx-2 sm:mx-4 max-h-[calc(100dvh-1rem)] sm:max-h-[84dvh] flex flex-col animate-in slide-in-from-top-4 fade-in isolate">
+        <div className="theme-admin-header shrink-0 backdrop-blur-xl px-4 py-2 sm:p-5 border-b flex items-center justify-between rounded-t-2xl overflow-hidden">
+          <h2 id="admin-panel-title" className="theme-admin-title text-xl font-bold">管理面板</h2>
           <button
             onClick={() => setShowPanel(false)}
-            className="text-gray-400 hover:text-white text-xl leading-none transition-colors"
+            aria-label="关闭管理面板" className="h-9 w-9 rounded-lg text-gray-400 hover:text-white text-xl leading-none transition-colors"
           >
             &times;
           </button>
         </div>
 
         {/* Tabs */}
-        <div className="flex overflow-x-auto border-b border-gray-700/50 px-5 shrink-0">
+        <div role="group" aria-label="管理栏目" className="grid grid-cols-3 sm:grid-cols-6 border-b border-gray-700/50 px-2 sm:px-5 shrink-0">
           {(['channels', 'announcement', 'bans', 'settings', 'userchannels', 'diagnostics'] as const).map((t) => (
             <button
-              key={t}
+              key={t} aria-pressed={tab === t}
               onClick={() => setTab(t)}
-              className={`px-4 py-2.5 text-sm transition-all ${
+              className={`whitespace-nowrap px-1 py-2.5 text-sm transition-colors ${
                 tab === t
                   ? 'text-primary-400 border-b-2 border-primary-400'
                   : 'text-gray-500 hover:text-gray-300'
@@ -525,7 +513,7 @@ export const AdminPanel: React.FC = () => {
           ))}
         </div>
 
-        <div className="flex-1 overflow-y-auto min-h-0 p-5">
+        <div key={tab} className="flex-1 overflow-y-auto min-h-0 p-3 sm:p-5">
           {/* Channels Tab */}
           {tab === 'channels' && (
             <div className="space-y-4">
@@ -538,7 +526,7 @@ export const AdminPanel: React.FC = () => {
               </button>
 
               {/* List */}
-              {channels.filter(c => c.type !== 'user').map((ch, index) => (
+              {fixedChannels.map((ch, index) => (
                 <div
                   key={ch.roomId}
                   draggable={editRoomId !== ch.roomId}
@@ -552,10 +540,10 @@ export const AdminPanel: React.FC = () => {
                     dragOverIndex === index && dragIndex !== index ? 'border-t-2 border-primary-400' : ''
                   }`}
                 >
-                  <div className="flex items-center justify-between mb-2">
-                    <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap gap-2 items-center justify-between mb-2">
+                    <div className="min-w-0 flex items-center gap-2">
                       {editRoomId !== ch.roomId && (
-                        <button
+                        <span aria-hidden="true"
                           className="flex items-center justify-center w-5 h-6 rounded text-gray-500 hover:text-gray-300 hover:bg-white/5 cursor-grab active:cursor-grabbing transition-colors"
                           title="拖动以调整排序"
                         >
@@ -567,9 +555,9 @@ export const AdminPanel: React.FC = () => {
                             <circle cx="2" cy="10" r="1.2"/>
                             <circle cx="6" cy="10" r="1.2"/>
                           </svg>
-                        </button>
+                        </span>
                       )}
-                      <span className="text-white font-medium flex items-center gap-1">
+                      <span className="min-w-0 break-all text-white font-medium flex items-center gap-1">
                         {ch.hasPassword && (
                           <svg className="w-3 h-3 text-yellow-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
@@ -578,27 +566,27 @@ export const AdminPanel: React.FC = () => {
                         {ch.name}
                       </span>
                     </div>
-                    <span className="text-xs text-gray-500">{ch.roomId}</span>
+                    <span className="text-xs text-gray-500 break-all">{ch.roomId}</span>
                   </div>
                   {editRoomId === ch.roomId ? (
                     <div className="space-y-2">
                       <div className="flex flex-wrap gap-2 items-end">
                         <div className="flex-1 min-w-[100px]">
-                          <label className="block text-xs text-gray-400 mb-1">频道名称</label>
-                          <input value={editName} onChange={(e) => setEditName(e.target.value)} placeholder="如：大厅" className="w-full bg-gray-800/60 border border-gray-600/50 rounded-lg px-3 py-2 text-sm text-white placeholder-gray-600 focus:outline-none focus:border-primary-500/50 h-8" />
+                          <label htmlFor="editName" className="block text-xs text-gray-400 mb-1">频道名称</label>
+                          <input id="editName" value={editName} onChange={(e) => setEditName(e.target.value)} placeholder="如：大厅" className="w-full bg-gray-800/60 border border-gray-600/50 rounded-lg px-3 py-2 text-sm text-white placeholder-gray-600 focus:outline-none focus:border-primary-500/50 h-8" />
                         </div>
                         <div className="w-24">
-                          <label className="block text-xs text-gray-400 mb-1">简称</label>
-                          <input value={editNewRoomId} onChange={(e) => setEditNewRoomId(e.target.value)} placeholder="如：lobby" className="w-full bg-gray-800/60 border border-gray-600/50 rounded-lg px-3 py-2 text-sm text-white placeholder-gray-600 focus:outline-none focus:border-primary-500/50 h-8" />
+                          <label htmlFor="editNewRoomId" className="block text-xs text-gray-400 mb-1">简称</label>
+                          <input id="editNewRoomId" value={editNewRoomId} onChange={(e) => setEditNewRoomId(e.target.value)} placeholder="如：lobby" className="w-full bg-gray-800/60 border border-gray-600/50 rounded-lg px-3 py-2 text-sm text-white placeholder-gray-600 focus:outline-none focus:border-primary-500/50 h-8" />
                         </div>
                         <div className="w-28">
-                          <label className="block text-xs text-gray-400 mb-1">人数上限</label>
+                          <span className="block text-xs text-gray-400 mb-1">人数上限</span>
                           <StepperInput value={editMax} onChange={setEditMax} min={2} max={100} />
                         </div>
                         <div>
-                          <label className="block text-xs text-gray-400 mb-1">音质</label>
+                          <label htmlFor="editAudioBitrate" className="block text-xs text-gray-400 mb-1">音质</label>
                           <select
-                            value={editAudioBitrate}
+                            id="editAudioBitrate" value={editAudioBitrate}
                             onChange={(e) => setEditAudioBitrate(parseInt(e.target.value))}
                             className="w-32 bg-gray-800/60 border border-gray-600/50 rounded-lg px-2 h-8 text-sm text-white focus:outline-none focus:border-primary-500/50"
                           >
@@ -608,38 +596,41 @@ export const AdminPanel: React.FC = () => {
                           </select>
                         </div>
                         <div>
-                          <label className="block text-xs text-gray-400 mb-1">密码</label>
-                          <input value={editPassword}
+                          <label htmlFor="editPassword" className="block text-xs text-gray-400 mb-1">密码</label>
+                          <input id="editPassword" value={editPassword}
                             onFocus={() => { if (ch.hasPassword && !editPwdTouched.current) { setEditPassword(''); } }}
                             onBlur={() => { if (ch.hasPassword && editPassword === '' && !editPwdTouched.current) { setEditPassword('••••••'); } }}
                             onKeyDown={e => { if (e.key === 'Backspace' || e.key === 'Delete') editPwdTouched.current = true; }}
                             onChange={(e) => { editPwdTouched.current = true; setEditPassword(e.target.value); }}
-                            type="text" placeholder={ch.hasPassword ? '' : '4-16位（可选）'} maxLength={16} className="w-32 bg-gray-800/60 border border-gray-600/50 rounded-lg px-3 py-2 text-sm text-white placeholder-gray-600 focus:outline-none focus:border-primary-500/50 h-8" />
+                            type="password" autoComplete="new-password" placeholder={ch.hasPassword ? '' : '4-16位（可选）'} maxLength={16} className="w-32 bg-gray-800/60 border border-gray-600/50 rounded-lg px-3 py-2 text-sm text-white placeholder-gray-600 focus:outline-none focus:border-primary-500/50 h-8" />
                         </div>
                       </div>
                       <div className="flex items-center gap-2 ml-1">
                          <span className={`text-xs ${voiceChangerGlobalEnabled ? 'text-gray-400' : 'text-gray-600'}`}>允许变声器</span>
-                        <button
-                          onClick={voiceChangerGlobalEnabled ? () => setEditVoiceChangerEnabled(!editVoiceChangerEnabled) : undefined}
-                          className={`relative w-9 h-5 rounded-full transition-colors ${editVoiceChangerEnabled ? 'bg-primary-500' : 'bg-gray-600'} ${!voiceChangerGlobalEnabled ? 'opacity-40 cursor-not-allowed' : ''}`}
-                        >
-                          <div className={`absolute top-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform ${editVoiceChangerEnabled ? 'translate-x-4' : 'translate-x-0.5'}`} />
-                        </button>
+                        <Switch label="允许变声器" checked={editVoiceChangerEnabled} disabled={!voiceChangerGlobalEnabled} onChange={setEditVoiceChangerEnabled} />
                       </div>
-                      {editError && <p className="text-red-400 text-xs">{editError}</p>}
+                      {editError && <p role="alert" className="text-red-400 text-xs">{editError}</p>}
                       <div className="flex justify-end gap-2">
                         <button onClick={() => { setEditRoomId(''); setEditError(''); }} className="bg-gray-600 hover:bg-gray-500 text-white text-sm px-3 py-1.5 rounded-lg">取消</button>
                         <button onClick={handleUpdate} className="bg-primary-600 hover:bg-primary-500 text-white text-sm px-3 py-1.5 rounded-lg">保存</button>
                       </div>
                     </div>
                   ) : (
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="text-sm text-gray-400">上限: {ch.maxUsers}</span>
                       <span className="text-xs text-gray-500">{getAudioQualityLabel(ch.audioBitrate ?? 32)}</span>
-                      <div className="flex-1" />
-                      <button onClick={() => { setEditRoomId(ch.roomId); setEditNewRoomId(ch.roomId); setEditName(ch.name); setEditMax(ch.maxUsers); setEditAudioBitrate(ch.audioBitrate ?? 32); setEditPassword(ch.hasPassword ? '••••••' : ''); editPwdTouched.current = false; setEditVoiceChangerEnabled(ch.voiceChangerEnabled ?? true); setEditError(''); }} className="text-sm text-primary-400 hover:text-primary-300">编辑</button>
+                      <div className="basis-full sm:basis-0 sm:flex-1" />
+                      <div className="flex gap-1 mr-auto sm:mr-0">
+                        <button type="button" className="w-7 h-7 rounded text-gray-400 disabled:opacity-40"
+                          disabled={reordering || index === 0} aria-label={`上移${ch.name}`} title="上移"
+                          onClick={() => moveChannel(index, index - 1)}>↑</button>
+                        <button type="button" className="w-7 h-7 rounded text-gray-400 disabled:opacity-40"
+                          disabled={reordering || index === fixedChannels.length - 1} aria-label={`下移${ch.name}`} title="下移"
+                          onClick={() => moveChannel(index, index + 1)}>↓</button>
+                      </div>
+                      <button onClick={() => { setEditRoomId(ch.roomId); setEditNewRoomId(ch.roomId); setEditName(ch.name); setEditMax(ch.maxUsers); setEditAudioBitrate(ch.audioBitrate ?? 32); setEditPassword(ch.hasPassword ? '••••••' : ''); editPwdTouched.current = false; setEditVoiceChangerEnabled(ch.voiceChangerEnabled ?? true); setEditError(''); }} className="min-h-7 px-1 text-sm text-primary-400 hover:text-primary-300">编辑</button>
                       {!ch.isDefault && (
-                        <button onClick={() => handleDelete(ch.roomId)} className="text-sm text-red-400 hover:text-red-300">删除</button>
+                        <button onClick={() => handleDelete(ch.roomId)} className="min-h-7 px-1 text-sm text-red-400 hover:text-red-300">删除</button>
                       )}
                     </div>
                   )}
@@ -652,37 +643,37 @@ export const AdminPanel: React.FC = () => {
           {tab === 'announcement' && (
             <div className="space-y-4">
               <div className="glass-card p-4 space-y-3">
-                <h4 className="text-sm font-medium text-gray-300">站点名称</h4>
+                <label htmlFor="setting-siteNameText" className="text-sm font-medium text-gray-300">站点名称</label>
                 <div className="flex gap-2">
-                  <input value={siteNameText} onChange={(e) => setSiteNameText(e.target.value)} placeholder="站点名称" className="flex-1 bg-gray-800/60 border border-gray-600/50 rounded-lg px-3 py-2 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-primary-500/50" />
+                  <input id="setting-siteNameText" value={siteNameText} onChange={(e) => setSiteNameText(e.target.value)} placeholder="站点名称" className="min-w-0 flex-1 bg-gray-800/60 border border-gray-600/50 rounded-lg px-3 py-2 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-primary-500/50" />
                   <button onClick={handleSiteName} className="bg-primary-600 hover:bg-primary-500 text-white text-sm px-4 py-2 rounded-lg transition-all">更新</button>
                 </div>
               </div>
 
               <div className="glass-card p-4 space-y-3">
-                <h4 className="text-sm font-medium text-gray-300">版本号</h4>
+                <label htmlFor="setting-versionText" className="text-sm font-medium text-gray-300">版本号</label>
                 <div className="flex gap-2">
-                  <input value={versionText} onChange={(e) => setVersionText(e.target.value)} placeholder="例: 2026.05.24.v1" className="flex-1 bg-gray-800/60 border border-gray-600/50 rounded-lg px-3 py-2 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-primary-500/50" />
+                  <input id="setting-versionText" value={versionText} onChange={(e) => setVersionText(e.target.value)} placeholder="例: 2026.05.24.v1" className="min-w-0 flex-1 bg-gray-800/60 border border-gray-600/50 rounded-lg px-3 py-2 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-primary-500/50" />
                   <button onClick={handleVersion} className="bg-primary-600 hover:bg-primary-500 text-white text-sm px-4 py-2 rounded-lg transition-all">更新</button>
                 </div>
               </div>
 
               <div className="glass-card p-4 space-y-3">
-                <h4 className="text-sm font-medium text-gray-300">登录页底部公告</h4>
+                <label htmlFor="setting-footerText" className="text-sm font-medium text-gray-300">登录页底部公告</label>
                 <div className="flex gap-2">
-                  <input value={footerText} onChange={(e) => setFooterText(e.target.value)} placeholder="输入登录页底部公告文字" className="flex-1 bg-gray-800/60 border border-gray-600/50 rounded-lg px-3 py-2 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-primary-500/50" />
+                  <input id="setting-footerText" value={footerText} onChange={(e) => setFooterText(e.target.value)} placeholder="输入登录页底部公告文字" className="min-w-0 flex-1 bg-gray-800/60 border border-gray-600/50 rounded-lg px-3 py-2 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-primary-500/50" />
                   <button onClick={handleFooterText} className="bg-primary-600 hover:bg-primary-500 text-white text-sm px-4 py-2 rounded-lg transition-all">更新</button>
                 </div>
               </div>
 
               <div className="glass-card p-4 space-y-3">
-                <h4 className="text-sm font-medium text-gray-300">发布新公告</h4>
+                <label htmlFor="setting-announcementText" className="text-sm font-medium text-gray-300">发布新公告</label>
                 <div className="flex gap-2">
-                  <input
+                  <input id="setting-announcementText"
                     value={announcementText}
                     onChange={(e) => setAnnouncementText(e.target.value)}
                     placeholder="输入公告内容..."
-                    className="flex-1 bg-gray-800/60 border border-gray-600/50 rounded-lg px-3 py-2 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-primary-500/50"
+                    className="min-w-0 flex-1 bg-gray-800/60 border border-gray-600/50 rounded-lg px-3 py-2 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-primary-500/50"
                   />
                   <button onClick={handleAnnouncement} className="bg-primary-600 hover:bg-primary-500 text-white text-sm px-4 py-2 rounded-lg transition-all">发布</button>
                 </div>
@@ -742,39 +733,34 @@ export const AdminPanel: React.FC = () => {
                 <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="如：大厅" maxLength={20} className="w-full bg-gray-800/60 border border-gray-600/50 rounded-lg px-3 py-2 mt-1 text-sm text-white placeholder-gray-600 focus:outline-none focus:border-primary-500/50 h-8" />
               </label>
               <div className="flex gap-2">
-                <label className="flex-1">
+                <label className="min-w-0 flex-1">
                   <span className="text-xs text-gray-400">简称（可选）</span>
                   <input value={newRoomId} onChange={(e) => setNewRoomId(e.target.value)} placeholder="如：lobby" maxLength={16} className="w-full bg-gray-800/60 border border-gray-600/50 rounded-lg px-3 py-2 mt-1 text-sm text-white placeholder-gray-600 focus:outline-none focus:border-primary-500/50 h-8" />
                 </label>
-                <label className="w-32">
+                <div className="min-w-0 w-32">
                   <span className="text-xs text-gray-400">人数上限</span>
                   <div className="mt-1">
                     <StepperInput value={newMax} onChange={setNewMax} min={2} max={100} />
                   </div>
-                </label>
+                </div>
               </div>
               <div className="flex gap-2">
-                <label className="flex-1">
+                <label className="min-w-0 flex-1">
                   <span className="text-xs text-gray-400">音质</span>
                   <select value={newAudioBitrate} onChange={(e) => setNewAudioBitrate(parseInt(e.target.value))} className="w-full bg-gray-800/60 border border-gray-600/50 rounded-lg px-2 h-8 mt-1 text-sm text-white focus:outline-none focus:border-primary-500/50">
                     {AUDIO_QUALITY_TIERS.map((t) => (<option key={t.value} value={t.value}>{t.label} {t.desc}</option>))}
                   </select>
                 </label>
-                <label className="flex-1">
+                <label className="min-w-0 flex-1">
                   <span className="text-xs text-gray-400">密码（可选）</span>
-                  <input value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="4-16位" maxLength={16} className="w-full bg-gray-800/60 border border-gray-600/50 rounded-lg px-3 py-2 mt-1 text-sm text-white placeholder-gray-600 focus:outline-none focus:border-primary-500/50 h-8" />
+                  <input type="password" autoComplete="new-password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="4-16位" maxLength={16} className="w-full bg-gray-800/60 border border-gray-600/50 rounded-lg px-3 py-2 mt-1 text-sm text-white placeholder-gray-600 focus:outline-none focus:border-primary-500/50 h-8" />
                 </label>
               </div>
               <div className="flex items-center justify-between">
                 <span className={`text-xs ${voiceChangerGlobalEnabled ? 'text-gray-400' : 'text-gray-600'}`}>允许变声器</span>
-                <button
-                  onClick={voiceChangerGlobalEnabled ? () => setNewVoiceChangerEnabled(!newVoiceChangerEnabled) : undefined}
-                  className={`relative w-9 h-5 rounded-full transition-colors ${newVoiceChangerEnabled ? 'bg-primary-500' : 'bg-gray-600'} ${!voiceChangerGlobalEnabled ? 'opacity-40 cursor-not-allowed' : ''}`}
-                >
-                  <div className={`absolute top-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform ${newVoiceChangerEnabled ? 'translate-x-4' : 'translate-x-0.5'}`} />
-                </button>
+                <Switch label="允许变声器" checked={newVoiceChangerEnabled} disabled={!voiceChangerGlobalEnabled} onChange={setNewVoiceChangerEnabled} />
               </div>
-              {createError && <p className="text-red-400 text-xs">{createError}</p>}
+              {createError && <p role="alert" className="text-red-400 text-xs">{createError}</p>}
               <div className="flex gap-2 pt-2">
                 <button onClick={() => { setShowCreate(false); setCreateError(''); }} className="flex-1 bg-gray-700 hover:bg-gray-600 text-white text-sm py-2.5 rounded-xl" disabled={creating}>取消</button>
                 <button onClick={handleCreate} disabled={!newName.trim() || creating} className="flex-1 bg-primary-600 hover:bg-primary-500 disabled:bg-gray-700 disabled:text-gray-500 text-white text-sm py-2.5 rounded-xl">{creating ? '创建中...' : '创建'}</button>

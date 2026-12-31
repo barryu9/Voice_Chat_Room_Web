@@ -103,7 +103,7 @@ export const ChannelCard: React.FC<ChannelCardProps> = ({
         onClick={(e) => { e.stopPropagation(); handleClick(); }}
         disabled={disabled}
         className="absolute bottom-3 right-3 w-10 h-10 flex items-center justify-center rounded-full bg-primary-600 hover:bg-primary-500 disabled:from-gray-700 disabled:to-gray-700 disabled:text-gray-500 text-white transition-all active:scale-95"
-        title="加入"
+        title="加入" aria-label={`加入${channel.name}`}
       >
         <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14 5l7 7m0 0l-7 7m7-7H3" />

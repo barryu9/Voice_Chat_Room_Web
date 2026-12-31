@@ -58,7 +58,7 @@ export const PreferencesModal: React.FC<PreferencesModalProps> = ({ onClose }) =
             <button
               type="button"
               onClick={toggleAll}
-              className="text-[10px] text-primary-400 transition-colors hover:text-primary-300"
+              className="min-h-7 text-xs text-primary-400 transition-colors hover:text-primary-300"
             >
               {allOn ? '全部关闭' : '全部开启'}
             </button>

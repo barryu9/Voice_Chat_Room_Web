@@ -14,6 +14,7 @@ import { AdminLogin } from '../admin/AdminLogin';
 import { Announcement } from '../common/Announcement';
 import { showToast } from '../common/Toast';
 import { TechBackground } from '../common/TechBackground';
+import { MobileMembersButton } from '../common/OnlineMembersPanel';
 import { SettingsPanel } from '../common/SettingsPanel';
 import { useInstallPrompt } from '../../hooks/useInstallPrompt';
 import { ChannelPasswordModal } from './ChannelPasswordModal';
@@ -28,7 +29,6 @@ export const Lobby: React.FC = () => {
   const currentRoom = useUserStore((s) => s.currentRoom);
   const userId = useUserStore((s) => s.userId);
   const nickname = useUserStore((s) => s.nickname);
-  const deviceId = useUserStore((s) => s.deviceId);
   const setNickname = useUserStore((s) => s.setNickname);
   const logout = useUserStore((s) => s.logout);
   const announcement = useRoomStore((s) => s.notification);
@@ -191,25 +191,22 @@ export const Lobby: React.FC = () => {
             {connectionState === 'failed' && '服务器连接失败，请刷新页面重试'}
           </div>
         )}
-        <header className="flex items-start justify-between mb-6">
-          <div>
-            <h1 className="theme-brand-title text-3xl font-bold bg-gradient-to-r from-primary-400 to-primary-600 bg-clip-text text-transparent">
-              {siteName}
-            </h1>
-            <p className="text-gray-500 text-sm mt-1 flex items-center gap-2">
-              已登录: <span className="text-gray-300">{nickname}</span>
-              {import.meta.env.DEV && (
-                <span className="text-[10px] text-gray-600">uid:{userId?.slice(0,6)} did:{deviceId?.slice(0,8)}</span>
-              )}
-              <button
-                onClick={handleStartEditNickname}
-                className="text-xs text-primary-400 hover:text-primary-300 transition-colors"
-              >
-                编辑
-              </button>
-            </p>
-          </div>
-          <div className="flex gap-3">
+        <header className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 mb-6">
+          <h1 className="theme-brand-title break-words text-xl sm:text-3xl font-bold bg-gradient-to-r from-primary-400 to-primary-600 bg-clip-text text-transparent">
+            {siteName}
+          </h1>
+          <p className="col-span-2 sm:col-span-1 row-start-2 text-gray-500 text-sm flex items-center gap-2">
+            <span className="shrink-0">已登录</span>
+            <span className="text-gray-300 truncate" title={nickname}>{nickname}</span>
+            <button
+              onClick={handleStartEditNickname}
+              className="shrink-0 min-h-8 px-1 text-sm text-primary-400 hover:text-primary-300 transition-colors" title="编辑昵称"
+            >
+              编辑
+            </button>
+            <MobileMembersButton />
+          </p>
+          <div className="col-start-2 row-start-1 sm:row-span-2 flex gap-1.5 sm:gap-3 self-start">
             <SettingsPanel />
             {isSupported && !isInstalled && (
               <button
@@ -279,12 +276,12 @@ export const Lobby: React.FC = () => {
             {adminConfig.userChannelEnabled && (
             <>
             <hr className="border-gray-700/30 mb-6" />
-            <div className="mb-4 flex items-center justify-between">
+            <div className="mb-4 flex items-center gap-2 justify-between">
               <div>
                 <h2 className="text-xl font-semibold text-white mb-1">临时频道</h2>
                 <p className="text-gray-500 text-sm">临时频道，无人时自动删除</p>
               </div>
-              <button onClick={() => setShowCreateModal(true)} className="bg-primary-600 hover:bg-primary-500 text-white text-sm px-4 py-2 rounded-lg transition-all">
+              <button onClick={() => setShowCreateModal(true)} className="shrink-0 bg-primary-600 hover:bg-primary-500 text-white text-sm px-4 py-2 rounded-lg transition-all">
                 + 创建频道
               </button>
             </div>
@@ -319,13 +316,13 @@ export const Lobby: React.FC = () => {
               maxLength={16}
               placeholder="输入新昵称"
               className="w-full bg-gray-800/60 border border-gray-600/50 rounded-xl px-4 py-2.5 text-white placeholder-gray-500 focus:outline-none focus:border-primary-500/50 mb-4"
-              autoFocus
+              data-autofocus aria-label="新昵称"
               onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing) return;
                 if (e.key === 'Enter') handleSaveNickname();
-                if (e.key === 'Escape') setEditingNickname(false);
               }}
             />
-            {editError && <p className="text-red-400 text-xs mb-4 -mt-2">{editError}</p>}
+            {editError && <p role="alert" className="text-red-400 text-xs mb-4 -mt-2">{editError}</p>}
             <div className="flex gap-2 pt-1">
               <button onClick={() => setEditingNickname(false)} className="flex-1 bg-gray-700 hover:bg-gray-600 text-white text-sm py-2.5 rounded-xl transition-all">取消</button>
               <button disabled={savingNickname} onClick={handleSaveNickname} className="flex-1 bg-primary-600 hover:bg-primary-500 disabled:opacity-50 text-white text-sm py-2.5 rounded-xl transition-all">保存</button>

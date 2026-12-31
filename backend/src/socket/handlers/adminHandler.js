@@ -417,6 +417,7 @@ function handleAdminEvents(socket, io) {
 
     const { reorderChannels } = require('../../services/channelService');
     await reorderChannels(channels);
+    socket.emit('admin:channels-reordered', { success: true });
 
     const { getAllChannels } = require('../../services/channelService');
     const { getRooms } = require('../../mediasoup/roomManager');

@@ -16,7 +16,7 @@ export const RemoteVolume: React.FC<RemoteVolumeProps> = ({ deviceId, userId }) 
       <input
         type="range"
         min="0"
-        aria-label="成员音量"
+        aria-label="成员音量" aria-valuetext={`${Math.round(value * 100)}%`}
         max="1"
         step="0.05"
         value={value}

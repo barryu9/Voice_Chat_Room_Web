@@ -156,14 +156,16 @@ async function getSetting(key) {
 }
 
 async function reorderChannels(items) {
-  if (!items.every(item => typeof item?.roomId === 'string' && Number.isSafeInteger(item.sortOrder))) {
+  const ids = await Channel.distinct('roomId', { type: { $ne: 'user' } });
+  const remaining = new Set(ids);
+  if (items.length !== ids.length ||
+      !items.every((item, index) => item?.sortOrder === index && remaining.delete(item.roomId))) {
     throw new Error('频道排序无效');
   }
-  await Promise.all(
-    items.map(({ roomId, sortOrder }) =>
-      Channel.updateOne({ roomId }, { $set: { sortOrder } })
-    )
-  );
+  if (!items.length) return;
+  await Channel.bulkWrite(items.map(({ roomId, sortOrder }) => ({
+    updateOne: { filter: { roomId, type: { $ne: 'user' } }, update: { $set: { sortOrder } } },
+  })));
 }
 
 async function createUserChannel(data) {

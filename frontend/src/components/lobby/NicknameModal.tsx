@@ -83,21 +83,21 @@ export const NicknameModal: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center">
+    <div className="fixed inset-0 z-[60] flex overflow-y-auto py-4">
       <TechBackground />
 
-      <div className="relative w-full max-w-md mx-4">
-        <div className="glass-panel p-8 animate-in zoom-in-95 fade-in duration-300">
-          <h2 className="text-2xl font-bold text-center mb-1 text-white">欢迎来到</h2>
+      <div className="relative w-full max-w-md m-auto px-4">
+        <div className="glass-panel p-5 sm:p-8 animate-in zoom-in-95 fade-in duration-300">
+          <h1 className="text-2xl font-bold text-center mb-1 text-white">欢迎来到</h1>
           <p className="theme-brand-title text-center mb-2 text-lg bg-gradient-to-r from-primary-400 to-primary-600 bg-clip-text text-transparent font-semibold">
             {siteName}
           </p>
-          <p className="text-gray-500 text-center mb-6 text-sm">输入昵称开始聊天</p>
+          <label htmlFor="guest-nickname" className="block text-gray-500 text-center mb-4 text-sm">输入昵称开始聊天</label>
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
               <input
-                type="text"
+                id="guest-nickname" type="text" autoComplete="nickname"
                 value={nickname}
                 onChange={(e) => { setNickname(e.target.value); setError(''); }}
                 placeholder="输入你的昵称..."
@@ -106,11 +106,11 @@ export const NicknameModal: React.FC = () => {
                 autoFocus
               />
               {error && !isLoginError && (
-                <p className="text-red-400 text-xs mt-1.5">{error}</p>
+                <p role="alert" className="text-red-400 text-xs mt-1.5">{error}</p>
               )}
             </div>
 
-            <div className={`flex items-center gap-2 text-xs ${statusColor} justify-center`}>
+            <div role="status" className={`flex items-center gap-2 text-xs ${statusColor} justify-center`}>
               <span className={connectionState === 'reconnecting' || connectionState === 'connecting' ? 'animate-spin inline-block' : ''}>
                 {statusIcon}
               </span>
@@ -145,7 +145,7 @@ export const NicknameModal: React.FC = () => {
           <button
             type="button"
             onClick={() => setShowPreferences(true)}
-            className="text-xs text-primary-400 transition-colors hover:text-primary-300"
+            className="min-h-9 px-2 text-sm text-primary-400 transition-colors hover:text-primary-300"
           >
             偏好设置
           </button>

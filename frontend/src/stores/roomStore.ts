@@ -8,6 +8,7 @@ interface RoomState {
   roomUsers: Map<string, UserInfo>;
   onlineUsers: OnlineUser[];
   onlineSidebarOpen: boolean;
+  mobileMembersOpen: boolean;
   activityLogs: { id: string; message: string; time: number }[];
   emojis: Map<string, { value: string; sentAt: number }>;
   userCount: number;
@@ -27,6 +28,7 @@ interface RoomState {
   updateChannel: (roomId: string, updates: Partial<Channel>) => void;
   setRoomUsers: (users: UserInfo[]) => void;
   setOnlineUsers: (users: OnlineUser[]) => void;
+  setMobileMembersOpen: (open: boolean) => void;
   setOnlineSidebarOpen: (open: boolean) => void;
   addActivityLog: (message: string) => void;
   clearActivityLogs: () => void;
@@ -52,6 +54,7 @@ export const useRoomStore = create<RoomState>((set) => ({
   roomUsers: new Map(),
   onlineUsers: [],
   onlineSidebarOpen: true,
+  mobileMembersOpen: false,
   activityLogs: [],
   emojis: new Map(),
   userCount: 0,
@@ -82,6 +85,7 @@ export const useRoomStore = create<RoomState>((set) => ({
     set({ roomUsers: new Map(users.map((u) => [u.userId, u])), userCount: users.length,
       activeSpeakers: new Map(), peerLatencies: new Map() }),
   setOnlineUsers: (users) => set({ onlineUsers: users }),
+  setMobileMembersOpen: (mobileMembersOpen) => set({ mobileMembersOpen }),
   setOnlineSidebarOpen: (onlineSidebarOpen) => set({ onlineSidebarOpen }),
   addActivityLog: (message) => set((s) => ({ activityLogs: [...s.activityLogs, { id: `${Date.now()}-${Math.random()}`, message, time: Date.now() }].slice(-80) })),
   clearActivityLogs: () => set({ activityLogs: [], emojis: new Map() }),

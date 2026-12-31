@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { submitAction } from '../../services/actionService';
 import { AUDIO_QUALITY_TIERS } from '../../utils/constants';
+import { Switch } from '../common/Switch';
 import { StepperInput } from '../common/StepperInput';
 import { showToast } from '../common/Toast';
 import { useModalDialog } from '../../hooks/useModalDialog';
@@ -65,10 +66,10 @@ export const EditUserChannelModal: React.FC<Props> = ({ channel, maxNameLen, max
             <input ref={inputRef} value={name} onChange={(e) => { setName(e.target.value); setError(''); }} maxLength={maxNameLen} className="w-full bg-gray-800/60 border border-gray-600/50 rounded-lg px-3 py-2 text-sm text-white placeholder-gray-600 focus:outline-none focus:border-primary-500/50 h-8" />
           </label>
           <div className="grid grid-cols-2 gap-3">
-            <label className="block space-y-1.5">
+            <div className="min-w-0 space-y-1.5">
               <span className="text-xs text-gray-400">人数上限</span>
               <StepperInput value={max} onChange={setMax} min={2} max={maxUsers} />
-            </label>
+            </div>
             <label className="block space-y-1.5">
               <span className="text-xs text-gray-400">音质</span>
               <select value={bitrate} onChange={(e) => setBitrate(parseInt(e.target.value))} className="w-full bg-gray-800/60 border border-gray-600/50 rounded-lg px-2 h-8 text-sm text-white focus:outline-none focus:border-primary-500/50">
@@ -80,7 +81,7 @@ export const EditUserChannelModal: React.FC<Props> = ({ channel, maxNameLen, max
           </div>
           <label className="block space-y-1.5">
             <span className="text-xs text-gray-400">密码（留空清除密码）</span>
-            <input type="text" value={pwd}
+            <input type="password" autoComplete="new-password" value={pwd}
               onFocus={() => { if (hasPwd && !pwdTouched.current) { setPwd(''); } }}
               onBlur={() => { if (hasPwd && pwd === '' && !pwdTouched.current) { setPwd('••••••'); } }}
               onKeyDown={e => { if (e.key === 'Backspace' || e.key === 'Delete') pwdTouched.current = true; }}
@@ -91,14 +92,9 @@ export const EditUserChannelModal: React.FC<Props> = ({ channel, maxNameLen, max
           </label>
           <div className="flex items-center justify-between">
             <span className={`text-xs ${voiceChangerGlobalEnabled ? 'text-gray-400' : 'text-gray-600'}`}>允许变声器</span>
-            <button
-              onClick={voiceChangerGlobalEnabled ? () => setVcEnabled(!vcEnabled) : undefined}
-              className={`relative w-9 h-5 rounded-full transition-colors ${vcEnabled ? 'bg-primary-500' : 'bg-gray-600'} ${!voiceChangerGlobalEnabled ? 'opacity-40 cursor-not-allowed' : ''}`}
-            >
-              <div className={`absolute top-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform ${vcEnabled ? 'translate-x-4' : 'translate-x-0.5'}`} />
-            </button>
+            <Switch label="允许变声器" checked={vcEnabled} disabled={!voiceChangerGlobalEnabled} onChange={setVcEnabled} />
           </div>
-          {error && <p className="text-red-400 text-xs">{error}</p>}
+          {error && <p role="alert" className="text-red-400 text-xs">{error}</p>}
           <div className="flex gap-2 pt-2">
             <button onClick={onClose} disabled={saving} className="flex-1 bg-gray-700 hover:bg-gray-600 disabled:bg-gray-800 text-white text-sm py-2.5 rounded-xl">取消</button>
             <button onClick={handleSave} disabled={!name.trim() || saving} className="flex-1 bg-primary-600 hover:bg-primary-500 disabled:bg-gray-700 disabled:text-gray-400 text-white text-sm py-2.5 rounded-xl">{saving ? '保存中...' : '保存'}</button>

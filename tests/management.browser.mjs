@@ -60,6 +60,13 @@ try {
   await button(admin, '确认').click();
   await admin.getByTitle('管理面板').click();
   assert.equal(await admin.evaluate(() => localStorage.getItem('vc_admin_pass')), null);
+  const firstChannel = guest.getByTitle('加入', { exact: true }).first();
+  assert.equal(await firstChannel.getAttribute('aria-label'), '加入大厅');
+  await button(admin, '下移大厅').press('Enter');
+  await admin.getByText('频道顺序已更新', { exact: true }).waitFor();
+  await guest.waitForFunction(() => document.querySelector('[title="加入"]')?.getAttribute('aria-label') === '加入音乐频道');
+  await button(admin, '上移大厅').click();
+  await guest.waitForFunction(() => document.querySelector('[title="加入"]')?.getAttribute('aria-label') === '加入大厅');
   await button(admin, '诊断').click();
   await admin.getByText(/Mediasoup Worker/).waitFor();
   await admin.getByText(/UDP 0 · TCP 0/).waitFor();
@@ -69,7 +76,7 @@ try {
   await title.fill('联调聊天室');
   await button(admin, '更新').first().click();
   await guest.waitForFunction(() => document.title.includes('联调聊天室'));
-  await button(admin, '×').click();
+  await button(admin, '关闭管理面板').click();
 
   await button(owner, '+ 创建频道').click();
   await owner.getByPlaceholder('输入频道名').fill('试听频道');
@@ -117,7 +124,7 @@ try {
   await button(admin, '解封').click();
   await admin.getByText('已解除封禁', { exact: true }).waitFor();
   await admin.getByText('暂无封禁记录').waitFor();
-  await button(admin, '×').click();
+  await button(admin, '关闭管理面板').click();
   await button(guest, '重新登录').click();
   await guest.getByTitle('退出登录').waitFor();
   assert.equal(await device(), guestId);

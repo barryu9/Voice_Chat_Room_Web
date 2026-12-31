@@ -32,7 +32,7 @@ export const ChannelPasswordModal: React.FC<Props> = ({ channelName, onSubmit, o
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter') handleEnter();
+    if (!e.nativeEvent.isComposing && e.key === 'Enter') handleEnter();
   };
 
   return (
@@ -43,7 +43,7 @@ export const ChannelPasswordModal: React.FC<Props> = ({ channelName, onSubmit, o
 
         <input
           ref={inputRef}
-          type="password"
+          type="password" aria-label="频道密码"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           onKeyDown={handleKeyDown}
@@ -52,7 +52,7 @@ export const ChannelPasswordModal: React.FC<Props> = ({ channelName, onSubmit, o
           autoComplete="off"
           className="w-full bg-gray-800/60 border border-gray-600/50 rounded-xl px-4 py-2.5 text-white placeholder-gray-500 focus:outline-none focus:border-primary-500/50 mb-2"
         />
-        {localError && <p className="text-red-400 text-xs mb-3">{localError}</p>}
+        {localError && <p role="alert" className="text-red-400 text-xs mb-3">{localError}</p>}
 
         <div className="flex gap-2 mt-2">
           <button onClick={onClose} className="flex-1 bg-gray-700 hover:bg-gray-600 text-white text-sm py-2.5 rounded-xl transition-all">取消</button>

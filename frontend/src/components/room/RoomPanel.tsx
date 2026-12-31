@@ -22,6 +22,7 @@ import { AudioControls } from '../audio/AudioControls';
 import { showToast } from '../common/Toast';
 import { Announcement } from '../common/Announcement';
 import { TechBackground } from '../common/TechBackground';
+import { MobileMembersButton } from '../common/OnlineMembersPanel';
 import { SettingsPanel } from '../common/SettingsPanel';
 import { EditUserChannelModal } from '../lobby/EditUserChannelModal';
 import { LatencyIndicator } from './LatencyIndicator';
@@ -76,6 +77,27 @@ export const RoomPanel: React.FC = () => {
   const [showVoicePreview, setShowVoicePreview] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
   const [showMobileActions, setShowMobileActions] = useState(false);
+  const actionsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!showMobileActions) return;
+    const outside = (event: Event) => {
+      if (document.querySelector('[aria-modal="true"]') || actionsRef.current?.contains(event.target as Node)) return;
+      setShowMobileActions(false);
+    };
+    const close = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('[aria-modal="true"]')) return;
+      setShowMobileActions(false);
+      actionsRef.current?.querySelector('button')?.focus();
+    };
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('focusin', outside);
+    document.addEventListener('keydown', close);
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('focusin', outside);
+      document.removeEventListener('keydown', close);
+    };
+  }, [showMobileActions]);
   const shareDialogRef = useModalDialog(() => setShowShareModal(false), showShareModal);
   const { countdown: testCountdown, recording: testRecording, playing: testPlaying, record: recordTest,
     play: playTest, reset: resetTest, error: testError } = useVoicePreview();
@@ -393,8 +415,8 @@ export const RoomPanel: React.FC = () => {
     <div className="min-h-[100dvh] relative">
       <TechBackground />
       <div className="max-w-6xl mx-auto px-4 pt-6 pb-[calc(7.5rem+env(safe-area-inset-bottom))] sm:pb-6 relative z-10">
-        <header className="relative flex items-start justify-between mb-6">
-          <div>
+        <header className="relative flex items-start justify-between gap-2 mb-6">
+          <div className="min-w-0 break-all">
             <h1 className="text-2xl font-bold text-white flex items-center gap-1.5 flex-wrap mb-1">
               {currentChannel?.hasPassword && (
                 <svg className="w-5 h-5 text-yellow-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -420,7 +442,8 @@ export const RoomPanel: React.FC = () => {
               </span>
             </p>
           </div>
-          <div className="hidden sm:flex items-center gap-3">
+          <MobileMembersButton />
+          <div className="hidden sm:flex items-center gap-3 shrink-0">
             {isCreator && (
               <button onClick={() => setShowEditModal(true)} className="text-gray-500 hover:text-gray-300 transition-colors p-1" title="编辑频道">
                 <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -447,8 +470,8 @@ export const RoomPanel: React.FC = () => {
               </svg>
             </button>
           </div>
-          <div className="sm:hidden">
-            <button type="button" onClick={() => setShowMobileActions((value) => !value)} className="rounded-lg bg-white/5 p-2 text-gray-400 transition-colors hover:bg-white/10 hover:text-white" title="频道菜单">
+          <div ref={actionsRef} className="sm:hidden shrink-0">
+            <button type="button" aria-expanded={showMobileActions} onClick={() => setShowMobileActions((value) => !value)} className="rounded-lg bg-white/5 p-2 text-gray-400 transition-colors hover:bg-white/10 hover:text-white" title="频道菜单">
               <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" /></svg>
             </button>
             {showMobileActions && <div className="glass-panel absolute right-0 top-11 z-50 flex min-w-36 flex-col gap-1 p-2">
@@ -621,7 +644,7 @@ export const RoomPanel: React.FC = () => {
               readOnly
               value={`${window.location.origin}/?channel=${currentRoom}`}
               className="w-full bg-gray-800/60 border border-gray-600/50 rounded-lg px-3 py-2 text-sm text-white focus:outline-none"
-              autoFocus
+              data-autofocus aria-label="频道分享链接"
               onFocus={(e) => e.target.select()}
             />
           </div>

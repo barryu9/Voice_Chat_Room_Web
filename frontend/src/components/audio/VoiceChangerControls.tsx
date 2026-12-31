@@ -1,5 +1,6 @@
 import React from 'react';
 import { useVoiceChangerStore } from '../../stores/voiceChangerStore';
+import { Switch } from '../common/Switch';
 import { VOICE_PRESETS } from '../../utils/voicePresets';
 
 interface Props {
@@ -25,18 +26,12 @@ export const VoiceChangerControls: React.FC<Props> = ({ onToggle, onPresetChange
           变声器
           <button
             onClick={(e) => { e.stopPropagation(); if (!transiting) onPreview(); }}
-            className="text-gray-500 hover:text-primary-400 transition-colors ml-0.5"
+            disabled={transiting} className="min-h-7 text-gray-500 hover:text-primary-400 transition-colors ml-0.5"
           >
             （预览变声效果）
           </button>
         </span>
-        <button
-          type="button" role="switch" aria-label="变声器" aria-checked={enabled} disabled={transiting}
-          onClick={(e) => { e.stopPropagation(); if (!transiting) onToggle(!enabled); }}
-          className={`relative w-9 h-5 rounded-full transition-colors ${enabled ? 'bg-primary-500' : 'bg-gray-600'} ${transiting ? 'opacity-50 cursor-not-allowed' : ''}`}
-        >
-          <div className={`absolute top-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform ${enabled ? 'translate-x-4' : 'translate-x-0.5'}`} />
-        </button>
+        <Switch label="变声器" checked={enabled} disabled={transiting} onChange={onToggle} />
       </div>
 
       {enabled && (

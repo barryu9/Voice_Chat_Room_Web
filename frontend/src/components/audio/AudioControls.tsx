@@ -1,5 +1,6 @@
-import React, { useState, useRef, useCallback, useEffect } from 'react';
+import React, { useState, useRef, useCallback, useEffect, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
+import { Switch } from '../common/Switch';
 import { VoiceChangerControls } from './VoiceChangerControls';
 
 interface AudioControlsProps {
@@ -44,29 +45,83 @@ function levelPercent(db: number): number {
   return Math.max(0, Math.min(100, ((db + 45) / 30) * 100));
 }
 
+type Panel = 'mic' | 'speaker';
+type Popup = { panel: Panel; pinned: boolean };
+
 const Popover: React.FC<{
-  anchorRef: React.RefObject<HTMLElement | null>;
-  open: boolean;
+  panel: Panel;
+  anchor: React.RefObject<HTMLButtonElement>;
+  trigger: React.RefObject<HTMLButtonElement>;
+  pinned: boolean;
+  onClose: () => void;
   onEnter: () => void;
   onLeave: () => void;
-  className?: string;
   children: React.ReactNode;
-}> = ({ anchorRef, open, onEnter, onLeave, className, children }) => {
-  if (!open || !anchorRef.current) return null;
-  const rect = anchorRef.current.getBoundingClientRect();
-  const isMobile = window.innerWidth < 640;
+}> = ({ panel, anchor, trigger, pinned, onClose, onEnter, onLeave, children }) => {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const popup = ref.current;
+    const button = trigger.current;
+    const origin = anchor.current;
+    if (!popup || !button || !origin) return;
+    const place = () => {
+      const rect = origin.getBoundingClientRect();
+      const { innerHeight: height, innerWidth: width } = window;
+      const above = width < 640 || (rect.bottom + 260 > height && rect.top > height - rect.bottom);
+      popup.style.left = Math.max(8, Math.min(rect.left, width - popup.offsetWidth - 8)) + 'px';
+      popup.style.top = above ? 'auto' : rect.bottom + 4 + 'px';
+      popup.style.bottom = above ? height - rect.top + 4 + 'px' : 'auto';
+      popup.style.maxHeight = Math.max(80, (above ? rect.top : height - rect.bottom) - 12) + 'px';
+    };
+    const outside = (event: Event) => {
+      const target = event.target;
+      if (!(target instanceof Node) || button.contains(target) || popup.contains(target)) return;
+      onClose();
+    };
+    const handleKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || popup.closest('[inert]')) return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        if (popup.contains(document.activeElement)) button.focus({ preventScroll: true });
+        onClose();
+      }
+      if (event.key === 'Tab' && popup.contains(document.activeElement)) {
+        const fields = popup.querySelectorAll<HTMLElement>('button:enabled, input:enabled, select:enabled');
+        const boundary = event.shiftKey ? fields[0] : fields[fields.length - 1];
+        if (document.activeElement === boundary) {
+          // The popup is portalled to <body>. Continue tabbing from the trigger.
+          if (event.shiftKey) event.preventDefault();
+          button.focus({ preventScroll: true });
+          onClose();
+        }
+      }
+    };
+    place();
+    if (pinned) popup.querySelector('select')?.focus({ preventScroll: true });
+    // The sidebar padding and wrapped controls can shift the anchor after
+    // the window resize event (especially when rotating a mobile screen).
+    const resize = new ResizeObserver(place);
+    resize.observe(origin.closest('.room-mobile-audio-bar') ?? origin);
+    window.addEventListener('resize', place);
+    window.addEventListener('scroll', place, true);
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('focusin', outside);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      resize.disconnect();
+      window.removeEventListener('resize', place);
+      window.removeEventListener('scroll', place, true);
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('focusin', outside);
+      document.removeEventListener('keydown', handleKey);
+    };
+  }, [panel, anchor, trigger, pinned, onClose]);
+
   return createPortal(
-    <div
-      className={`fixed glass-panel p-3 shadow-xl z-[70] audio-popover animate-in fade-in duration-150 ${
-        isMobile ? 'slide-in-from-bottom-1' : 'slide-in-from-top-1'
-      } ${className || ''}`}
-      style={isMobile
-        ? { bottom: window.innerHeight - rect.top + 4, left: Math.max(8, Math.min(rect.left, window.innerWidth - 272)),
-          maxWidth: 'calc(100vw - 16px)', maxHeight: Math.max(120, rect.top - 12), overflowY: 'auto' }
-        : { top: rect.bottom + 4, left: rect.left }}
-      onMouseEnter={onEnter}
-      onMouseLeave={onLeave}
-    >
+    <div ref={ref} id={panel + '-settings'} role="group" aria-label={panel === 'mic' ? '麦克风设置' : '扬声器设置'}
+      className={`fixed glass-panel p-3 shadow-xl z-[70] audio-popover overflow-y-auto overscroll-contain max-w-[calc(100vw-1rem)]
+        animate-in fade-in duration-150 slide-in-from-bottom-1 sm:slide-in-from-top-1 ${panel === 'mic' ? 'w-72' : 'w-64'}`}
+      onMouseEnter={onEnter} onMouseLeave={onLeave}>
       {children}
     </div>,
     document.body,
@@ -84,68 +139,41 @@ export const AudioControls: React.FC<AudioControlsProps> = ({
   onToggleMuteAll, onMasterVolumeChange,
   voiceChangerEnabled, onVoiceChangerToggle, onVoiceChangerPresetChange, onVoiceChangerPreview, onMicTest, testCountdown, testPlaying, vcTransiting,
 }) => {
-  const [micOpen, setMicOpen] = useState(false);
-  const [speakerOpen, setSpeakerOpen] = useState(false);
-  const micTimer = useRef<number>(0);
-  const speakerTimer = useRef<number>(0);
-  const micBtnRef = useRef<HTMLButtonElement | null>(null);
-  const speakerBtnRef = useRef<HTMLButtonElement | null>(null);
-  const micArrowRef = useRef<HTMLButtonElement | null>(null);
-  const speakerArrowRef = useRef<HTMLButtonElement | null>(null);
+  const [popup, setPopup] = useState<Popup | null>(null);
+  const timer = useRef(0);
+  const micBtnRef = useRef<HTMLButtonElement>(null);
+  const speakerBtnRef = useRef<HTMLButtonElement>(null);
+  const micArrowRef = useRef<HTMLButtonElement>(null);
+  const speakerArrowRef = useRef<HTMLButtonElement>(null);
   const pct = levelPercent(audioLevel);
+  const micOpen = popup?.panel === 'mic';
+  const speakerOpen = popup?.panel === 'speaker';
 
-  useEffect(() => () => {
-    window.clearTimeout(micTimer.current);
-    window.clearTimeout(speakerTimer.current);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const close = useCallback(() => {
+    window.clearTimeout(timer.current);
+    setPopup(null);
   }, []);
-
-  // Click outside closes
-  useEffect(() => {
-    if (!micOpen && !speakerOpen) return;
-    const handle = (e: MouseEvent) => {
-      const t = e.target as HTMLElement | null;
-      if (!t) return;
-      if (micBtnRef.current?.contains(t)) return;
-      if (speakerBtnRef.current?.contains(t)) return;
-      if (micArrowRef.current?.contains(t)) return;
-      if (speakerArrowRef.current?.contains(t)) return;
-      if (t.closest('.audio-popover')) return;
-      setMicOpen(false);
-      setSpeakerOpen(false);
-    };
-    document.addEventListener('mousedown', handle);
-    return () => document.removeEventListener('mousedown', handle);
-  }, [micOpen, speakerOpen]);
-
-  const enterMic = useCallback(() => {
-    if (window.innerWidth < 640) return;
-    clearTimeout(micTimer.current);
-    setSpeakerOpen(false);
-    setMicOpen(true);
-  }, []);
-  const leaveMic = useCallback(() => {
-    if (window.innerWidth < 640) return;
-    micTimer.current = window.setTimeout(() => setMicOpen(false), 250);
-  }, []);
-
-  const enterSpeaker = useCallback(() => {
-    if (window.innerWidth < 640) return;
-    clearTimeout(speakerTimer.current);
-    setMicOpen(false);
-    setSpeakerOpen(true);
-  }, []);
-  const leaveSpeaker = useCallback(() => {
-    if (window.innerWidth < 640) return;
-    speakerTimer.current = window.setTimeout(() => setSpeakerOpen(false), 250);
-  }, []);
-
-  const toggleSpeaker = useCallback(() => setSpeakerOpen((p) => !p), []);
-  const toggleMic = useCallback(() => setMicOpen((p) => !p), []);
+  const toggle = (panel: Panel) => {
+    window.clearTimeout(timer.current);
+    setPopup(prev => prev?.panel === panel && prev.pinned ? null : { panel, pinned: true });
+  };
+  const enter = (panel: Panel) => {
+    window.clearTimeout(timer.current);
+    if (!window.matchMedia('(min-width: 640px) and (hover: hover)').matches) return;
+    setPopup(prev => prev?.pinned || prev?.panel === panel ? prev : { panel, pinned: false });
+  };
+  const leave = () => {
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => {
+      if (!document.activeElement?.closest('.audio-popover')) setPopup(prev => prev?.pinned ? prev : null);
+    }, 250);
+  };
 
   return (
     <div className="flex items-center gap-3">
       {/* ====== Speaker ====== */}
-      <div className="flex items-center gap-0.5 sm:gap-0" onMouseEnter={enterSpeaker} onMouseLeave={leaveSpeaker}>
+      <div className="flex items-center gap-0.5 sm:gap-0" onMouseEnter={() => enter('speaker')} onMouseLeave={leave}>
         <button
           ref={speakerBtnRef}
           onClick={onToggleMuteAll}
@@ -169,8 +197,8 @@ export const AudioControls: React.FC<AudioControlsProps> = ({
         </button>
         <button
           ref={speakerArrowRef}
-          onClick={toggleSpeaker}
-          className="sm:hidden flex items-center justify-center w-7 h-10 text-gray-400 hover:text-gray-200 active:scale-95 transition-all"
+          onClick={() => toggle('speaker')} aria-controls={speakerOpen ? 'speaker-settings' : undefined}
+          className="flex items-center justify-center w-7 h-10 rounded-lg text-gray-400 hover:text-gray-200 active:scale-95 transition-all"
           title="扬声器设置" aria-expanded={speakerOpen}
         >
           <svg className={`w-3 h-3 transition-transform duration-200 ${speakerOpen ? 'rotate-180' : ''}`} fill="none" viewBox="0 0 12 12" stroke="currentColor" strokeWidth={2}>
@@ -179,10 +207,11 @@ export const AudioControls: React.FC<AudioControlsProps> = ({
         </button>
       </div>
 
-      <Popover anchorRef={speakerBtnRef} open={speakerOpen} onEnter={enterSpeaker} onLeave={leaveSpeaker} className="min-w-[200px]">
+      {speakerOpen && <Popover panel="speaker" anchor={speakerBtnRef} trigger={speakerArrowRef} pinned={popup.pinned}
+        onEnter={() => enter('speaker')} onLeave={leave} onClose={close}>
         <p className="text-xs text-gray-400 mb-2">扬声器</p>
         <select
-          value={selectedOutput === 'default' ? '' : selectedOutput}
+          aria-label="扬声器" value={selectedOutput === 'default' ? '' : selectedOutput}
           onChange={(e) => onOutputChange(e.target.value)}
           className="w-full bg-gray-800/60 border border-gray-600/50 rounded-lg px-2 h-7 text-xs text-white focus:outline-none focus:border-primary-500/50 mb-2"
         >
@@ -194,23 +223,20 @@ export const AudioControls: React.FC<AudioControlsProps> = ({
         <div className="flex items-center gap-2">
           <span className="text-xs text-gray-400 w-10 shrink-0">音量</span>
           <input type="range" min="0" max="1" step="0.05" value={masterVolume}
+            aria-label="扬声器音量" aria-valuetext={`${Math.round(masterVolume * 100)}%`}
             onChange={(e) => onMasterVolumeChange(parseFloat(e.target.value))}
-            className="flex-1 h-1.5 accent-primary-500 cursor-pointer" />
-          <span className="text-xs text-gray-400 w-8 text-right">{Math.round(masterVolume * 100)}%</span>
+            className="flex-1 min-w-0 h-6 accent-primary-500 cursor-pointer" />
+          <span className="text-xs text-gray-400 w-10 text-right">{Math.round(masterVolume * 100)}%</span>
         </div>
         <div className="flex items-center justify-between mt-2">
           <span className="text-xs text-gray-400">自动均衡人声</span>
-          <button type="button" role="switch" aria-label="自动均衡人声" aria-checked={playbackBalanceEnabled}
-            title="自动调低过响的成员，保留个人音量设置"
-            onClick={onPlaybackBalanceToggle}
-            className={`relative w-9 h-5 rounded-full transition-colors ${playbackBalanceEnabled ? 'bg-primary-500' : 'bg-gray-600'}`}>
-            <span className={`absolute top-0.5 left-0 w-4 h-4 bg-white rounded-full transition-transform ${playbackBalanceEnabled ? 'translate-x-4' : 'translate-x-0.5'}`} />
-          </button>
+          <Switch label="自动均衡人声" checked={playbackBalanceEnabled} title="自动调低过响的成员，保留个人音量设置"
+            onChange={onPlaybackBalanceToggle} />
         </div>
-      </Popover>
+      </Popover>}
 
       {/* ====== Mic ====== */}
-      <div className="flex items-center gap-0.5 sm:gap-0" onMouseEnter={enterMic} onMouseLeave={leaveMic}>
+      <div className="flex items-center gap-0.5 sm:gap-0" onMouseEnter={() => enter('mic')} onMouseLeave={leave}>
         <button
           ref={micBtnRef}
           onClick={(e) => { e.stopPropagation(); onToggleMute(); }}
@@ -238,8 +264,8 @@ export const AudioControls: React.FC<AudioControlsProps> = ({
         </button>
         <button
           ref={micArrowRef}
-          onClick={toggleMic}
-          className="sm:hidden flex items-center justify-center w-7 h-10 text-gray-400 hover:text-gray-200 active:scale-95 transition-all"
+          onClick={() => toggle('mic')} aria-controls={micOpen ? 'mic-settings' : undefined}
+          className="flex items-center justify-center w-7 h-10 rounded-lg text-gray-400 hover:text-gray-200 active:scale-95 transition-all"
           title="麦克风设置" aria-expanded={micOpen}
         >
           <svg className={`w-3 h-3 transition-transform duration-200 ${micOpen ? 'rotate-180' : ''}`} fill="none" viewBox="0 0 12 12" stroke="currentColor" strokeWidth={2}>
@@ -248,7 +274,8 @@ export const AudioControls: React.FC<AudioControlsProps> = ({
         </button>
       </div>
 
-      <Popover anchorRef={micBtnRef} open={micOpen} onEnter={enterMic} onLeave={leaveMic} className="min-w-[240px]">
+      {micOpen && <Popover panel="mic" anchor={micBtnRef} trigger={micArrowRef} pinned={popup.pinned}
+        onEnter={() => enter('mic')} onLeave={leave} onClose={close}>
         <div className="text-xs text-gray-400 mb-2">
           麦克风
           {testCountdown > 0 ? (
@@ -259,14 +286,14 @@ export const AudioControls: React.FC<AudioControlsProps> = ({
             <button
               type="button"
               onClick={(e) => { e.stopPropagation(); e.preventDefault(); onMicTest(); }}
-              className="text-gray-500 hover:text-primary-400 transition-colors ml-0.5"
+              className="min-h-7 text-gray-500 hover:text-primary-400 transition-colors ml-0.5"
             >
               （测试）
             </button>
           )}
         </div>
         <select
-          value={selectedInput === 'default' ? '' : selectedInput}
+          aria-label="麦克风" value={selectedInput === 'default' ? '' : selectedInput}
           onChange={(e) => onInputChange(e.target.value)}
           className="w-full bg-gray-800/60 border border-gray-600/50 rounded-lg px-2 h-7 text-xs text-white focus:outline-none focus:border-primary-500/50 mb-2"
         >
@@ -277,73 +304,39 @@ export const AudioControls: React.FC<AudioControlsProps> = ({
         </select>
         <div className="flex items-center gap-2 mb-1.5">
           <span className="text-xs text-gray-400 w-10 shrink-0">增益</span>
-              <input type="range" min="0" max="4" step="0.1" value={gain}
+          <input type="range" min="0" max="4" step="0.1" value={gain}
+            aria-label="麦克风增益" aria-valuetext={`${gain.toFixed(1)} 倍`}
             onChange={(e) => onGainChange(parseFloat(e.target.value))}
-            className="flex-1 h-1.5 accent-primary-500 cursor-pointer" />
-          <span className="text-xs text-gray-400 w-8 text-right">{gain.toFixed(1)}x</span>
+            className="flex-1 min-w-0 h-6 accent-primary-500 cursor-pointer" />
+          <span className="text-xs text-gray-400 w-10 text-right">{gain.toFixed(1)}x</span>
         </div>
         <div className="flex items-center gap-2 mb-1.5">
           <span className="text-xs text-gray-400 w-10 shrink-0">阈值</span>
-              <input type="range" min="-60" max="-30" step="1" value={threshold}
+          <input type="range" min="-60" max="-30" step="1" value={threshold}
+            aria-label="噪声门阈值" aria-valuetext={`${threshold} 分贝`}
             onChange={(e) => onThresholdChange(parseInt(e.target.value))}
-            className="flex-1 h-1.5 accent-primary-500 cursor-pointer" />
-          <span className="text-xs text-gray-400 w-8 text-right">{threshold}dB</span>
+            className="flex-1 min-w-0 h-6 accent-primary-500 cursor-pointer" />
+          <span className="text-xs text-gray-400 w-10 text-right">{threshold}dB</span>
         </div>
         <div className="flex items-center justify-between mb-2">
           <span className="text-xs text-gray-400">回声消除</span>
-          <button
-            role="switch" aria-label="回声消除" aria-checked={echoCancellationEnabled} disabled={echoTransiting}
-            onClick={echoTransiting ? undefined : onEchoCancellationToggle}
-            className={`relative w-9 h-5 rounded-full transition-colors ${
-              echoCancellationEnabled ? 'bg-primary-500' : 'bg-gray-600'
-            } ${echoTransiting ? 'opacity-50 cursor-not-allowed' : ''}`}
-          >
-            <div className={`absolute top-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform ${
-              echoCancellationEnabled ? 'translate-x-4' : 'translate-x-0.5'
-            }`} />
-          </button>
+          <Switch label="回声消除" checked={echoCancellationEnabled} disabled={echoTransiting}
+            onChange={onEchoCancellationToggle} />
         </div>
         <div className="flex items-center justify-between mb-2">
           <span className="text-xs text-gray-400">自动增益</span>
-          <button
-            role="switch" aria-label="自动增益" aria-checked={autoGainControlEnabled} disabled={agcTransiting}
-            onClick={agcTransiting ? undefined : onAutoGainControlToggle}
-            className={`relative w-9 h-5 rounded-full transition-colors ${
-              autoGainControlEnabled ? 'bg-primary-500' : 'bg-gray-600'
-            } ${agcTransiting ? 'opacity-50 cursor-not-allowed' : ''}`}
-          >
-            <div className={`absolute top-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform ${
-              autoGainControlEnabled ? 'translate-x-4' : 'translate-x-0.5'
-            }`} />
-          </button>
+          <Switch label="自动增益" checked={autoGainControlEnabled} disabled={agcTransiting}
+            onChange={onAutoGainControlToggle} />
         </div>
         <div className="flex items-center justify-between mb-2">
           <span className="text-xs text-gray-400">人声清晰</span>
-          <button
-            role="switch" aria-label="人声清晰" aria-checked={vocalEnhancerEnabled} disabled={vocalEnhancerTransiting}
-            onClick={vocalEnhancerTransiting ? undefined : onVocalEnhancerToggle}
-            className={`relative w-9 h-5 rounded-full transition-colors ${
-              vocalEnhancerEnabled ? 'bg-primary-500' : 'bg-gray-600'
-            } ${vocalEnhancerTransiting ? 'opacity-50 cursor-not-allowed' : ''}`}
-          >
-            <div className={`absolute top-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform ${
-              vocalEnhancerEnabled ? 'translate-x-4' : 'translate-x-0.5'
-            }`} />
-          </button>
+          <Switch label="人声清晰" checked={vocalEnhancerEnabled} disabled={vocalEnhancerTransiting}
+            onChange={onVocalEnhancerToggle} />
         </div>
         <div className="flex items-center justify-between mb-2">
           <span className="text-xs text-gray-400">降噪</span>
-          <button
-            role="switch" aria-label="降噪" aria-checked={noiseSuppressionEnabled} disabled={noiseTransiting}
-            onClick={noiseTransiting ? undefined : onNoiseSuppressionToggle}
-            className={`relative w-9 h-5 rounded-full transition-colors ${
-              noiseSuppressionEnabled ? 'bg-primary-500' : 'bg-gray-600'
-            } ${noiseTransiting ? 'opacity-50 cursor-not-allowed' : ''}`}
-          >
-            <div className={`absolute top-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform ${
-              noiseSuppressionEnabled ? 'translate-x-4' : 'translate-x-0.5'
-              }`} />
-          </button>
+          <Switch label="降噪" checked={noiseSuppressionEnabled} disabled={noiseTransiting}
+            onChange={onNoiseSuppressionToggle} />
         </div>
         {echoCancellationEnabled && noiseSuppressionEnabled && (
           <p className="text-xs text-gray-400 max-w-[16rem] mb-2">外放时建议保留回声消除。若说话时有断音，可先关闭降噪试听。</p>
@@ -352,11 +345,11 @@ export const AudioControls: React.FC<AudioControlsProps> = ({
           <VoiceChangerControls
             onToggle={onVoiceChangerToggle}
             onPresetChange={onVoiceChangerPresetChange}
-            onPreview={() => { setMicOpen(false); onVoiceChangerPreview(); }}
+            onPreview={() => { micArrowRef.current?.focus({ preventScroll: true }); close(); onVoiceChangerPreview(); }}
             transiting={vcTransiting}
           />
         )}
-      </Popover>
+      </Popover>}
     </div>
   );
 };

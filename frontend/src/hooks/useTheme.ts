@@ -116,6 +116,20 @@ function getBaseColor(state: ThemeState): string {
   return mode === 'dark' ? (option?.dark ?? DEFAULT_CUSTOM_DARK) : (option?.light ?? DEFAULT_CUSTOM_LIGHT);
 }
 
+// Keep white button labels readable even with a bright custom theme.
+// WCAG relative luminance of 0.175 leaves a margin above 4.5:1.
+function buttonShade(rgb: [number, number, number]) {
+  const [r, g, b] = rgb.map(channel => {
+    const c = channel / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  if (luminance <= 0.175) return rgb;
+  const ratio = 0.175 / luminance;
+  const encode = (c: number) => Math.round(255 * (c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055));
+  return [encode(r * ratio), encode(g * ratio), encode(b * ratio)] as [number, number, number];
+}
+
 function applyPrimaryScale(root: HTMLElement, baseHex: string, mode: ThemeMode) {
   const base = hexToRgb(baseHex);
   const white: [number, number, number] = [255, 255, 255];
@@ -144,12 +158,12 @@ function applyPrimaryScale(root: HTMLElement, baseHex: string, mode: ThemeMode) 
     root.style.setProperty('--button-gradient-hover-from', cssRgb(scale[50]));
     root.style.setProperty('--button-gradient-hover-to', cssRgb(scale[200]));
   } else {
-    root.style.setProperty('--button-gradient-from', cssRgb(scale[400]));
-    root.style.setProperty('--button-gradient-to', cssRgb(scale[600]));
-    root.style.setProperty('--button-gradient-hover-from', cssRgb(scale[300]));
-    root.style.setProperty('--button-gradient-hover-to', cssRgb(scale[500]));
+    root.style.setProperty('--button-gradient-from', cssRgb(buttonShade(scale[400])));
+    root.style.setProperty('--button-gradient-to', cssRgb(buttonShade(scale[600])));
+    root.style.setProperty('--button-gradient-hover-from', cssRgb(buttonShade(scale[300])));
+    root.style.setProperty('--button-gradient-hover-to', cssRgb(buttonShade(scale[500])));
   }
-  root.style.setProperty('--accent-text', cssRgb(scale[700]));
+  root.style.setProperty('--accent-text', cssRgb(mode === 'light' ? mix(base, black, 0.64) : mix(base, white, 0.68)));
   root.style.setProperty('--button-border', `rgba(${scale[700][0]}, ${scale[700][1]}, ${scale[700][2]}, 0.24)`);
   root.style.setProperty('--button-shadow', `rgba(${scale[500][0]}, ${scale[500][1]}, ${scale[500][2]}, 0.24)`);
   root.style.setProperty('--admin-header-from', mode === 'light' ? `rgba(${scale[50][0]}, ${scale[50][1]}, ${scale[50][2]}, 0.96)` : `rgba(${scale[300][0]}, ${scale[300][1]}, ${scale[300][2]}, 0.9)`);
