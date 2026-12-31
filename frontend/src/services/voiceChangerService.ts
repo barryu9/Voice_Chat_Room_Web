@@ -35,6 +35,17 @@ export function createVoiceEffect(ctx: AudioContext, presetId: string) {
       outlet.output.connect(matcher, 0, 0);
       inlet.output.connect(matcher, 0, 1);
       matcher.connect(output);
+      matcher.onprocessorerror = () => {
+        // If matching fails, keep only the calibrated effect. The reference
+        // input must not be routed around the processing chain.
+        if (!matcher) return;
+        inlet.output.disconnect(matcher);
+        outlet.output.disconnect(matcher);
+        disposeWorklet(matcher);
+        matcher = null;
+        outlet.output.connect(output);
+        console.warn('[VoiceChanger] Using calibrated gain after level matching stopped');
+      };
     } else outlet.output.connect(output);
     return { input: inlet.input, output, dispose };
   } catch (error) {
@@ -108,7 +119,13 @@ export function switchPreset(presetId: string): boolean {
 export function connectVoiceChanger(ctx: AudioContext, source: AudioNode, destination: AudioNode) {
   if (!bus) {
     const state = useVoiceChangerStore.getState();
-    const active = createVoiceEffect(ctx, state.presetId);
+    let active: Effect;
+    try {
+      active = createVoiceEffect(ctx, state.presetId);
+    } catch (error) {
+      console.warn('[VoiceChanger] Could not start effect', error);
+      throw new Error('无法启动变声，已阻止语音发送。请更换预设或关闭变声后重试');
+    }
     const input = ctx.createGain();
     const output = ctx.createGain();
     input.connect(active.input);

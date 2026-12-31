@@ -5,13 +5,16 @@ export interface InboundLevel {
 }
 
 export function createPlaybackState() {
-  return { energy: 0, duration: -1, attenuationDb: 0 };
+  return { energy: 0, duration: -1, attenuationDb: 0, previousTarget: 0 };
 }
 
 // One controller per inbound SSRC. Leave headroom to the operating system:
 // an HTMLMediaElement can attenuate a loud talker, never amplify past unity.
 export function updatePlaybackBalance(state: ReturnType<typeof createPlaybackState>, report: InboundLevel) {
   const { totalAudioEnergy: energy, totalSamplesDuration: duration, audioLevel } = report;
+  // A pause or stale counter must also break a run of loud reports.
+  const previous = state.previousTarget;
+  state.previousTarget = 0;
   let power = audioLevel == null ? 0 : audioLevel ** 2;
   let elapsed = 0.4;
   if (energy != null && duration != null) {
@@ -34,8 +37,14 @@ export function updatePlaybackBalance(state: ReturnType<typeof createPlaybackSta
   if (!Number.isFinite(power) || power < 1e-5 || elapsed > 1.5) return;
   const db = 10 * Math.log10(power);
   const target = Math.max(-18, Math.min(0, -23 - db));
-  const tau = target < state.attenuationDb ? 0.55 : 4;
-  state.attenuationDb += (target - state.attenuationDb) * (1 - Math.exp(-elapsed / tau));
+  // A stressed syllable should not suppress the next few words. Reserve
+  // the faster reduction for sustained loud speech over consecutive reports.
+  const excess = state.attenuationDb - target;
+  const sustained = excess > 3 && state.attenuationDb - previous > 3;
+  const tau = excess > 0 ? 0.65 : 2.5;
+  const change = -excess * (1 - Math.exp(-elapsed / tau));
+  state.attenuationDb += Math.max(sustained ? -4.5 : -1.5, Math.min(1.2, change));
+  state.previousTarget = target;
 }
 
 export function playbackVolume(master: number, personal: number, attenuationDb: number) {

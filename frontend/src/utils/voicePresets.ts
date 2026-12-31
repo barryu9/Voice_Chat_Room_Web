@@ -22,13 +22,23 @@ function crusher(bits: number, mix: number) {
   return new Tone.WaveShaper(x => x * (1 - mix) + Math.round(x * scale) / scale * mix, 8193);
 }
 
+// A speech band with a presence peak keeps the character of radio effects
+// without discarding most of the lower syllables in a narrow bandpass.
+function radioBand(low: number, center: number, high: number) {
+  return [
+    new Tone.Filter({ type: 'highpass', frequency: low, Q: 0.8 }),
+    new Tone.Filter({ type: 'peaking', frequency: center, Q: 1.1, gain: 4 }),
+    new Tone.Filter({ type: 'lowpass', frequency: high, Q: 0.8 }),
+  ];
+}
+
 export const VOICE_PRESETS: Record<string, PresetEntry> = {
   // === 人物变声 ===
   'male-to-female': {
     label: '男变女声',
     trimDb: 3.5,
     factory: () => [
-      new Tone.PitchShift({ pitch: 5, windowSize: 0.045, wet: 0.9 }),
+      new Tone.PitchShift({ pitch: 5, windowSize: 0.045, wet: 1 }),
       new Tone.Filter({ type: 'highpass', frequency: 180 }),
       new Tone.EQ3({ low: -6, mid: 2, high: 5 }),
       startNode(new Tone.Chorus({ frequency: 1.5, delayTime: 3.5, depth: 0.25, wet: 0.18 })),
@@ -39,7 +49,7 @@ export const VOICE_PRESETS: Record<string, PresetEntry> = {
     label: '女变男声',
     trimDb: -5.5,
     factory: () => [
-      new Tone.PitchShift({ pitch: -5, windowSize: 0.075, wet: 0.9 }),
+      new Tone.PitchShift({ pitch: -5, windowSize: 0.075, wet: 1 }),
       new Tone.Filter({ type: 'lowpass', frequency: 4200 }),
       new Tone.EQ3({ low: 5, mid: 1, high: -4 }),
       new Tone.Distortion({ distortion: 0.08, wet: 0.12 }),
@@ -50,7 +60,7 @@ export const VOICE_PRESETS: Record<string, PresetEntry> = {
     label: '萝莉',
     trimDb: 0,
     factory: () => [
-      new Tone.PitchShift({ pitch: 8, windowSize: 0.035, wet: 0.95 }),
+      new Tone.PitchShift({ pitch: 8, windowSize: 0.035, wet: 1 }),
       new Tone.Filter({ type: 'highpass', frequency: 260 }),
       new Tone.EQ3({ low: -8, mid: 2, high: 7 }),
       startNode(new Tone.Vibrato({ frequency: 5.5, depth: 0.08, wet: 0.22 })),
@@ -61,7 +71,7 @@ export const VOICE_PRESETS: Record<string, PresetEntry> = {
     label: '正太',
     trimDb: 1.75,
     factory: () => [
-      new Tone.PitchShift({ pitch: 5, windowSize: 0.04, wet: 0.9 }),
+      new Tone.PitchShift({ pitch: 5, windowSize: 0.04, wet: 1 }),
       new Tone.Filter({ type: 'highpass', frequency: 210 }),
       new Tone.EQ3({ low: -5, mid: 3, high: 4 }),
       startNode(new Tone.Chorus({ frequency: 1.2, delayTime: 2.5, depth: 0.18, wet: 0.12 })),
@@ -71,7 +81,7 @@ export const VOICE_PRESETS: Record<string, PresetEntry> = {
     label: '御姐',
     trimDb: 0,
     factory: () => [
-      new Tone.PitchShift({ pitch: 2, windowSize: 0.055, wet: 0.75 }),
+      new Tone.PitchShift({ pitch: 2, windowSize: 0.055, wet: 1 }),
       new Tone.EQ3({ low: 0, mid: 3, high: 4 }),
       new Tone.Filter({ type: 'highpass', frequency: 120 }),
       new Tone.Compressor({ threshold: -22, ratio: 3 }),
@@ -82,7 +92,7 @@ export const VOICE_PRESETS: Record<string, PresetEntry> = {
     label: '大叔',
     trimDb: -7,
     factory: () => [
-      new Tone.PitchShift({ pitch: -6, windowSize: 0.085, wet: 0.9 }),
+      new Tone.PitchShift({ pitch: -6, windowSize: 0.085, wet: 1 }),
       new Tone.EQ3({ low: 6, mid: 2, high: -5 }),
       new Tone.Filter({ type: 'lowpass', frequency: 3000 }),
       new Tone.Distortion({ distortion: 0.14, wet: 0.18 }),
@@ -93,7 +103,7 @@ export const VOICE_PRESETS: Record<string, PresetEntry> = {
     label: '磁性男声',
     trimDb: -3,
     factory: () => [
-      new Tone.PitchShift({ pitch: -3, windowSize: 0.07, wet: 0.75 }),
+      new Tone.PitchShift({ pitch: -3, windowSize: 0.07, wet: 1 }),
       new Tone.EQ3({ low: 4, mid: 1, high: -1 }),
       new Tone.Compressor({ threshold: -21, ratio: 4 }),
       new Tone.Reverb({ decay: 1.6, wet: 0.06 }),
@@ -101,10 +111,10 @@ export const VOICE_PRESETS: Record<string, PresetEntry> = {
   },
   'radio-girl': {
     label: '少女电台',
-    trimDb: 9,
+    trimDb: 1.5,
     factory: () => [
-      new Tone.PitchShift({ pitch: 4, windowSize: 0.045, wet: 0.85 }),
-      new Tone.Filter({ type: 'bandpass', frequency: 1700, Q: 1.2 }),
+      new Tone.PitchShift({ pitch: 4, windowSize: 0.045, wet: 1 }),
+      ...radioBand(230, 1700, 5500),
       new Tone.EQ3({ low: -5, mid: 3, high: 5 }),
       new Tone.Compressor({ threshold: -25, ratio: 5 }),
       new Tone.Reverb({ decay: 0.9, wet: 0.05 }),
@@ -114,7 +124,7 @@ export const VOICE_PRESETS: Record<string, PresetEntry> = {
     label: '黑化萝莉',
     trimDb: -3,
     factory: () => [
-      new Tone.PitchShift({ pitch: 7, windowSize: 0.04, wet: 0.95 }),
+      new Tone.PitchShift({ pitch: 7, windowSize: 0.04, wet: 1 }),
       new Tone.FrequencyShifter({ frequency: -8, wet: 0.18 }),
       new Tone.Distortion({ distortion: 0.18, wet: 0.22 }),
       new Tone.Filter({ type: 'highpass', frequency: 240 }),
@@ -125,7 +135,7 @@ export const VOICE_PRESETS: Record<string, PresetEntry> = {
     label: '老爷爷',
     trimDb: -3.5,
     factory: () => [
-      new Tone.PitchShift({ pitch: -7, windowSize: 0.09, wet: 0.88 }),
+      new Tone.PitchShift({ pitch: -7, windowSize: 0.09, wet: 1 }),
       startNode(new Tone.Vibrato({ frequency: 4.2, depth: 0.16, wet: 0.35 })),
       new Tone.Filter({ type: 'lowpass', frequency: 2400 }),
       new Tone.EQ3({ low: 5, mid: 1, high: -6 }),
@@ -138,7 +148,7 @@ export const VOICE_PRESETS: Record<string, PresetEntry> = {
     label: '花栗鼠',
     trimDb: -2,
     factory: () => [
-      new Tone.PitchShift({ pitch: 12, windowSize: 0.03, wet: 0.95 }),
+      new Tone.PitchShift({ pitch: 12, windowSize: 0.03, wet: 1 }),
       new Tone.Filter({ type: 'highpass', frequency: 250 }),
       new Tone.Compressor({ threshold: -18, ratio: 3 }),
     ],
@@ -147,7 +157,7 @@ export const VOICE_PRESETS: Record<string, PresetEntry> = {
     label: '恶魔低语',
     trimDb: -5,
     factory: () => [
-      new Tone.PitchShift({ pitch: -10, windowSize: 0.08, wet: 0.9 }),
+      new Tone.PitchShift({ pitch: -10, windowSize: 0.08, wet: 1 }),
       new Tone.Distortion({ distortion: 0.28, wet: 0.45 }),
       new Tone.Filter({ type: 'lowpass', frequency: 1800 }),
       new Tone.Reverb({ decay: 2.8, wet: 0.25 }),
@@ -155,19 +165,19 @@ export const VOICE_PRESETS: Record<string, PresetEntry> = {
   },
   robot: {
     label: '机器人',
-    trimDb: 6,
+    trimDb: 1,
     factory: () => [
       new Tone.FrequencyShifter({ frequency: 35, wet: 0.8 }),
       crusher(5, 0.28),
       startNode(new Tone.Tremolo({ frequency: 42, depth: 0.65, wet: 0.5 })),
-      new Tone.Filter({ type: 'bandpass', frequency: 1050, Q: 0.8 }),
+      ...radioBand(180, 1050, 3900),
     ],
   },
   alien: {
     label: '外星人',
     trimDb: 2,
     factory: () => [
-      new Tone.PitchShift({ pitch: 7, windowSize: 0.05, wet: 0.9 }),
+      new Tone.PitchShift({ pitch: 7, windowSize: 0.05, wet: 1 }),
       new Tone.FrequencyShifter({ frequency: 18, wet: 0.35 }),
       startNode(new Tone.Vibrato({ frequency: 6, depth: 0.18, wet: 0.5 })),
       new Tone.FeedbackDelay({ delayTime: 0.08, feedback: 0.18, wet: 0.25 }),
@@ -175,9 +185,9 @@ export const VOICE_PRESETS: Record<string, PresetEntry> = {
   },
   walkieTalkie: {
     label: '对讲机',
-    trimDb: 6.5,
+    trimDb: -2,
     factory: () => [
-      new Tone.Filter({ type: 'bandpass', frequency: 1300, Q: 2.8 }),
+      ...radioBand(350, 1300, 3100),
       new Tone.Distortion({ distortion: 0.18, wet: 0.35 }),
       crusher(7, 0.2),
       new Tone.Compressor({ threshold: -24, ratio: 8 }),
@@ -187,7 +197,7 @@ export const VOICE_PRESETS: Record<string, PresetEntry> = {
     label: '幽灵回声',
     trimDb: 2,
     factory: () => [
-      new Tone.PitchShift({ pitch: -5, windowSize: 0.09, wet: 0.75 }),
+      new Tone.PitchShift({ pitch: -5, windowSize: 0.09, wet: 1 }),
       startNode(new Tone.Chorus({ frequency: 1.2, delayTime: 6, depth: 0.5, wet: 0.35 })),
       new Tone.FeedbackDelay({ delayTime: 0.22, feedback: 0.45, wet: 0.35 }),
       new Tone.Reverb({ decay: 4.5, wet: 0.4 }),
@@ -195,10 +205,10 @@ export const VOICE_PRESETS: Record<string, PresetEntry> = {
   },
   'glitch-ai': {
     label: '故障AI',
-    trimDb: -2.5,
+    trimDb: -1,
     factory: () => [
-      new Tone.PitchShift({ pitch: 3, windowSize: 0.04, wet: 0.65 }),
-      crusher(3, 0.4),
+      new Tone.PitchShift({ pitch: 3, windowSize: 0.04, wet: 0.85 }),
+      crusher(4, 0.3),
       new Tone.FrequencyShifter({ frequency: -22, wet: 0.3 }),
       startNode(new Tone.Tremolo({ frequency: 12, depth: 0.35, wet: 0.4 })),
     ],

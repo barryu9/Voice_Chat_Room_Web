@@ -65,7 +65,11 @@ async function openMic(page) {
 
 try {
   fixture = await openBrowser(server.origin);
-  const [guest, admin] = await Promise.all([member('体验者', 375), member('管理员测试', 1280)]);
+  const [guest, admin, observer] = await Promise.all([
+    member('体验者', 375), member('管理员测试', 1280), member('大厅访客', 1280),
+  ]);
+  await observer.getByTitle('离开频道').click();
+  await observer.getByTitle('加入', { exact: true }).first().waitFor();
   assert.equal(await admin.evaluate(async password =>
     (await window.submit('admin:auth', { password }, 'admin:auth-result')).success, server.adminPassword), true);
   const globalEffects = enabled => admin.evaluate(value => window.submit('admin:settings-update', {
@@ -105,6 +109,21 @@ try {
   const userId = await guest.evaluate(async () => (await import('/src/stores/userStore.ts')).useUserStore.getState().userId);
   const producer = () => Array.from(room.producers.values()).find(info => info.userId === userId);
   assert.equal(room.getVcStates()[userId].presetLabel, '机器人');
+  const protectRoom = password => admin.evaluate(value => window.submit('admin:channel-update', {
+    roomId: 'lobby', name: '大厅', password: value,
+  }, 'admin:channel-updated'), password);
+  const presence = (page, visible) => page.waitForFunction(([id, expected]) => {
+    const user = window.rooms().onlineUsers.find(item => item.userId === id);
+    return user && user.roomId === (expected ? 'lobby' : null) && user.inVoice === expected;
+  }, [userId, visible]);
+  await presence(observer, true);
+  await protectRoom('test-only-room');
+  await presence(observer, false);
+  await presence(guest, true);
+  await presence(admin, true);
+  await protectRoom('');
+  await presence(observer, true);
+  console.log('PASS: switching room privacy hides activity from outsiders and restores public presence');
   const track = await guest.evaluate(() => window.media().producer.track.id);
   await openMic(guest);
   const selector = guest.getByLabel('变声预设');

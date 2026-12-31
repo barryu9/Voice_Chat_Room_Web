@@ -104,3 +104,20 @@ test('quality follows the latest interval and never raises a channel bitrate cei
   assert.deepEqual(voiceQuality(48, 0, 480), { quality: '较差', target: 24000 });
   assert.deepEqual(voiceQuality(96, 0, 12), { quality: '良好', target: 96000 });
 });
+
+test('a single stressed syllable cannot duck a whole sentence but sustained loud speech is controlled', () => {
+  const state = createPlaybackState();
+  const update = db => updatePlaybackBalance(state, { audioLevel: 10 ** (db / 20) });
+  for (let i = 0; i < 4; i++) update(-25);
+  update(-7);
+  assert.ok(state.attenuationDb >= -1.5);
+  for (let i = 0; i < 5; i++) update(-25);
+  assert.ok(state.attenuationDb > -0.8);
+  for (let i = 0; i < 8; i++) update(-9);
+  assert.ok(state.attenuationDb < -13 && state.attenuationDb > -14);
+  const held = state.attenuationDb;
+  for (let i = 0; i < 10; i++) update(-75);
+  assert.equal(state.attenuationDb, held);
+  update(-29);
+  assert.ok(state.attenuationDb - held <= 1.21);
+});

@@ -59,7 +59,8 @@ try {
       await wait(400);
       const mutedDb = readDb();
       const { useMediaStore } = await import('/src/stores/mediaStore.ts');
-      if (fallback && useMediaStore.getState().noiseSuppressionEnabled) throw new Error('no worklet fallback');
+      if (fallback && (useMediaStore.getState().noiseSuppressionEnabled ||
+          useMediaStore.getState().noiseStatus !== 'unavailable')) throw new Error('no worklet fallback');
       tone.stop();
       audio.destroyAudioGraph();
       return { inputDb: db, fallback, outputDb: Number(levels.sort((a, b) => a - b)[7].toFixed(2)),

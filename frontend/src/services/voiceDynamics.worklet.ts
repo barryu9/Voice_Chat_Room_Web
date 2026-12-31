@@ -79,17 +79,19 @@ class EffectLevelProcessor extends AudioWorkletProcessor {
     for (let i = 0; i < out.length; i++) {
       const x = effect[i];
       const y = reference?.[i] ?? 0;
-      this.wet += x * x;
-      this.dry += y * y;
+      // Rectified levels give voiced syllables more weight than isolated
+      // consonant peaks, especially after narrow filtering and distortion.
+      this.wet += Math.abs(x);
+      this.dry += Math.abs(y);
       this.gain += (this.target - this.gain) * this.smoothing;
       out[i] = x * this.gain;
       if (++this.count < this.window) continue;
       // Ignore pauses and reverb tails. Long windows accommodate pitch-shift
       // latency without pumping on syllables. Bound correction to -9/+6 dB.
-      if (this.dry > this.count * 1e-5 && this.wet > this.count * 1e-6) {
+      if (this.dry > this.count * 0.002 && this.wet > this.count * 0.0007) {
         this.wetHistory = 0.65 * this.wetHistory + this.wet;
         this.dryHistory = 0.65 * this.dryHistory + this.dry;
-        this.target = Math.min(2, Math.max(0.355, Math.sqrt(this.dryHistory / this.wetHistory)));
+        this.target = Math.min(2, Math.max(0.355, this.dryHistory / this.wetHistory));
       }
       this.count = this.wet = this.dry = 0;
     }

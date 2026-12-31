@@ -50,6 +50,9 @@ export async function initAudioContext(): Promise<AudioContext> {
       audioContext = new AudioContext();
     }
     Tone.setContext(audioContext, true);
+    // Live microphone effects need the pitch LFO immediately. Tone's default
+    // 100 ms scheduling lead is for sequences and delays the first syllable.
+    Tone.getContext().lookAhead = 0;
   }
   const ctx = audioContext;
   await resumeAudioContext();
