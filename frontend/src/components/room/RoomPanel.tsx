@@ -32,6 +32,7 @@ import { EVENTS, getAudioQualityLabel } from '../../utils/constants';
 import { clearChannelUrlParam } from '../../utils/helpers';
 import { useInstallPrompt } from '../../hooks/useInstallPrompt';
 
+const CallDiagnostics = lazy(() => import('../audio/CallDiagnostics').then(m => ({ default: m.CallDiagnostics })));
 const VoicePreviewModal = lazy(() => import('../audio/VoicePreviewModal').then((module) => ({ default: module.VoicePreviewModal })));
 const VoicePreflightModal = lazy(() => import('../audio/VoicePreflightModal').then((module) => ({ default: module.VoicePreflightModal })));
 
@@ -72,6 +73,8 @@ export const RoomPanel: React.FC = () => {
   const { isSupported: installSupported, isInstalled, installApp } = useInstallPrompt();
 
   const [connecting, setConnecting] = useState(false);
+  const [diagnosing, setDiagnosing] = useState(false);
+  useEffect(() => { if (!isVoiceConnected) setDiagnosing(false); }, [isVoiceConnected]);
   const [showPreflight, setShowPreflight] = useState(false);
   const [duration, setDuration] = useState(0);
   const [callSessionActive, setCallSessionActive] = useState(false);
@@ -599,14 +602,15 @@ export const RoomPanel: React.FC = () => {
           />
 
           {isVoiceConnected && (
-            <div className="order-first sm:order-none flex w-full sm:w-auto items-center gap-2 px-1 text-[11px] text-gray-400 tabular-nums"
-              title="基于 WebRTC 发送统计的本地网络质量">
+            <button type="button" aria-label="通话质量诊断" onClick={() => setDiagnosing(true)} className="order-first sm:order-none flex min-h-6 rounded-lg hover:bg-white/5 w-full sm:w-auto items-center gap-2 px-1 text-[11px] text-gray-400 tabular-nums"
+              title="查看通话质量诊断">
               <span>质量 <span className="text-gray-300">{audioQuality.quality}</span></span>
               <span>丢包 {audioQuality.loss.toFixed(1)}%</span>
               <span>{Math.round(audioQuality.rtt)}ms</span>
               <span>{Math.round(audioQuality.bitrate / 1000)}kbps</span>
+              <span aria-hidden="true">›</span>
               {callSessionActive && <span className="ml-auto sm:hidden font-mono">{fmt(duration)}</span>}
-            </div>
+            </button>
           )}
 
           <div className="flex-1" />
@@ -706,6 +710,10 @@ export const RoomPanel: React.FC = () => {
             />
           </div>
         </div>
+      )}
+
+      {diagnosing && isVoiceConnected && (
+        <Suspense fallback={null}><CallDiagnostics onClose={() => setDiagnosing(false)} /></Suspense>
       )}
 
       {preview && (
