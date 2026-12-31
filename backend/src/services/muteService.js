@@ -1,9 +1,7 @@
 const { getRoom } = require('../mediasoup/roomManager');
-const { getConfig, getDurationMs } = require('./configService');
 
-async function muteUsers(roomId, userIds, byAdmin) {
+function muteUsers(roomId, userIds, byAdmin, duration) {
   const room = getRoom(roomId);
-  const duration = getDurationMs(await getConfig('config:mute_duration'));
   if (!room || room.deleting || getRoom(room.roomId) !== room) throw new Error('频道已关闭');
   const expiresAt = Date.now() + duration;
   for (const userId of userIds) {

@@ -18,7 +18,7 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 backdrop-blur-sm">
       <div ref={dialogRef} role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-description" tabIndex={-1}
-        className="glass-panel p-5 w-full max-w-sm mx-4 animate-in zoom-in-95 fade-in duration-200">
+        className="glass-panel p-5 w-full max-w-sm max-h-[calc(100dvh-2rem)] overflow-y-auto break-words mx-4 animate-in zoom-in-95 fade-in duration-200">
         <h3 id="confirm-title" className="text-lg font-semibold text-white">{title}</h3>
         <p id="confirm-description" className="text-sm text-gray-400 mt-2">{message}</p>
         {error && <p role="alert" className="text-red-400 text-xs mt-1.5">{error}</p>}

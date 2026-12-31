@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef } from 'react';
+import { dismissSuccessToasts } from '../components/common/Toast';
 
 const stack: HTMLElement[] = [];
 const hidden = new Set<HTMLElement>();
@@ -37,6 +38,7 @@ export function useModalDialog(onClose: () => void, enabled = true) {
     const dialog = dialogRef.current;
     if (!enabled || !dialog) return;
     const previous = document.activeElement;
+    dismissSuccessToasts();
     stack.push(dialog);
     syncBackground();
     const initial = dialog.querySelector<HTMLElement>('[data-autofocus]') ?? focusable(dialog)[0] ?? dialog;

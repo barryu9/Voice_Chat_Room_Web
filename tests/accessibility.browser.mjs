@@ -265,6 +265,12 @@ try {
   await page.keyboard.press('Tab');
   await expectFocus(button(card, '禁言'));
   await scan('moderation-mobile', 320, 568);
+  await button(card, '踢出').click();
+  const kickDialog = page.getByRole('alertdialog', { name: '踢出频道' });
+  await kickDialog.getByText(/检查成员.*冷却/).waitFor();
+  await expectFocus(button(kickDialog, '取消'));
+  assert.equal(await page.getByText('已加入语音', { exact: true }).count(), 0, 'previous success must not cover the dialog');
+  await scan('kick-confirm', 320, 465);
   await page.keyboard.press('Escape');
   await expectFocus(menu);
   assert.equal(await menu.getAttribute('aria-expanded'), 'false');
@@ -289,6 +295,30 @@ try {
   });
   await page.getByText(/^同名 · #/).nth(1).waitFor();
   await scan('duplicate-names', 320);
+  await page.getByTitle('在线成员', { exact: true }).click();
+  const drawer = page.getByRole('dialog', { name: '在线成员', exact: true });
+  const selectedBan = drawer.getByRole('button', { name: /^封禁 设计测试 #[a-f0-9]+/ });
+  await selectedBan.waitFor();
+  const code = (await selectedBan.getAttribute('aria-label')).split('#').at(-1);
+  await scan('duplicate-list', 320, 568);
+  await selectedBan.click();
+  const confirmBan = page.getByRole('alertdialog', { name: '封禁用户' });
+  assert.ok((await confirmBan.innerText()).includes('#' + code));
+  await scan('duplicate-ban-confirm', 320, 465);
+  await page.keyboard.press('Escape');
+  await expectFocus(selectedBan);
+  await page.keyboard.press('Escape');
+  const longName = '这是一个用于区分同名前缀的长昵称';
+  assert.equal(longName.length, 16);
+  await peer.evaluate(async nickname => {
+    const { submitAction } = await import('/src/services/actionService.ts');
+    await submitAction('user:updateNickname', { nickname }, 'user:nickname-updated');
+  }, longName);
+  const longLabel = page.getByRole('group', { name: longName, exact: true }).getByText(longName, { exact: true });
+  await longLabel.waitFor();
+  await scan('long-member-name', 320, 568);
+  assert.ok(await longLabel.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight &&
+    getComputedStyle(el).textOverflow !== 'ellipsis'), 'a touch user should see the full nickname');
   await Promise.all([page, peer].map(p => button(p, '断开语音').click()));
   assert.deepEqual(pageErrors, []);
   if (!reportOnly) {

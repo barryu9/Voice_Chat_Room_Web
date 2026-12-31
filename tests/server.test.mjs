@@ -254,6 +254,49 @@ test('isolated MongoDB, Socket.IO and real mediasoup worker', async t => {
     await setConfig('config:mute_duration', 1);
   });
 
+  await t.test('room moderation selects a single session when visitors share a name and device', async () => {
+    const first = await client();
+    const second = await client();
+    const other = await client();
+    const a = await login(first, '同名访客');
+    const b = await login(second, '同名访客');
+    const c = await login(other, '同名访客');
+    assert.equal(a.deviceId, b.deviceId);
+    assert.equal(b.deviceId, c.deviceId);
+    assert.notEqual(a.userId, b.userId);
+    const id = 'session-actions';
+    await send(admin, 'admin:channel-create', { roomId: id, name: '多人管理' }, 'admin:channel-created');
+    await join(admin, id);
+    await join(first, id);
+    await join(second, id);
+    await join(other, 'lobby');
+    const room = getRoom(id);
+    const ambiguous = await send(admin, 'admin:mute-target', { targetDeviceId: a.deviceId }, 'error');
+    assert.match(ambiguous.message, /多位成员/);
+    assert.equal(room.mutes.size, 0);
+    const selected = { targetUserId: b.userId };
+    const muted = receive(second, 'user:server-muted');
+    admin.emit('admin:mute-target', selected);
+    assert.equal((await muted).userId, b.userId);
+    assert.deepEqual([...room.mutes.keys()], [b.userId]);
+    const restored = receive(second, 'user:server-unmuted');
+    admin.emit('admin:unmute-target', selected);
+    assert.equal((await restored).userId, b.userId);
+    assert.equal(room.mutes.size, 0);
+    const wrongRoom = await send(admin, 'admin:kick', { targetUserId: c.userId }, 'error');
+    assert.match(wrongRoom.message, /离开频道/);
+    const kicked = receive(second, 'user:kicked');
+    admin.emit('admin:kick', selected);
+    await kicked;
+    assert.equal(getConnection(second.id).currentRoom, null);
+    assert.equal(getConnection(first.id).currentRoom, id);
+    assert.equal(getConnection(other.id).currentRoom, 'lobby');
+    assert.ok(room.users.has(first.id));
+    assert.match((await send(second, 'room:join', { roomId: id }, 'error')).message, /踢出/);
+    await send(admin, 'admin:channel-delete', { roomId: id }, 'admin:channel-deleted');
+    for (const visitor of [first, second, other]) visitor.disconnect();
+  });
+
   await t.test('announcements are acknowledged, readable and removable', async () => {
     const updated = receive(owner, 'announcements:updated', data => data.announcements.length === 1);
     const result = await send(admin, 'admin:announcement-create', { message: '测试消息' }, 'admin:announcement-created');

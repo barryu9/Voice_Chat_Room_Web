@@ -1,6 +1,7 @@
 import React from 'react';
 import { useRoomStore } from '../../stores/roomStore';
 import { useUserStore } from '../../stores/userStore';
+import { memberCodes } from '../../utils/memberNames';
 import { UserCard } from './UserCard';
 
 export const UserGrid: React.FC = React.memo(() => {
@@ -13,12 +14,8 @@ export const UserGrid: React.FC = React.memo(() => {
     return 0;
   });
 
-  const names = new Set<string>();
-  const duplicates = new Set<string>();
-  for (const user of users) {
-    if (names.has(user.nickname)) duplicates.add(user.nickname);
-    names.add(user.nickname);
-  }
+  const onlineUsers = useRoomStore(s => s.onlineUsers);
+  const codes = memberCodes([...onlineUsers, ...users]);
 
   return (
     <div>
@@ -29,7 +26,7 @@ export const UserGrid: React.FC = React.memo(() => {
       </div>
       <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
         {users.map((u) => (
-          <UserCard key={u.userId} user={u} sameName={duplicates.has(u.nickname)} />
+          <UserCard key={u.userId} user={u} code={codes.get(u.userId)} />
         ))}
         {users.length === 0 && (
           <div className="col-span-full text-center py-8 text-gray-600 text-sm">

@@ -1,4 +1,7 @@
 import React, { useState, useEffect, useId, useRef } from 'react';
+import { createPortal } from 'react-dom';
+import { memberLabel as labelForMember } from '../../utils/memberNames';
+import { ConfirmModal } from '../common/ConfirmModal';
 import { useRoomStore } from '../../stores/roomStore';
 import type { UserInfo } from '../../utils/constants';
 import { getAvatarColor, getInitial, getLightAvatarColor } from '../../utils/helpers';
@@ -13,10 +16,10 @@ import { EVENTS } from '../../utils/constants';
 
 interface UserCardProps {
   user: UserInfo;
-  sameName?: boolean;
+  code?: string;
 }
 
-export const UserCard: React.FC<UserCardProps> = React.memo(({ user, sameName }) => {
+export const UserCard: React.FC<UserCardProps> = React.memo(({ user, code }) => {
   const speaker = useRoomStore(s => s.activeSpeakers.get(user.userId));
   const isAdmin = useAdminStore((s) => s.isAdmin);
   const currentUserId = useUserStore((s) => s.userId);
@@ -30,9 +33,10 @@ export const UserCard: React.FC<UserCardProps> = React.memo(({ user, sameName })
   const vcState = useRoomStore((s) => s.vcStates.get(user.userId));
   const emoji = useRoomStore(s => s.emojis.get(user.userId));
   const serverMutedExpires = useMediaStore((s) => s.serverMutedUsers.get(user.userId));
+  const [confirmKick, setConfirmKick] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
   const isAdminTarget = useRoomStore(s => s.onlineUsers.some(u => u.userId === user.userId && u.isAdmin));
-  const memberLabel = sameName ? user.nickname + ' #' + user.userId.slice(0, 4) : user.nickname;
+  const memberLabel = labelForMember(user, code);
   const menuId = useId();
   const menu = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -63,7 +67,6 @@ export const UserCard: React.FC<UserCardProps> = React.memo(({ user, sameName })
 
   const isSelf = user.userId === currentUserId;
   const isReconnecting = !!user.reconnecting;
-  const isSpeaking = !!speaker?.isSpeaking && !user.micMuted;
   const speakingLevel = speaker?.level ?? -100;
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
@@ -78,6 +81,7 @@ export const UserCard: React.FC<UserCardProps> = React.memo(({ user, sameName })
   }, [serverMutedExpires, now, isSelf, user.userId]);
   const isServerMuted = !!(serverMutedExpires && serverMutedExpires > now);
 
+  const isSpeaking = !!speaker?.isSpeaking && !user.micMuted && !isReconnecting && !isServerMuted;
   const handleToggleLocalMute = () => toggleMuteUser(user.userId);
 
   const handleTempMute = () => {
@@ -90,8 +94,8 @@ export const UserCard: React.FC<UserCardProps> = React.memo(({ user, sameName })
   const initial = getInitial(user.nickname);
 
   const handleKick = () => {
-    getSocket()?.emit(EVENTS.CLIENT.ADMIN_KICK, { targetDeviceId: user.deviceId });
-    closeMenu();
+    setConfirmKick(false);
+    getSocket()?.emit(EVENTS.CLIENT.ADMIN_KICK, { targetUserId: user.userId });
   };
 
   const handleBan = () => {
@@ -100,12 +104,12 @@ export const UserCard: React.FC<UserCardProps> = React.memo(({ user, sameName })
   };
 
   const handleMute = () => {
-    getSocket()?.emit(EVENTS.CLIENT.ADMIN_MUTE_TARGET, { targetDeviceId: user.deviceId });
+    getSocket()?.emit(EVENTS.CLIENT.ADMIN_MUTE_TARGET, { targetUserId: user.userId });
     closeMenu();
   };
 
   const handleUnmute = () => {
-    getSocket()?.emit(EVENTS.CLIENT.ADMIN_UNMUTE_TARGET, { targetDeviceId: user.deviceId });
+    getSocket()?.emit(EVENTS.CLIENT.ADMIN_UNMUTE_TARGET, { targetUserId: user.userId });
     closeMenu();
   };
 
@@ -121,7 +125,8 @@ export const UserCard: React.FC<UserCardProps> = React.memo(({ user, sameName })
       {/* Avatar */}
       <div className="relative">
         <div
-          className={`avatar-circle rounded-full flex items-center justify-center text-white font-bold text-lg select-none ${isSpeaking && !isReconnecting ? 'avatar-speaking' : ''}`}
+          aria-hidden="true"
+          className={`avatar-circle rounded-full flex items-center justify-center text-white font-bold text-lg select-none ${isSpeaking ? 'avatar-speaking' : ''}`}
           style={{
             width: 48,
             height: 48,
@@ -133,27 +138,24 @@ export const UserCard: React.FC<UserCardProps> = React.memo(({ user, sameName })
         >
           {initial}
         </div>
-        <SpeakingIndicator isSpeaking={isSpeaking && !isReconnecting} level={speakingLevel} />
+        <SpeakingIndicator isSpeaking={isSpeaking} level={speakingLevel} />
+        {isSpeaking && (
+          <span className="theme-speaking-badge absolute -right-1 -bottom-1" role="img" aria-label="正在说话">
+            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M5 9.5v5h3.5L13 18V6L8.5 9.5H5z" />
+              <path strokeLinecap="round" strokeLinejoin="round" d="M16 9a4 4 0 010 6" />
+              <path strokeLinecap="round" strokeLinejoin="round" d="M18.5 6.5a7.5 7.5 0 010 11" />
+            </svg>
+          </span>
+        )}
       </div>
 
-      {/* Name + Badge */}
-      <div className="text-center">
-        <div className="flex items-center justify-center gap-1 max-w-[92px] sm:max-w-[112px] mx-auto">
-          {isSpeaking && (
-            <span className="theme-speaking-badge shrink-0" aria-hidden="true">
-              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M5 9.5v5h3.5L13 18V6L8.5 9.5H5z" />
-                <path strokeLinecap="round" strokeLinejoin="round" d="M16 9a4 4 0 010 6" />
-                <path strokeLinecap="round" strokeLinejoin="round" d="M18.5 6.5a7.5 7.5 0 010 11" />
-              </svg>
-            </span>
-          )}
-          <p title={user.nickname} className="min-w-0 text-xs sm:text-sm font-medium text-white truncate">
-            {user.nickname}
-            {isSelf && <span className="text-gray-500 text-xs ml-1">(我)</span>}
-          </p>
-        </div>
-        {sameName && <p className="text-xs text-gray-400">同名 · #{user.userId.slice(0, 4)}</p>}
+      <div className="w-full min-w-0 text-center">
+        <p className="break-all text-xs sm:text-sm font-medium text-white">
+          {user.nickname}
+          {isSelf && <span className="text-gray-500 text-xs ml-1">(我)</span>}
+        </p>
+        {code && <p className="break-all text-xs text-gray-400">同名 · #{code}</p>}
         {isAdminTarget && <p className="text-xs font-medium text-primary-400">管理员</p>}
         {isReconnecting && <p className="text-xs text-yellow-400">正在重连</p>}
         {isMuted && <p className="text-xs text-red-400">已被你静音</p>}
@@ -197,6 +199,13 @@ export const UserCard: React.FC<UserCardProps> = React.memo(({ user, sameName })
         </div>
       )}
 
+      {confirmKick && createPortal(
+        <ConfirmModal title="踢出频道" confirmLabel="确认踢出"
+          message={`确定踢出“${memberLabel}”吗？冷却期间，该设备不能重新加入本频道，已在线的其他会话不受影响。`}
+          onCancel={() => setConfirmKick(false)} onConfirm={handleKick} />,
+        document.body
+      )}
+
       {/* Admin/Creator menu */}
       {(isAdmin || isCreator) && !isSelf && !isAdminTarget && (
         <div ref={menu} className="absolute top-0 right-0" onKeyDown={e => {
@@ -221,7 +230,7 @@ export const UserCard: React.FC<UserCardProps> = React.memo(({ user, sameName })
               ) : (
                 <button onClick={handleMute} className="text-xs text-yellow-300 hover:bg-yellow-500/10 px-2 min-h-8 rounded text-left">禁言</button>
               )}
-              <button onClick={handleKick} className="text-xs text-orange-300 hover:bg-orange-500/10 px-2 min-h-8 rounded text-left">踢出</button>
+              <button onClick={() => { closeMenu(); setConfirmKick(true); }} className="text-xs text-orange-300 hover:bg-orange-500/10 px-2 min-h-8 rounded text-left">踢出</button>
               <button onClick={handleTempMute} className="text-xs text-yellow-400 hover:bg-yellow-500/10 px-2 min-h-8 rounded text-left">强制关麦</button>
               {isAdmin && (
                 <button onClick={handleBan} className="text-xs text-red-400 hover:bg-red-500/10 px-2 min-h-8 rounded text-left">封禁</button>

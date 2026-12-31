@@ -7,7 +7,7 @@ interface Toast {
 }
 
 let toastId = 0;
-const listeners: Set<(toast: Toast) => void> = new Set();
+const listeners: Set<(toast: Toast | null) => void> = new Set();
 const MAX_VISIBLE_TOASTS = 3;
 
 export function showToast(message: string, type: Toast['type'] = 'info') {
@@ -15,18 +15,34 @@ export function showToast(message: string, type: Toast['type'] = 'info') {
   listeners.forEach((fn) => fn(toast));
 }
 
+// A new dialog should not be covered by a confirmation from the last task.
+// Keep errors and warnings visible, including those from live calls.
+export function dismissSuccessToasts() {
+  listeners.forEach(fn => fn(null));
+}
+
 export const ToastContainer: React.FC = () => {
   const [toasts, setToasts] = useState<Toast[]>([]);
 
   useEffect(() => {
-    const handler = (toast: Toast) => {
+    const timers = new Set<number>();
+    const handler = (toast: Toast | null) => {
+      if (!toast) {
+        setToasts(prev => prev.filter(item => item.type !== 'success'));
+        return;
+      }
       setToasts((prev) => [...prev.filter((item) => item.message !== toast.message || item.type !== toast.type), toast].slice(-MAX_VISIBLE_TOASTS));
-      setTimeout(() => {
+      const timer = window.setTimeout(() => {
+        timers.delete(timer);
         setToasts((prev) => prev.filter((t) => t.id !== toast.id));
       }, 4000);
+      timers.add(timer);
     };
     listeners.add(handler);
-    return () => { listeners.delete(handler); };
+    return () => {
+      listeners.delete(handler);
+      timers.forEach(timer => window.clearTimeout(timer));
+    };
   }, []);
 
   const colors: Record<string, string> = {
