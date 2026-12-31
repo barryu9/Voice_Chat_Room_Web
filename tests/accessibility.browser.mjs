@@ -128,7 +128,7 @@ try {
   await page.getByTitle('退出登录').waitFor();
   await scan('lobby', 1280);
   await scan('lobby-mobile', 320);
-  assert.ok((await page.locator('header p').boundingBox()).height <= 40, 'nickname should fit on one line');
+  assert.ok((await page.locator('header .identity-row').boundingBox()).height <= 40, 'nickname should fit on one line');
   const members = page.getByTitle('在线成员', { exact: true });
   await members.click();
   await scan('members', 320);
@@ -178,7 +178,7 @@ try {
   await page.keyboard.press('Escape');
   await page.getByTitle('麦克风设置').click();
   await page.getByLabel('降噪强度', { exact: true }).selectOption('gentle');
-  await page.getByText('（测试）', { exact: true }).click();
+  await page.getByRole('button', { name: '麦克风测试', exact: true }).click();
   const strength = page.getByLabel('试听降噪强度');
   await expectFocus(strength);
   assert.equal(await strength.inputValue(), 'gentle');
@@ -190,7 +190,7 @@ try {
   await page.getByRole('switch', { name: '变声器' }).click();
   await page.getByLabel('变声预设').selectOption('robot');
   await scan('mic-expanded', 320);
-  await page.getByText('（预览变声效果）').click();
+  await page.getByRole('button', { name: '预览变声效果', exact: true }).click();
   const preset = page.getByLabel('选择预设');
   await expectFocus(preset);
   assert.equal(await preset.inputValue(), 'robot');
@@ -228,7 +228,10 @@ try {
   await page.getByTitle('离开频道').click();
   await page.getByTitle('管理员', { exact: true }).click();
   await scan('admin-login', 1280);
-  await page.getByPlaceholder('输入管理员密码').fill(server.adminPassword);
+  const credentials = server.credentials();
+  await page.getByLabel('管理账号', { exact: true }).fill(credentials.username);
+  await page.getByPlaceholder('输入管理员密码').fill(credentials.password);
+  await page.getByLabel('动态码或恢复码').fill(credentials.code);
   await button(page, '确认').click();
   await page.getByTitle('管理面板').click();
   await button(page, '系统设置').waitFor();
@@ -259,6 +262,16 @@ try {
   await expectFocus(button(panel, '删除').first());
   await button(page, '封禁列表').click();
   await scan('bans', 320);
+  await button(page, '举报处理').click();
+  await page.getByText('暂无待处理举报').waitFor();
+  await scan('reports', 320);
+  await button(page, '账号安全').click();
+  await scan('security', 320);
+  await button(page, '添加管理员').click();
+  await scan('security-invite', 320);
+  await button(page, '操作审计').click();
+  await page.getByText(/testowner · 登录验证/).waitFor();
+  await scan('audit-log', 320);
   await button(page, '诊断').click();
   await page.getByText(/Mediasoup Worker/).waitFor();
   await scan('diagnostics', 320);
@@ -276,7 +289,7 @@ try {
   await peer.getByTitle('静音', { exact: true }).click();
   await page.getByTitle('加入', { exact: true }).first().click();
   const card = page.getByRole('group', { name: '检查成员', exact: true });
-  await card.getByText('已关麦', { exact: true }).waitFor();
+  await card.getByRole('img', { name: '已关麦', exact: true }).waitFor();
   await button(page, '加入语音').click();
   await button(page, '断开语音').waitFor();
   await scan('voice-mobile', 320, 568);

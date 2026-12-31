@@ -62,10 +62,13 @@ try {
   }), [1, 1, 0]);
   await admin.getByTitle('管理员', { exact: true }).click();
   const password = admin.getByPlaceholder('输入管理员密码');
+  await admin.getByLabel('管理账号', { exact: true }).fill(test.credentials().username);
+  await admin.getByLabel('动态码或恢复码').fill('000000');
   await password.fill('wrong');
   await button(admin, '确认').click();
-  await admin.getByRole('dialog').getByText('密码错误').waitFor();
+  await admin.getByRole('dialog').getByText('账号、密码或动态码不正确').waitFor();
   await password.fill(test.adminPassword);
+  await admin.getByLabel('动态码或恢复码').fill(test.credentials().code);
   await button(admin, '确认').click();
   await admin.getByTitle('管理面板').click();
   assert.equal(await admin.evaluate(() => localStorage.getItem('vc_admin_pass')), null);

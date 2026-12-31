@@ -562,10 +562,10 @@ try {
 
   // Check the actual forwarding state as well as the mic button. Removing a
   // restriction must never transmit audio on behalf of the muted participant.
-  assert.equal(await desktop.evaluate(async password => {
+  assert.equal(await desktop.evaluate(async credentials => {
     const { submitAction } = await import('/src/services/actionService.ts');
-    return (await submitAction('admin:auth', { password }, 'admin:auth-result')).success;
-  }, test.adminPassword), true);
+    return (await submitAction('admin:auth', credentials, 'admin:auth-result')).success;
+  }, test.credentials()), true);
   const target = await phone.evaluate(async () => {
     const { userId, deviceId } = (await import('/src/stores/userStore.ts')).useUserStore.getState();
     return { targetUserId: userId, targetDeviceId: deviceId };
@@ -583,20 +583,26 @@ try {
         state.producer?.track?.enabled === !muted;
     }, [restricted, muted]);
     for (let i = 0; i < 40 && moderated.instance.paused !== muted; i++) await delay(50);
-    assert.equal(moderated.instance.paused, muted);
+    assert.equal(moderated.instance.paused, muted, 'SFU pause state ' + JSON.stringify({
+      restricted, muted, closed: moderated.instance.closed, forwardingPaused: moderated.instance.paused,
+      serverMuted: moderated.muted, selfMuted: moderated.selfMuted,
+    }));
     assert.equal(moderated.muted, restricted);
     assert.equal(moderated.selfMuted, muted);
   };
-  await moderate('admin:mute-target');
-  await verifyMute(true, true);
-  await moderate('admin:unmute-target');
-  await verifyMute(false, true);
-  await phone.getByTitle('取消静音', { exact: true }).first().click();
-  await verifyMute(false, false);
-  await moderate('admin:temp-mute');
-  await verifyMute(false, true);
-  await phone.getByTitle('取消静音', { exact: true }).first().click();
-  await verifyMute(false, false);
+  // Exercise the same producer through repeated moderator and user actions.
+  for (let round = 0; round < 3; round++) {
+    await moderate('admin:mute-target');
+    await verifyMute(true, true);
+    await moderate('admin:unmute-target');
+    await verifyMute(false, true);
+    await phone.getByTitle('取消静音', { exact: true }).first().click();
+    await verifyMute(false, false);
+    await moderate('admin:temp-mute');
+    await verifyMute(false, true);
+    await phone.getByTitle('取消静音', { exact: true }).first().click();
+    await verifyMute(false, false);
+  }
   const diagnostics = await desktop.evaluate(async () => {
     const { submitAction } = await import('/src/services/actionService.ts');
     return submitAction('admin:diagnostics-get', {}, 'admin:diagnostics');

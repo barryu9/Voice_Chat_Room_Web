@@ -70,8 +70,8 @@ try {
   ]);
   await observer.getByTitle('离开频道').click();
   await observer.getByTitle('加入', { exact: true }).first().waitFor();
-  assert.equal(await admin.evaluate(async password =>
-    (await window.submit('admin:auth', { password }, 'admin:auth-result')).success, server.adminPassword), true);
+  assert.equal(await admin.evaluate(async credentials =>
+    (await window.submit('admin:auth', credentials, 'admin:auth-result')).success, server.credentials()), true);
   const globalEffects = enabled => admin.evaluate(value => window.submit('admin:settings-update', {
     key: 'config:voice_changer_enabled', value,
   }, 'admin:settings-updated'), enabled);
@@ -85,7 +85,7 @@ try {
   };
 
   await openMic(guest);
-  await guest.getByText('（测试）', { exact: true }).click();
+  await guest.getByRole('button', { name: '麦克风测试', exact: true }).click();
   await guest.getByLabel('试听降噪强度').selectOption('gentle');
   await button(guest, '开始录音 (5秒)').click();
   await button(guest, '播放预览').click();
@@ -96,7 +96,7 @@ try {
     localStorage.getItem('vc_noise_strength') === 'gentle' && window.inputs.every(t => t.readyState === 'ended'));
   assert.equal(room.producers.size, 0);
   await openMic(guest);
-  await guest.getByText('（预览变声效果）').click();
+  await guest.getByRole('button', { name: '预览变声效果', exact: true }).click();
   await guest.getByLabel('选择预设').selectOption('robot');
   await button(guest, '应用并开启变声').click();
   assert.equal(await guest.evaluate(() => window.voice().enabled && !window.voice().chainReady), true);
@@ -176,7 +176,7 @@ try {
     await admin.waitForFunction(() => window.rooms().vcStates.size === 0);
   }
   await openMic(guest);
-  await guest.getByText('（预览变声效果）').click();
+  await guest.getByRole('button', { name: '预览变声效果', exact: true }).click();
   assert.equal(await guest.getByLabel('选择预设').inputValue(), 'deep-male');
   await roomEffects(false);
   await verifyMuted();

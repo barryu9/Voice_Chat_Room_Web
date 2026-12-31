@@ -87,7 +87,7 @@ try {
   };
   const preview = async () => {
     await openSettings();
-    await first.getByText('（预览变声效果）').click();
+    await first.getByRole('button', { name: '预览变声效果', exact: true }).click();
     await first.getByRole('button', { name: '开始录音 (5秒)' }).click();
   };
   // Closing while the permission prompt is pending must release a late grant.

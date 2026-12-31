@@ -94,7 +94,7 @@ async function sceneAndCalibration(page) {
 
 async function customVoice(page) {
   await mic(page);
-  await page.getByText('（预览变声效果）').click();
+  await page.getByRole('button', { name: '预览变声效果', exact: true }).click();
   await page.getByLabel('选择预设').selectOption('custom');
   for (const label of ['音高', '共振峰模拟', '低音', '明亮度', '混响']) {
     await page.getByRole('slider', { name: label, exact: true }).press('ArrowRight');
@@ -113,7 +113,7 @@ async function customVoice(page) {
   assert.deepEqual(await page.evaluate(() => window.voice().custom),
     { pitch: 4, formant: 11, bass: -1, brightness: 3, reverb: 6 });
   await mic(page);
-  await page.getByText('（预览变声效果）').click();
+  await page.getByRole('button', { name: '预览变声效果', exact: true }).click();
   await page.getByLabel('载入个人预设').selectOption('本地声音A');
   await button(page, '删除').click();
   await page.getByRole('slider', { name: '音高', exact: true }).press('ArrowLeft');
