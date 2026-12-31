@@ -27,6 +27,8 @@ class Room {
     this.users = new Map();
     // Room-scoped restrictions follow renames and are released on deletion.
     this.invites = new Map();
+    this.messages = [];
+    this.messageTimer = null;
     this.mutes = new Map();
     this.kicks = new Map();
     this.passwordAttempts = new Map();
@@ -205,7 +207,14 @@ class Room {
     this.io.to(roomId).emit(event, data);
   }
 
+  clearChat() {
+    clearTimeout(this.messageTimer);
+    this.messageTimer = null;
+    this.messages = [];
+  }
+
   async close() {
+    this.clearChat();
     this.deleting = true;
     clearTimeout(this.autoDeleteTimer);
     for (const record of this.mutes.values()) clearTimeout(record.timer);

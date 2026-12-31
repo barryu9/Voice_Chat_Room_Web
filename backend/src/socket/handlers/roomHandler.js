@@ -193,6 +193,7 @@ function removeFromRoom(conn, io, reason) {
   broadcastAllRoomOnlineCounts(io);
   broadcastOnlineUsers(io);
   if (room.users.size === 0) {
+    room.clearChat();
     require('../../services/channelService').refreshActivity(roomId)
       .catch(error => console.warn('[Room] Activity update failed', error.message));
     if (room.type === 'user') startAutoDelete(roomId, io).catch(error => console.error('[AutoDelete]', error.message));

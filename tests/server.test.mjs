@@ -212,6 +212,64 @@ test('isolated MongoDB, Socket.IO and real mediasoup worker', async t => {
     assert.equal(getRoom(roomId).invites.size, 0);
   });
 
+  await t.test('temporary chat uses the real sender, honors room isolation, rate limits, deletion and mute', async () => {
+    const room = getRoom(roomId);
+    const outside = [];
+    const observe = data => outside.push(data);
+    admin.on('chat:update', observe);
+    assert.ok((await action(admin, 'chat:history')).error);
+    assert.ok((await action(admin, 'chat:send', { text: 'hi' })).error);
+    for (const text of [' ', 'A'.repeat(301), '\u0000', 42]) {
+      assert.ok((await action(owner, 'chat:send', { text })).error);
+    }
+    const incoming = receive(member, 'chat:update');
+    const text = '游戏号 1234 https://example.org/ <b>hello</b>';
+    const sent = await action(owner, 'chat:send', { text, nickname: 'fake', userId: 'fake' });
+    const { message } = await incoming;
+    assert.equal(message.id, sent.id);
+    assert.equal(message.nickname, 'owner');
+    assert.equal(message.userId, ownerLogin.userId);
+    assert.equal(message.text, text);
+    assert.ok(!('deviceId' in message));
+    assert.equal(message.expiresAt - message.sentAt, 1800000);
+    assert.match((await action(owner, 'chat:send', { text })).error, /太快/);
+    assert.deepEqual((await action(member, 'chat:history')).messages, [message]);
+    assert.ok((await action(member, 'chat:remove', { id: sent.id })).error);
+    const removed = receive(member, 'chat:update', data => data.removed === sent.id);
+    await action(owner, 'chat:remove', { id: sent.id });
+    await removed;
+    const { muteUsers, unmuteUsers } = backend('./src/services/muteService');
+    muteUsers(roomId, [memberLogin.userId], true, 10000);
+    assert.match((await action(member, 'chat:send', { text })).error, /禁言/);
+    unmuteUsers(roomId, [memberLogin.userId]);
+    const sentByGuest = await action(member, 'chat:send', { text: 'hello' });
+    assert.equal((await action(owner, 'chat:remove', { id: sentByGuest.id })).id, sentByGuest.id);
+    assert.equal(room.messages.length, 0);
+    assert.deepEqual(outside, []);
+    admin.off('chat:update', observe);
+  });
+
+  await t.test('history is capped, pruned at expiration and cleared after the last user leaves', async () => {
+    const alone = await client();
+    await login(alone, 'reader');
+    const id = 'music';
+    await join(alone, id);
+    const room = getRoom(id);
+    for (let i = 0; i < 51; i++) {
+      getConnection(alone.id).lastChatAt = 0;
+      assert.ok((await action(alone, 'chat:send', { roomId: id, text: String(i) })).id);
+    }
+    assert.equal(room.messages.length, 50);
+    assert.equal(room.messages[0].text, '1');
+    room.messages[0].expiresAt = Date.now() - 1;
+    assert.equal((await action(alone, 'chat:history', { roomId: id })).messages.length, 49);
+    await join(alone, 'lobby');
+    assert.equal(room.messages.length, 0);
+    assert.equal(room.messageTimer, null);
+    assert.ok((await action(alone, 'chat:history', { roomId: id })).error);
+    alone.disconnect();
+  });
+
   let restored;
   await t.test('a full password room preserves a reserved seat and identity during recovery', async () => {
     const token = memberLogin.recoveryToken;
