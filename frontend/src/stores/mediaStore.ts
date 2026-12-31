@@ -1,3 +1,4 @@
+import type { NoiseStrength } from '../services/rnnoiseService';
 import type { types } from 'mediasoup-client';
 import { create } from 'zustand';
 import { boundedNumber, loadMasterVolume, loadRemoteVolumes, loadThreshold } from '../utils/audioPreferences';
@@ -26,6 +27,8 @@ interface MediaState {
   mutedUsers: Set<string>;
   isAllMuted: boolean;
   noiseSuppressionEnabled: boolean;
+  noiseStrength: NoiseStrength;
+  noiseStatus: 'idle' | 'running' | 'device' | 'unavailable';
   echoCancellationEnabled: boolean;
   autoGainControlEnabled: boolean;
   vocalEnhancerEnabled: boolean;
@@ -61,6 +64,8 @@ interface MediaState {
   toggleMuteUser: (userId: string) => void;
   toggleMuteAll: () => void;
   setNoiseSuppressionEnabled: (v: boolean) => void;
+  setNoiseStrength: (v: NoiseStrength) => void;
+  setNoiseStatus: (v: 'idle' | 'running' | 'device' | 'unavailable') => void;
   setEchoCancellationEnabled: (v: boolean) => void;
   setAutoGainControlEnabled: (v: boolean) => void;
   setVocalEnhancerEnabled: (v: boolean) => void;
@@ -93,6 +98,8 @@ export const useMediaStore = create<MediaState>((set, get) => ({
   myAudioLevel: -100,
   mutedUsers: new Set(),
   isAllMuted: false,
+  noiseStatus: 'idle',
+  noiseStrength: localStorage.getItem('vc_noise_strength') === 'gentle' ? 'gentle' : 'strong',
   noiseSuppressionEnabled: (() => {
     const saved = localStorage.getItem('vc_denoise_enabled');
     return saved !== null ? saved === 'true' : true;
@@ -199,6 +206,11 @@ export const useMediaStore = create<MediaState>((set, get) => ({
   setMyAudioLevel: (v) => set({ myAudioLevel: v }),
 
   setNoiseSuppressionEnabled: (v) => set({ noiseSuppressionEnabled: v }),
+  setNoiseStatus: (noiseStatus) => set({ noiseStatus }),
+  setNoiseStrength: (noiseStrength) => {
+    localStorage.setItem('vc_noise_strength', noiseStrength);
+    set({ noiseStrength });
+  },
   setEchoCancellationEnabled: (v) => {
     localStorage.setItem('vc_echo_cancellation_enabled', String(v));
     set({ echoCancellationEnabled: v });

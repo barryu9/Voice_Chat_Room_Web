@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { playSample, recordSample } from '../services/previewService';
+import { playSample, recordSample, PreviewError, type PreviewSettings } from '../services/previewService';
 import { useMediaStore } from '../stores/mediaStore';
 
 export function useVoicePreview() {
   const connected = useMediaStore(s => s.isVoiceConnected);
   const [countdown, setCountdown] = useState(0);
   const [recording, setRecording] = useState(false);
+  const [deviceNoise, setDeviceNoise] = useState(false);
   const [hasRecorded, setHasRecorded] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [error, setError] = useState('');
-  const buffer = useRef<AudioBuffer | null>(null);
+  const buffer = useRef<Awaited<ReturnType<typeof recordSample>> | null>(null);
   const active = useRef<AbortController | null>(null);
   const timer = useRef<number>();
 
@@ -27,6 +28,7 @@ export function useVoicePreview() {
   const reset = useCallback(() => {
     stop();
     buffer.current = null;
+    setDeviceNoise(false);
     setHasRecorded(false);
     setError('');
   }, [stop]);
@@ -47,6 +49,7 @@ export function useVoicePreview() {
       });
       if (controller.signal.aborted) return false;
       buffer.current = sample;
+      setDeviceNoise(sample.deviceNoise);
       setHasRecorded(true);
       return true;
     } catch {
@@ -57,19 +60,19 @@ export function useVoicePreview() {
     }
   }, [reset, stop]);
 
-  const play = useCallback(async (preset?: string, gain = 1) => {
+  const play = useCallback(async (settings: PreviewSettings) => {
     if (!buffer.current || active.current) return;
     const controller = active.current = new AbortController();
     setPlaying(true);
     setError('');
     try {
-      await playSample(buffer.current, gain, preset, controller.signal);
-    } catch {
-      if (!controller.signal.aborted) setError('播放失败，请重试');
+      await playSample(buffer.current, settings, controller.signal);
+    } catch (error) {
+      if (!controller.signal.aborted) setError(error instanceof PreviewError ? error.message : '播放失败，请重试');
     } finally {
       if (active.current === controller) stop();
     }
   }, [stop]);
 
-  return { countdown, recording, playing, hasRecorded, error, record, play, reset, stop };
+  return { countdown, recording, playing, hasRecorded, deviceNoise, error, record, play, reset, stop };
 }

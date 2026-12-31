@@ -13,7 +13,7 @@ export const voiceGeneration = () => generation;
 
 // Invalidate pending joins before closing anything. A delayed permission grant
 // or an ACK from a previous transport cannot resurrect a failed session.
-export function releaseVoice(notifyServer = true) {
+export function releaseVoice(notifyServer = true, preservePreset = false) {
   ++generation;
   const media = useMediaStore.getState();
   const socket = getSocket();
@@ -27,7 +27,7 @@ export function releaseVoice(notifyServer = true) {
   media.producerTransport?.close();
   media.consumerTransport?.close();
   destroyAudioGraph();
-  useVoiceChangerStore.getState().reset();
+  if (!preservePreset) useVoiceChangerStore.getState().reset();
 }
 
 export function handleLocalVoiceSessionLost(reason: 'socket' | 'transport') {
@@ -35,7 +35,7 @@ export function handleLocalVoiceSessionLost(reason: 'socket' | 'transport') {
   const room = useUserStore.getState().currentRoom;
   if (!room) return;
   const wasInVoice = media.isVoiceConnected || !!media.producer || media.voiceReconnectPending;
-  releaseVoice(reason === 'transport');
+  releaseVoice(reason === 'transport', true);
   if (wasInVoice) {
     media.requestVoiceReconnect(room);
     if (reason === 'transport') media.setVoiceReconnectRoomReady(true);

@@ -2,50 +2,34 @@ import * as Tone from 'tone';
 import { useMediaStore } from '../stores/mediaStore';
 import { useVoiceChangerStore } from '../stores/voiceChangerStore';
 import { boundedNumber, loadMicGain, loadThreshold } from '../utils/audioPreferences';
-import { createNoiseSuppressor, destroyNoiseSuppressor } from './rnnoiseService';
-import { connectVoiceChanger, destroyVoiceChanger, disconnectVoiceChanger, initVoiceChanger, isVoiceChangerReady } from './voiceChangerService';
-import { connectVocalEnhancer, destroyVocalEnhancer, disconnectVocalEnhancer, initVocalEnhancer } from './vocalEnhancerService';
-import { createDynamicsState, rmsDb, updateDynamics, type DynamicsSettings } from './voiceDynamics';
-import dynamicsUrl from './voiceDynamics.worklet.ts?worker&url';
+import { createNoiseSuppressor, type NoiseStrength } from './rnnoiseService';
+import { connectVoiceChanger, destroyVoiceChanger, disconnectVoiceChanger } from './voiceChangerService';
+import { createVocalEnhancer } from './vocalEnhancerService';
+import { rmsDb, type DynamicsSettings } from './voiceDynamics';
+import { connectInputStages, createDynamicsNode, createHighpass, createOutputProtection, disposeWorklet, startDynamicsFallback } from './audioStages';
 import { cleanupAllRemoteAudio } from './remoteAudioService';
 
 let audioContext: AudioContext | null = null;
-const worklets = new WeakMap<AudioContext, Promise<void>>();
 let generation = 0;
 let micMuted = false;
 let manualGain = 1;
 let threshold = -45;
 
 function createGraph(ctx: AudioContext, stream: MediaStream) {
-  const highpass = ctx.createBiquadFilter();
-  highpass.type = 'highpass';
-  highpass.frequency.value = 85;
-  highpass.Q.value = 0.7;
-
+  const highpass = createHighpass(ctx);
   const meter = ctx.createAnalyser();
   meter.fftSize = 2048;
   const outputMeter = ctx.createAnalyser();
   outputMeter.fftSize = meter.fftSize;
   const samples = new Float32Array(meter.fftSize);
-  const limiter = ctx.createDynamicsCompressor();
-  limiter.threshold.value = -3;
-  limiter.knee.value = 2;
-  limiter.ratio.value = 16;
-  limiter.attack.value = 0.001;
-  limiter.release.value = 0.12;
-  // A browser compressor has a non-zero attack. Keep the first transient
-  // bounded too, with a linear passband for ordinary speech.
-  const safety = ctx.createWaveShaper();
-  safety.curve = Float32Array.from({ length: 4097 }, (_, i) => {
-    const x = i / 2048 - 1;
-    return Math.abs(x) <= 0.65 ? x : Math.sign(x) * (0.65 + 0.24 * Math.tanh((Math.abs(x) - 0.65) / 0.24));
-  });
+  const { limiter, safety } = createOutputProtection(ctx);
   const destination = ctx.createMediaStreamDestination();
   destination.channelCount = 1;
   return {
     ctx, stream, source: ctx.createMediaStreamSource(stream), highpass, meter, outputMeter, samples,
     manual: ctx.createGain(), limiter, safety, destination,
     dynamics: null as AudioWorkletNode | null,
+    enhancer: null as ReturnType<typeof createVocalEnhancer> | null,
     suppressor: null as Awaited<ReturnType<typeof createNoiseSuppressor>> | null,
     fallback: ctx.createGain(),
     fallbackTimer: 0,
@@ -104,36 +88,21 @@ export function updateDynamicsSettings() {
 function enableFallback(g: Graph, error: unknown) {
   if (graph !== g || g.fallbackTimer) return;
   console.warn('[Audio] Using analyser fallback for voice dynamics', error);
-  g.dynamics?.disconnect();
-  g.dynamics?.port.close();
+  disposeWorklet(g.dynamics);
   g.dynamics = null;
-  const state = createDynamicsState();
-  let last = g.ctx.currentTime;
-  g.fallbackTimer = window.setInterval(() => {
-    if (g !== graph) return;
-    const now = g.ctx.currentTime;
-    g.meter.getFloatTimeDomainData(g.samples);
-    const target = updateDynamics(state, rmsDb(g.samples), now - last, dynamicsSettings(g));
-    last = now;
-    g.fallback.gain.setTargetAtTime(document.hidden ? 1 : target, now, 0.01);
-  }, 40);
+  g.fallbackTimer = startDynamicsFallback(g.ctx, g.meter, g.fallback, () => dynamicsSettings(g));
 }
 
 async function setupDynamics(g: Graph) {
   const { ctx } = g;
   try {
-    if (!ctx.audioWorklet) throw new Error('AudioWorklet unavailable');
-    let registered = worklets.get(ctx);
-    if (!registered) {
-      registered = ctx.audioWorklet.addModule(dynamicsUrl);
-      worklets.set(ctx, registered);
+    const dynamics = await createDynamicsNode(ctx, dynamicsSettings(g));
+    if (graph !== g) {
+      disposeWorklet(dynamics);
+      return;
     }
-    await registered;
-    if (graph !== g) return;
-    g.dynamics = new AudioWorkletNode(ctx, 'voice-dynamics', {
-      channelCount: 1, channelCountMode: 'explicit', outputChannelCount: [1],
-      processorOptions: dynamicsSettings(g),
-    });
+    g.dynamics = dynamics;
+    updateDynamicsSettings();
     g.dynamics.onprocessorerror = error => {
       if (graph !== g) return;
       enableFallback(g, error);
@@ -144,30 +113,58 @@ async function setupDynamics(g: Graph) {
   }
 }
 
-async function attachSuppressor(g: Graph): Promise<boolean> {
+function retireSuppressor(g: Graph) {
+  g.suppressor?.dispose();
+  g.suppressor = null;
+}
+
+async function syncSuppression(g: Graph): Promise<boolean> {
   const state = useMediaStore.getState();
+  const native = g.stream.getAudioTracks()[0]?.getSettings().noiseSuppression === true;
+  if (native || !state.noiseSuppressionEnabled) {
+    retireSuppressor(g);
+    state.setNoiseStatus(native ? 'device' : 'idle');
+    return true;
+  }
   if (g.suppressor) return true;
+  const unavailable = () => {
+    state.setNoiseStatus('unavailable');
+    state.setNoiseSuppressionEnabled(false);
+  };
   try {
-    const node = await createNoiseSuppressor(g.ctx);
-    if (g !== graph || !useMediaStore.getState().noiseSuppressionEnabled || g.suppressor) {
-      destroyNoiseSuppressor(node);
+    const stage = await createNoiseSuppressor(g.ctx, state.noiseStrength);
+    if (g !== graph || !useMediaStore.getState().noiseSuppressionEnabled || g.suppressor ||
+        getMicTrack()?.getSettings().noiseSuppression) {
+      stage.dispose();
       return !!g.suppressor;
     }
-    g.suppressor = node;
-    node.onprocessorerror = () => {
-      if (g !== graph || g.suppressor !== node) return;
+    stage.setStrength(useMediaStore.getState().noiseStrength);
+    g.suppressor = stage;
+    stage.node.onprocessorerror = () => {
+      if (g !== graph || g.suppressor !== stage) return;
       console.warn('[Audio] RNNoise failed, switching to native microphone input');
-      g.suppressor = null;
-      destroyNoiseSuppressor(node);
-      state.setNoiseSuppressionEnabled(false);
+      retireSuppressor(g);
+      unavailable();
       reconnectAudioGraph();
     };
+    state.setNoiseStatus('running');
     return true;
   } catch (error) {
     console.warn('[Audio] RNNoise unavailable', error);
-    if (graph === g) state.setNoiseSuppressionEnabled(false);
+    if (graph === g && !g.suppressor && useMediaStore.getState().noiseSuppressionEnabled) unavailable();
     return false;
   }
+}
+
+// Recheck what the driver actually applied after device and AEC changes.
+// Some devices force their own noise suppression even when asked to turn it off.
+export async function refreshCaptureProcessing() {
+  const g = graph;
+  if (!g) return;
+  updateDynamicsSettings();
+  const previous = g.suppressor;
+  await syncSuppression(g);
+  if (graph === g && previous !== g.suppressor) reconnectAudioGraph();
 }
 
 export async function setupLocalAudioGraph(stream: MediaStream): Promise<void> {
@@ -184,7 +181,7 @@ export async function setupLocalAudioGraph(stream: MediaStream): Promise<void> {
 
   await Promise.all([
     setupDynamics(g),
-    useMediaStore.getState().noiseSuppressionEnabled && attachSuppressor(g),
+    syncSuppression(g),
   ]);
   if (graph !== g) throw new Error('语音会话已结束');
   reconnectAudioGraph();
@@ -209,7 +206,7 @@ export function replaceMicInput(stream: MediaStream, expected: MediaStreamTrack)
     previous.disconnect();
     g.stream.getTracks().forEach(track => track.stop());
     g.stream = stream;
-    updateDynamicsSettings();
+    void refreshCaptureProcessing();
     return true;
   } catch (error) {
     g.source.disconnect();
@@ -224,20 +221,22 @@ export function reconnectAudioGraph() {
   if (!graph) return;
   const { source, suppressor, highpass, meter, dynamics, fallback, manual, limiter, safety, outputMeter, destination } = graph;
   disconnectVoiceChanger();
-  disconnectVocalEnhancer();
-  for (const node of [source, suppressor, highpass, meter, dynamics, fallback, manual, limiter, safety, outputMeter]) node?.disconnect();
+  graph.enhancer?.output.disconnect();
+  for (const node of [source, suppressor?.output, highpass, meter, dynamics, fallback, manual, limiter, safety, outputMeter]) node?.disconnect();
 
-  const input = suppressor ?? source;
-  if (suppressor) source.connect(suppressor);
   const enhance = useMediaStore.getState().vocalEnhancerEnabled;
-  if (enhance) initVocalEnhancer();
-  if (!enhance || !connectVocalEnhancer(input, highpass)) input.connect(highpass);
+  if (enhance) graph.enhancer ??= createVocalEnhancer(graph.ctx);
+  connectInputStages(source, suppressor, enhance ? graph.enhancer : null, highpass);
   highpass.connect(meter).connect(dynamics ?? fallback).connect(manual);
 
   const changeVoice = useVoiceChangerStore.getState().enabled;
-  if (changeVoice) initVoiceChanger();
-  if (changeVoice && isVoiceChangerReady()) connectVoiceChanger(manual, limiter);
-  else manual.connect(limiter);
+  if (changeVoice) {
+    // Never publish an unprocessed stream when the requested preset fails.
+    connectVoiceChanger(graph.ctx, manual, limiter);
+  } else {
+    destroyVoiceChanger();
+    manual.connect(limiter);
+  }
   limiter.connect(safety).connect(outputMeter).connect(destination);
 }
 
@@ -245,18 +244,16 @@ export async function toggleNoiseSuppressor(enabled: boolean) {
   useMediaStore.getState().setNoiseSuppressionEnabled(enabled);
   const g = graph;
   if (g) {
-    if (enabled) {
-      if (!await attachSuppressor(g) || graph !== g) return false;
-    } else {
-      // The package's worklet assumes there is an input on every quantum.
-      // Retire it before disconnecting; registration stays cached on the context.
-      destroyNoiseSuppressor(g.suppressor);
-      g.suppressor = null;
-    }
+    if (!await syncSuppression(g) || graph !== g) return false;
     reconnectAudioGraph();
   }
   localStorage.setItem('vc_denoise_enabled', String(enabled));
   return true;
+}
+
+export function setNoiseStrength(strength: NoiseStrength) {
+  useMediaStore.getState().setNoiseStrength(strength);
+  graph?.suppressor?.setStrength(strength);
 }
 
 export function toggleVocalEnhancer(enabled: boolean) {
@@ -296,14 +293,12 @@ export function destroyAudioGraph() {
   const g = graph;
   graph = null;
   destroyVoiceChanger();
-  destroyVocalEnhancer();
+  g?.enhancer?.dispose();
   if (g) {
     if (g.fallbackTimer) window.clearInterval(g.fallbackTimer);
-    destroyNoiseSuppressor(g.suppressor);
-    if (g.dynamics) {
-      g.dynamics.onprocessorerror = null;
-      g.dynamics.port.close();
-    }
+    retireSuppressor(g);
+    useMediaStore.getState().setNoiseStatus('idle');
+    disposeWorklet(g.dynamics);
     for (const node of [g.source, g.highpass, g.meter, g.dynamics, g.fallback, g.manual, g.limiter, g.safety, g.outputMeter]) node?.disconnect();
     for (const stream of [g.stream, g.destination.stream]) stream.getTracks().forEach(track => track.stop());
   }

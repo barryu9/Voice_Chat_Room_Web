@@ -101,7 +101,8 @@ export function useMediasoup() {
     } catch (error) {
       stream?.getTracks().forEach(track => track.stop());
       if (generation !== voiceGeneration()) return false;
-      releaseVoice();
+      // A retry belongs to the same room. Preserve the selected effect.
+      releaseVoice(true, true);
       throw error;
     }
   }, []);

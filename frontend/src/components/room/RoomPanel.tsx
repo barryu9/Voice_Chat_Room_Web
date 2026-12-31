@@ -6,10 +6,10 @@ import { useAdminStore } from '../../stores/adminStore';
 import { useVoiceChangerStore } from '../../stores/voiceChangerStore';
 import { getSocket } from '../../services/socketService';
 import { playSound } from '../../services/soundService';
-import { initAudioContext, toggleNoiseSuppressor, reconnectAudioGraph, updateDynamicsSettings, toggleVocalEnhancer } from '../../services/audioService';
+import { initAudioContext, toggleNoiseSuppressor, setNoiseStrength, reconnectAudioGraph, updateDynamicsSettings, toggleVocalEnhancer } from '../../services/audioService';
 import { voiceGeneration } from '../../services/voiceSessionService';
-import { initVoiceChanger, switchPreset } from '../../services/voiceChangerService';
-import { useVoicePreview } from '../../hooks/useVoicePreview';
+import { switchPreset } from '../../services/voiceChangerService';
+import type { NoiseStrength } from '../../services/rnnoiseService';
 import { VOICE_PRESETS } from '../../utils/voicePresets';
 import { useMediasoup, type VoiceInput } from '../../hooks/useMediasoup';
 import { useAudioGraph } from '../../hooks/useAudioGraph';
@@ -74,7 +74,7 @@ export const RoomPanel: React.FC = () => {
   const [duration, setDuration] = useState(0);
   const [callSessionActive, setCallSessionActive] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
-  const [showVoicePreview, setShowVoicePreview] = useState(false);
+  const [preview, setPreview] = useState<'voice' | 'mic' | null>(null);
   const [showShareModal, setShowShareModal] = useState(false);
   const [showMobileActions, setShowMobileActions] = useState(false);
   const actionsRef = useRef<HTMLDivElement>(null);
@@ -99,9 +99,11 @@ export const RoomPanel: React.FC = () => {
     };
   }, [showMobileActions]);
   const shareDialogRef = useModalDialog(() => setShowShareModal(false), showShareModal);
-  const { countdown: testCountdown, recording: testRecording, playing: testPlaying, record: recordTest,
-    play: playTest, reset: resetTest, error: testError } = useVoicePreview();
-  useEffect(() => { if (testError) showToast(testError, 'error'); }, [testError]);
+  const noiseStrength = useMediaStore(s => s.noiseStrength);
+  const noiseStatus = useMediaStore(s => s.noiseStatus);
+  useEffect(() => {
+    if (noiseStatus === 'unavailable') showToast('网页降噪暂不可用，其他语音设置保持不变', 'warning');
+  }, [noiseStatus]);
   const [voiceReconnectTick, setVoiceReconnectTick] = useState(0);
   const voiceReconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const voiceReconnectInFlightRef = useRef(false);
@@ -295,7 +297,7 @@ export const RoomPanel: React.FC = () => {
     if (noiseTransiting) return;
     setNoiseTransiting(true);
     try {
-      if (!await toggleNoiseSuppressor(!noiseSuppressionEnabled)) showToast('降噪暂不可用，已保留原声', 'warning');
+      await toggleNoiseSuppressor(!noiseSuppressionEnabled);
     } finally {
       setNoiseTransiting(false);
     }
@@ -329,47 +331,64 @@ export const RoomPanel: React.FC = () => {
   const voiceChangerEnabled = useVoiceChangerStore((s) => s.enabled);
   const [vcTransiting, setVcTransiting] = useState(false);
 
-  const emitVcStatus = useCallback((enabled: boolean, presetId?: string) => {
-    const presetLabel = presetId ? (VOICE_PRESETS[presetId]?.label || '') : '';
-    getSocket()?.emit(EVENTS.CLIENT.VC_STATUS, { enabled, presetLabel });
-  }, []);
+  const presetId = useVoiceChangerStore(s => s.presetId);
+  const chainReady = useVoiceChangerStore(s => s.chainReady);
+  useEffect(() => {
+    if (!isVoiceConnected || !voiceChangerAllowed) return;
+    const enabled = voiceChangerEnabled && chainReady;
+    getSocket()?.emit(EVENTS.CLIENT.VC_STATUS, { enabled, presetLabel: enabled ? VOICE_PRESETS[presetId]?.label : '' });
+  }, [isVoiceConnected, voiceChangerAllowed, voiceChangerEnabled, chainReady, presetId]);
+
+  const protectMic = useCallback(() => {
+    forceMute();
+    if (isVoiceConnected) getSocket()?.emit(EVENTS.CLIENT.USER_MUTE_SELF, { muted: true });
+  }, [forceMute, isVoiceConnected]);
 
   const handleVoiceChangerToggle = useCallback((enabled: boolean) => {
-    if (vcTransiting) return;
+    if (enabled && !voiceChangerAllowed) return false;
+    const voice = useVoiceChangerStore.getState();
     setVcTransiting(true);
-    if (enabled) {
-      useVoiceChangerStore.getState().setEnabled(true);
-      initVoiceChanger();
-      if (useVoiceChangerStore.getState().enabled) {
-        reconnectAudioGraph();
-      }
-      const pid = useVoiceChangerStore.getState().presetId;
-      emitVcStatus(true, pid);
-      setVcTransiting(false);
-    } else {
-      useVoiceChangerStore.getState().setEnabled(false);
+    voice.setEnabled(enabled);
+    try {
       reconnectAudioGraph();
-      emitVcStatus(false);
+      return true;
+    } catch {
+      protectMic();
+      voice.setEnabled(false);
+      reconnectAudioGraph();
+      showToast('变声器启动失败，已自动静音。请检查设置后再开麦', 'error');
+      return false;
+    } finally {
       setVcTransiting(false);
     }
-  }, [vcTransiting, emitVcStatus]);
+  }, [voiceChangerAllowed, protectMic]);
 
-  const handleVoiceChangerPresetChange = useCallback((presetId: string) => {
-    switchPreset(presetId);
-    emitVcStatus(true, presetId);
-  }, [emitVcStatus]);
+  const handleVoiceChangerPresetChange = useCallback((id: string) => {
+    if (switchPreset(id)) return true;
+    showToast('切换失败，已保留原有预设', 'error');
+    return false;
+  }, []);
 
-  const handleMicTest = useCallback(async () => {
-    if (!await recordTest()) return;
-    const voice = useVoiceChangerStore.getState();
-    await playTest(voice.enabled ? voice.presetId : undefined, gain);
-  }, [recordTest, playTest, gain]);
+  const applyPreset = useCallback((id: string) => {
+    if (!voiceChangerAllowed || !handleVoiceChangerPresetChange(id)) return false;
+    return useVoiceChangerStore.getState().enabled || handleVoiceChangerToggle(true);
+  }, [voiceChangerAllowed, handleVoiceChangerPresetChange, handleVoiceChangerToggle]);
+
+  const applyNoise = useCallback(async (noise: NoiseStrength | 'off') => {
+    const enabled = noise !== 'off';
+    if (noiseSuppressionEnabled !== enabled && !await toggleNoiseSuppressor(enabled)) return false;
+    if (enabled) setNoiseStrength(noise);
+    return true;
+  }, [noiseSuppressionEnabled]);
 
   useEffect(() => {
-    if (!voiceChangerAllowed && voiceChangerEnabled) {
-      handleVoiceChangerToggle(false);
-    }
-  }, [voiceChangerAllowed, voiceChangerEnabled, handleVoiceChangerToggle]);
+    if (voiceChangerAllowed) return;
+    setPreview(mode => (mode === 'voice' || voiceChangerEnabled) ? null : mode);
+    if (!voiceChangerEnabled) return;
+    protectMic();
+    handleVoiceChangerToggle(false);
+    showToast('频道已停用变声，已自动静音。确认使用原声后再开麦', 'warning');
+  }, [voiceChangerAllowed, voiceChangerEnabled, handleVoiceChangerToggle, protectMic]);
 
   const handlePlaybackBalanceToggle = useCallback(() => {
     setPlaybackBalanceEnabled(!playbackBalanceEnabled);
@@ -504,6 +523,9 @@ export const RoomPanel: React.FC = () => {
             threshold={threshold}
             audioLevel={audioLevel}
             noiseSuppressionEnabled={noiseSuppressionEnabled}
+            noiseStrength={noiseStrength}
+            deviceNoise={noiseStatus === 'device'}
+            onNoiseStrengthChange={setNoiseStrength}
             echoCancellationEnabled={echoCancellationEnabled}
             autoGainControlEnabled={autoGainControlEnabled}
             vocalEnhancerEnabled={vocalEnhancerEnabled}
@@ -534,10 +556,8 @@ export const RoomPanel: React.FC = () => {
             voiceChangerEnabled={voiceChangerAllowed}
             onVoiceChangerToggle={handleVoiceChangerToggle}
             onVoiceChangerPresetChange={handleVoiceChangerPresetChange}
-            onVoiceChangerPreview={() => { resetTest(); setShowVoicePreview(true); }}
-            onMicTest={handleMicTest}
-            testCountdown={testRecording ? testCountdown || 5 : 0}
-            testPlaying={testPlaying}
+            onVoiceChangerPreview={() => setPreview('voice')}
+            onMicTest={() => setPreview('mic')}
             vcTransiting={vcTransiting}
           />
 
@@ -651,8 +671,11 @@ export const RoomPanel: React.FC = () => {
         </div>
       )}
 
-      {showVoicePreview && (
-        <Suspense fallback={null}><VoicePreviewModal onClose={() => setShowVoicePreview(false)} /></Suspense>
+      {preview && (
+        <Suspense fallback={null}>
+          <VoicePreviewModal mode={preview} onApplyPreset={applyPreset} onApplyNoise={applyNoise}
+            onMute={protectMic} onClose={() => setPreview(null)} />
+        </Suspense>
       )}
 
       {showPreflight && (

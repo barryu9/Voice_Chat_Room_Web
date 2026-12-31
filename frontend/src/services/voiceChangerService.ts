@@ -1,104 +1,138 @@
 import * as Tone from 'tone';
-import { getAudioContext } from './audioService';
 import { useVoiceChangerStore } from '../stores/voiceChangerStore';
 import { VOICE_PRESETS } from '../utils/voicePresets';
+import { createEffectMatcher, disposeWorklet } from './audioStages';
 
-let inputGain: Tone.Gain | null = null;
-let outputGain: Tone.Gain | null = null;
-let chainNodes: Tone.ToneAudioNode[] = [];
-let chainReady = false;
-// Track external connections so we only break those, not the internal Tone chain
-let externalSource: AudioNode | null = null;
-
-export function isVoiceChangerReady(): boolean {
-  return chainReady;
-}
-
-function disposeChain() {
-  for (const node of chainNodes) {
-    try { node.dispose(); } catch {}
-  }
-  chainNodes = [];
-  try { inputGain?.dispose(); } catch {}
-  try { outputGain?.dispose(); } catch {}
-  inputGain = null;
-  outputGain = null;
-}
-
-export function initVoiceChanger(): void {
-  if (chainReady) return;
-
-  const ac = getAudioContext();
-  if (!ac) return;
-
-  const presetId = useVoiceChangerStore.getState().presetId;
+// A preview always owns a separate instance. Only the context and the preset
+// definition are shared with the call.
+export function createVoiceEffect(ctx: AudioContext, presetId: string) {
+  if (!Object.prototype.hasOwnProperty.call(VOICE_PRESETS, presetId)) throw new Error('无效的变声预设');
   const preset = VOICE_PRESETS[presetId];
-  if (!preset) return;
+  const inlet = new Tone.Gain(1);
+  const outlet = new Tone.Gain(10 ** (preset.trimDb / 20));
+  const output = ctx.createGain();
+  const nodes: Tone.ToneAudioNode[] = [inlet, outlet];
+  let matcher: AudioWorkletNode | null = null;
+  function dispose() {
+    output.disconnect();
+    disposeWorklet(matcher);
+    for (const node of nodes) {
+      try { node.dispose(); } catch (error) { console.warn('[VoiceChanger] Dispose failed', error); }
+    }
+  }
 
   try {
-    disposeChain();
-
-    const nodes = preset.factory();
-    inputGain = new Tone.Gain(1);
-    outputGain = new Tone.Gain(1);
-
-    let prev: Tone.ToneAudioNode = inputGain;
-    for (const node of nodes) {
-      prev.connect(node);
-      chainNodes.push(node);
-      prev = node;
+    const effects = preset.factory();
+    nodes.push(...effects);
+    let previous: Tone.ToneAudioNode = inlet;
+    for (const effect of effects) {
+      previous.connect(effect);
+      previous = effect;
     }
-    prev.connect(outputGain);
-
-    chainReady = true;
-    useVoiceChangerStore.getState().setChainReady(true);
-  } catch (e) {
-    console.warn('[VoiceChanger] Init failed:', e);
-    chainReady = false;
-    useVoiceChangerStore.getState().setChainReady(false);
+    previous.connect(outlet);
+    matcher = createEffectMatcher(ctx);
+    if (matcher) {
+      outlet.output.connect(matcher, 0, 0);
+      inlet.output.connect(matcher, 0, 1);
+      matcher.connect(output);
+    } else outlet.output.connect(output);
+    return { input: inlet.input, output, dispose };
+  } catch (error) {
+    dispose();
+    throw error;
   }
 }
 
-export function switchPreset(presetId: string): void {
-  const preset = VOICE_PRESETS[presetId];
-  if (!preset) return;
-  // Selections made before joining take effect on first initialization.
-  if (chainReady && inputGain && outputGain) {
-    const nodes = preset.factory();
-    inputGain.disconnect();
-    for (const node of chainNodes) node.dispose();
-    chainNodes = nodes;
-    let prev: Tone.ToneAudioNode = inputGain;
-    for (const node of nodes) {
-      prev.connect(node);
-      prev = node;
+type Effect = ReturnType<typeof createVoiceEffect>;
+interface Bus {
+  ctx: AudioContext;
+  input: GainNode;
+  output: GainNode;
+  active: Effect;
+  fading: { effect: Effect; timer: number } | null;
+  source?: AudioNode;
+}
+let bus: Bus | null = null;
+
+function disposeEffect(b: Bus, effect: Effect) {
+  b.input.disconnect(effect.input);
+  effect.dispose();
+}
+
+function finishTransition(b: Bus) {
+  if (!b.fading) return;
+  window.clearTimeout(b.fading.timer);
+  disposeEffect(b, b.fading.effect);
+  b.fading = null;
+}
+
+function transition(b: Bus, next: Effect) {
+  // Let the new pitch delay fill before the crossfade. During quick selections
+  // keep the louder of the previous two chains and retire the other immediately.
+  const now = b.ctx.currentTime;
+  if (b.fading) {
+    if (b.fading.effect.output.gain.value > b.active.output.gain.value) {
+      [b.active, b.fading.effect] = [b.fading.effect, b.active];
     }
-    prev.connect(outputGain);
+    finishTransition(b);
+  }
+  const previous = b.active;
+  const start = now + 0.1;
+  const end = start + 0.045;
+  next.output.gain.setValueAtTime(0, now);
+  b.input.connect(next.input);
+  next.output.connect(b.output);
+  previous.output.gain.cancelScheduledValues(now);
+  previous.output.gain.setValueAtTime(1, now).setValueAtTime(1, start).linearRampToValueAtTime(0, end);
+  next.output.gain.setValueAtTime(0, start).linearRampToValueAtTime(1, end);
+  b.active = next;
+  b.fading = { effect: previous, timer: window.setTimeout(() => finishTransition(b), 210) };
+}
+
+export function switchPreset(presetId: string): boolean {
+  if (!Object.prototype.hasOwnProperty.call(VOICE_PRESETS, presetId)) return false;
+  if (useVoiceChangerStore.getState().presetId === presetId) return true;
+  // Construct first, so a failed switch leaves the previous effect intact.
+  if (bus) {
+    try {
+      transition(bus, createVoiceEffect(bus.ctx, presetId));
+    } catch (error) {
+      console.warn('[VoiceChanger] Preset failed', error);
+      return false;
+    }
   }
   useVoiceChangerStore.getState().applyPreset(presetId);
+  return true;
 }
 
-export function connectVoiceChanger(sourceNode: AudioNode, destNode: AudioNode): void {
-  if (!chainReady || !inputGain || !outputGain) return;
-  externalSource = sourceNode;
-  sourceNode.connect((inputGain as any).input);
-  (outputGain as any).output.connect(destNode);
-}
-
-export function disconnectVoiceChanger(): void {
-  // Only disconnect the external native → Tone bridges, NOT the internal Tone chain
-  if (externalSource && inputGain) {
-    try { externalSource.disconnect((inputGain as any).input); } catch {}
+export function connectVoiceChanger(ctx: AudioContext, source: AudioNode, destination: AudioNode) {
+  if (!bus) {
+    const state = useVoiceChangerStore.getState();
+    const active = createVoiceEffect(ctx, state.presetId);
+    const input = ctx.createGain();
+    const output = ctx.createGain();
+    input.connect(active.input);
+    active.output.connect(output);
+    bus = { ctx, input, output, active, fading: null };
+    state.setChainReady(true);
   }
-  if (outputGain) {
-    try { (outputGain as any).output.disconnect(); } catch {}
-  }
-  externalSource = null;
+  bus.source = source;
+  source.connect(bus.input);
+  bus.output.connect(destination);
 }
 
-export function destroyVoiceChanger(): void {
+export function disconnectVoiceChanger() {
+  if (!bus) return;
+  bus.source?.disconnect(bus.input);
+  bus.source = undefined;
+  bus.output.disconnect();
+}
+
+export function destroyVoiceChanger() {
+  if (!bus) return;
   disconnectVoiceChanger();
-  disposeChain();
-  chainReady = false;
+  finishTransition(bus);
+  disposeEffect(bus, bus.active);
+  bus = null;
   useVoiceChangerStore.getState().setChainReady(false);
 }

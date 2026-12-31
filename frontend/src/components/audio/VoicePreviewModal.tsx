@@ -2,85 +2,138 @@ import React, { useState } from 'react';
 import { VOICE_PRESETS } from '../../utils/voicePresets';
 import { useVoicePreview } from '../../hooks/useVoicePreview';
 import { useModalDialog } from '../../hooks/useModalDialog';
+import { useVoiceChangerStore } from '../../stores/voiceChangerStore';
+import { useMediaStore } from '../../stores/mediaStore';
+import type { NoiseStrength } from '../../services/rnnoiseService';
+
+type NoiseChoice = NoiseStrength | 'off';
 
 interface Props {
+  mode: 'voice' | 'mic';
+  onApplyPreset: (id: string) => boolean;
+  onApplyNoise: (noise: NoiseChoice) => Promise<boolean>;
+  onMute: () => void;
   onClose: () => void;
 }
 
 const presetEntries = Object.entries(VOICE_PRESETS);
+const secondary = 'min-h-10 rounded-xl bg-gray-700 hover:bg-gray-600 text-white text-sm px-2 disabled:opacity-60';
+const primary = 'min-h-10 rounded-xl bg-primary-600 hover:bg-primary-500 text-white text-sm px-2 disabled:opacity-60';
 
-export const VoicePreviewModal: React.FC<Props> = ({ onClose }) => {
+export const VoicePreviewModal: React.FC<Props> = ({ mode, onClose, onApplyPreset, onApplyNoise, onMute }) => {
   const dialogRef = useModalDialog(onClose);
-  const [presetId, setPresetId] = useState(presetEntries[0]?.[0] || '');
-  const { countdown, recording, playing, hasRecorded, error, record, play, reset, stop } = useVoicePreview();
+  const voice = mode === 'voice';
+  const liveMic = useMediaStore(s => s.isVoiceConnected && !s.isMicMuted && !s.amIServerMuted);
+  const currentNoise = useMediaStore(s => s.noiseSuppressionEnabled ? s.noiseStrength : 'off');
+  const deviceProcessing = useMediaStore(s => s.noiseStatus === 'device');
+  const currentPreset = useVoiceChangerStore(s => s.presetId);
+  const enabled = useVoiceChangerStore(s => s.enabled);
+  const [presetId, setPresetId] = useState(currentPreset);
+  const [noise, setNoise] = useState<NoiseChoice>(currentNoise);
+  const [applying, setApplying] = useState(false);
+  const [applyError, setApplyError] = useState('');
+  const [comparing, setComparing] = useState(false);
+  const { countdown, recording, playing, hasRecorded, deviceNoise, error, record, play, reset, stop } = useVoicePreview();
+  const native = deviceNoise || deviceProcessing;
+  const busy = recording || playing || applying;
+  const changed = voice ? (!enabled || currentPreset !== presetId) : !native && noise !== currentNoise;
+
+  const listen = (compare: boolean) => {
+    setComparing(compare);
+    void play({
+      presetId: voice ? (compare ? undefined : presetId) : (enabled ? currentPreset : undefined),
+      noise: voice ? currentNoise : (compare ? 'off' : noise),
+    });
+  };
+
+  const apply = async () => {
+    if (busy) return;
+    setApplying(true);
+    try {
+      const ok = voice ? onApplyPreset(presetId) : await onApplyNoise(noise);
+      if (ok) onClose();
+      else setApplyError('设置未生效，请检查设备或更换选项');
+    } finally {
+      setApplying(false);
+    }
+  };
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 backdrop-blur-sm">
-      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="voice-preview-title" tabIndex={-1} className="glass-panel p-5 w-full max-w-xs mx-4 animate-in zoom-in-95 fade-in duration-200 relative">
-        <button
-          onClick={onClose}
-          className="absolute top-3 right-3 text-gray-500 hover:text-white transition-colors text-sm leading-none"
-        >
-          ✕
-        </button>
-        <h3 id="voice-preview-title" className="text-lg font-semibold text-white mb-4">变声预览</h3>
-
-        <div className="space-y-4">
-          <label className="block space-y-1.5">
-            <span className="text-xs text-gray-400">选择预设</span>
-            <select
-              value={presetId}
-              disabled={playing}
-              onChange={(e) => setPresetId(e.target.value)}
-              className="w-full bg-gray-800/60 border border-gray-600/50 rounded-lg px-2 h-8 text-xs text-white focus:outline-none focus:border-primary-500/50"
-            >
-              {presetEntries.map(([id, p]) => (
-                <option key={id} value={id}>{p.label}</option>
-              ))}
-            </select>
-          </label>
-
-          <div className="flex items-center justify-center gap-2 pt-1">
-            {!hasRecorded ? (
-              <button
-                onClick={() => void record()}
-                disabled={recording}
-                className="bg-gray-700 hover:bg-gray-600 disabled:opacity-50 text-white text-sm px-5 py-2 rounded-xl"
-              >
-                {recording ? (countdown ? `录音中... ${countdown}s` : '准备录音…') : '开始录音 (5秒)'}
-              </button>
-            ) : (
-              <div className="flex gap-2">
-                <button
-                  onClick={reset}
-                  className="bg-gray-700 hover:bg-gray-600 text-white text-sm px-3 py-2 rounded-xl"
-                >
-                  重新录音
-                </button>
-                {playing ? (
-                  <button
-                    onClick={stop}
-                    className="bg-yellow-500 hover:bg-yellow-400 text-white text-sm px-3 py-2 rounded-xl"
-                  >
-                    停止
-                  </button>
-                ) : (
-                  <button
-                    onClick={() => void play(presetId)}
-                    className="bg-primary-600 hover:bg-primary-500 text-white text-sm px-3 py-2 rounded-xl"
-                  >
-                    播放预览
-                  </button>
-                )}
-              </div>
-            )}
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 backdrop-blur-sm p-3">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="voice-preview-title" tabIndex={-1}
+        className="glass-panel p-5 w-full max-w-sm max-h-[calc(100dvh-1.5rem)] overflow-y-auto overscroll-contain animate-in zoom-in-95 fade-in duration-200 relative">
+        <button type="button" aria-label="关闭试听" onClick={onClose}
+          className="absolute top-3 right-3 w-9 h-9 text-gray-400 hover:text-white transition-colors text-sm">✕</button>
+        <h3 id="voice-preview-title" className="text-lg font-semibold text-white pr-9">{voice ? '变声预览' : '麦克风测试'}</h3>
+        <p className="text-xs text-gray-400 mt-2 leading-5">录音暂存本机，关闭即清除。建议戴耳机。</p>
+        {liveMic && (
+          <div className="mt-2 flex flex-wrap gap-2 items-center justify-between text-xs text-gray-300">
+            <span>通话中，其他人仍能听到你说话。</span>
+            <button type="button" onClick={onMute} className={secondary}>先静音</button>
           </div>
+        )}
 
-          {playing && (
-            <p className="text-xs text-green-400 text-center -mt-1">正在播放变声效果...</p>
+        <div className="space-y-3 mt-4">
+          {voice ? (
+            <label className="block space-y-1.5">
+              <span className="text-xs text-gray-400">选择预设</span>
+              <select value={presetId} disabled={busy} data-autofocus
+                onChange={e => { setPresetId(e.target.value); setApplyError(''); }}
+                className="w-full bg-gray-800/60 border border-gray-600/50 rounded-lg px-2 h-10 text-sm text-white">
+                {presetEntries.map(([id, p]) => <option key={id} value={id}>{p.label}</option>)}
+              </select>
+            </label>
+          ) : native ? (
+            <p className="text-sm text-gray-300">设备已启用降噪，不再叠加网页降噪。</p>
+          ) : (
+            <label className="block space-y-1.5">
+              <span className="text-xs text-gray-400">试听降噪强度</span>
+              <select value={noise} disabled={busy} data-autofocus
+                onChange={e => { setNoise(e.target.value as NoiseChoice); setApplyError(''); }}
+                className="w-full bg-gray-800/60 border border-gray-600/50 rounded-lg px-2 h-10 text-sm text-white">
+                <option value="strong">标准 · 压低环境声</option>
+                <option value="gentle">轻柔 · 保留更多细节</option>
+                <option value="off">关闭网页降噪</option>
+              </select>
+            </label>
           )}
 
-          {error && <p className="text-red-400 text-xs">{error}</p>}
+          <p className="text-xs text-gray-400 leading-5">
+            {voice ? '用同一段录音对比变声前后。变声是娱乐效果，无法保证隐藏身份。'
+              : '用同一段录音对比降噪效果。回声消除在采集时生效，更改后需重新录音。'}
+          </p>
+
+          {!hasRecorded ? (
+            <button type="button" onClick={() => recording ? stop() : void record()} disabled={applying}
+              className={secondary + ' w-full'} aria-live="polite">
+              {recording ? (countdown ? '取消录音 · 剩余 ' + countdown + ' 秒' : '取消录音') : '开始录音 (5秒)'}
+            </button>
+          ) : (
+            <div className="space-y-2">
+              {playing ? (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm text-green-400" role="status">{comparing ? '正在播放对照' : '正在播放预览'}</span>
+                  <button type="button" onClick={stop} className={secondary + ' px-4'}>停止</button>
+                </div>
+              ) : (
+                <div className="flex gap-2">
+                  {(voice || (!native && noise !== 'off')) && (
+                    <button type="button" className={secondary + ' flex-1'} onClick={() => listen(true)}>
+                      {voice ? '不变声' : '不降噪'}
+                    </button>
+                  )}
+                  <button type="button" className={secondary + ' flex-1'} onClick={() => listen(false)}>播放预览</button>
+                </div>
+              )}
+              <button type="button" onClick={reset} className="w-full min-h-8 text-sm text-gray-300 hover:text-white">重新录音</button>
+            </div>
+          )}
+          {(error || applyError) && <p role="alert" className="text-red-400 text-xs">{error || applyError}</p>}
+          {changed && (
+            <button type="button" disabled={busy} onClick={() => void apply()} className={primary + ' w-full'}>
+              {voice ? (enabled ? '应用预设' : '应用并开启变声') : '应用降噪设置'}
+            </button>
+          )}
         </div>
       </div>
     </div>

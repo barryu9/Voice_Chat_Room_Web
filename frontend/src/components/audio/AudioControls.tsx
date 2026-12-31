@@ -1,5 +1,6 @@
 import React, { useState, useRef, useCallback, useEffect, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
+import type { NoiseStrength } from '../../services/rnnoiseService';
 import { Switch } from '../common/Switch';
 import { VoiceChangerControls } from './VoiceChangerControls';
 
@@ -36,8 +37,9 @@ interface AudioControlsProps {
   onVoiceChangerPresetChange: (presetId: string) => void;
   onVoiceChangerPreview: () => void;
   onMicTest: () => void;
-  testCountdown: number;
-  testPlaying: boolean;
+  noiseStrength: NoiseStrength;
+  deviceNoise: boolean;
+  onNoiseStrengthChange: (strength: NoiseStrength) => void;
   vcTransiting: boolean;
 }
 
@@ -137,7 +139,7 @@ export const AudioControls: React.FC<AudioControlsProps> = ({
   onInputChange, onOutputChange,
   isAllMuted, masterVolume, amIServerMuted, playbackBalanceEnabled, onPlaybackBalanceToggle,
   onToggleMuteAll, onMasterVolumeChange,
-  voiceChangerEnabled, onVoiceChangerToggle, onVoiceChangerPresetChange, onVoiceChangerPreview, onMicTest, testCountdown, testPlaying, vcTransiting,
+  voiceChangerEnabled, onVoiceChangerToggle, onVoiceChangerPresetChange, onVoiceChangerPreview, onMicTest, noiseStrength, deviceNoise, onNoiseStrengthChange, vcTransiting,
 }) => {
   const [popup, setPopup] = useState<Popup | null>(null);
   const timer = useRef(0);
@@ -278,19 +280,13 @@ export const AudioControls: React.FC<AudioControlsProps> = ({
         onEnter={() => enter('mic')} onLeave={leave} onClose={close}>
         <div className="text-xs text-gray-400 mb-2">
           麦克风
-          {testCountdown > 0 ? (
-            <span className="text-green-400 ml-0.5">（录音 {testCountdown}s）</span>
-          ) : testPlaying ? (
-            <span className="text-yellow-400 ml-0.5">（正在播放）</span>
-          ) : (
-            <button
-              type="button"
-              onClick={(e) => { e.stopPropagation(); e.preventDefault(); onMicTest(); }}
-              className="min-h-7 text-gray-500 hover:text-primary-400 transition-colors ml-0.5"
-            >
-              （测试）
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => { micArrowRef.current?.focus({ preventScroll: true }); close(); onMicTest(); }}
+            className="min-h-7 text-gray-500 hover:text-primary-400 transition-colors ml-0.5"
+          >
+            （测试）
+          </button>
         </div>
         <select
           aria-label="麦克风" value={selectedInput === 'default' ? '' : selectedInput}
@@ -333,13 +329,27 @@ export const AudioControls: React.FC<AudioControlsProps> = ({
           <Switch label="人声清晰" checked={vocalEnhancerEnabled} disabled={vocalEnhancerTransiting}
             onChange={onVocalEnhancerToggle} />
         </div>
-        <div className="flex items-center justify-between mb-2">
-          <span className="text-xs text-gray-400">降噪</span>
-          <Switch label="降噪" checked={noiseSuppressionEnabled} disabled={noiseTransiting}
-            onChange={onNoiseSuppressionToggle} />
-        </div>
-        {echoCancellationEnabled && noiseSuppressionEnabled && (
-          <p className="text-xs text-gray-400 max-w-[16rem] mb-2">外放时建议保留回声消除。若说话时有断音，可先关闭降噪试听。</p>
+        {deviceNoise ? (
+          <p role="status" className="text-xs text-gray-400 mb-2">设备已启用降噪，不再叠加网页降噪。</p>
+        ) : (
+          <>
+            <div className="flex items-center justify-between gap-2 mb-2">
+              <span className="text-xs text-gray-400">降噪</span>
+              {noiseSuppressionEnabled && (
+                <select aria-label="降噪强度" title="轻柔可保留更多轻声和环境声" value={noiseStrength} disabled={noiseTransiting}
+                  onChange={e => onNoiseStrengthChange(e.target.value as NoiseStrength)}
+                  className="ml-auto bg-gray-800/60 border border-gray-600/50 rounded-lg px-2 h-8 text-xs text-white">
+                  <option value="strong">标准</option>
+                  <option value="gentle">轻柔</option>
+                </select>
+              )}
+              <Switch label="降噪" checked={noiseSuppressionEnabled} disabled={noiseTransiting}
+                onChange={onNoiseSuppressionToggle} />
+            </div>
+            {echoCancellationEnabled && noiseSuppressionEnabled && (
+              <p className="text-xs text-gray-400 max-w-[16rem] mb-2 leading-5">外放时建议保留回声消除。若有断音，可选轻柔或关闭降噪试听。</p>
+            )}
+          </>
         )}
         {voiceChangerEnabled && (
           <VoiceChangerControls

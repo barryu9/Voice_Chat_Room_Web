@@ -1,88 +1,29 @@
-import * as Tone from 'tone';
-import { getAudioContext } from './audioService';
-
-let inputGain: Tone.Gain | null = null;
-let outputGain: Tone.Gain | null = null;
-let chainNodes: Tone.ToneAudioNode[] = [];
-let chainReady = false;
-let externalSource: AudioNode | null = null;
-
-export function initVocalEnhancer(): void {
-  if (chainReady) return;
-
-  const ac = getAudioContext();
-  if (!ac) return;
-
-  try {
-    destroyVocalEnhancer();
-
-    inputGain = new Tone.Gain(1);
-    outputGain = new Tone.Gain(1);
-
-    const highpass = new Tone.Filter({ type: 'highpass', frequency: 95, rolloff: -12 });
-    const lowMidCut = new Tone.Filter({ type: 'peaking', frequency: 240, Q: 0.85, gain: -2.2 });
-    const boxinessCut = new Tone.Filter({ type: 'peaking', frequency: 520, Q: 1.0, gain: -0.8 });
-    const clarityLift = new Tone.Filter({ type: 'peaking', frequency: 2100, Q: 0.75, gain: 0.9 });
-    const presenceLift = new Tone.Filter({ type: 'peaking', frequency: 3000, Q: 0.8, gain: 0.8 });
-    const feedbackGuardLow = new Tone.Filter({ type: 'peaking', frequency: 3900, Q: 4.0, gain: -2.4 });
-    const feedbackGuardHigh = new Tone.Filter({ type: 'peaking', frequency: 5800, Q: 4.2, gain: -2.8 });
-    const sibilanceSoftener = new Tone.Filter({ type: 'peaking', frequency: 7600, Q: 2.0, gain: -2.6 });
-    const airShelf = new Tone.Filter({ type: 'highshelf', frequency: 11500, Q: 0.7, gain: 0.7 });
-
-    chainNodes = [
-      highpass,
-      lowMidCut,
-      boxinessCut,
-      clarityLift,
-      presenceLift,
-      feedbackGuardLow,
-      feedbackGuardHigh,
-      sibilanceSoftener,
-      airShelf,
-    ];
-
-    let prev: Tone.ToneAudioNode = inputGain;
-    for (const node of chainNodes) {
-      prev.connect(node);
-      prev = node;
-    }
-    prev.connect(outputGain);
-
-    chainReady = true;
-  } catch (e) {
-    console.warn('[VocalEnhancer] Init failed:', e);
-    destroyVocalEnhancer();
+// Fixed EQ shared by the microphone and the local recording preview. Native
+// biquads use the same single 12 dB/octave stages without a global Tone bus.
+export function createVocalEnhancer(ctx: AudioContext) {
+  function filter(type: BiquadFilterType, frequency: number, Q: number, gain = 0) {
+    const node = ctx.createBiquadFilter();
+    node.type = type;
+    node.frequency.value = Math.min(frequency, ctx.sampleRate / 2);
+    node.Q.value = Q;
+    node.gain.value = gain;
+    return node;
   }
-}
-
-export function connectVocalEnhancer(sourceNode: AudioNode, destNode: AudioNode): boolean {
-  if (!chainReady || !inputGain || !outputGain) return false;
-
-  externalSource = sourceNode;
-  sourceNode.connect((inputGain as any).input);
-  (outputGain as any).output.connect(destNode);
-  return true;
-}
-
-export function disconnectVocalEnhancer(): void {
-  if (externalSource && inputGain) {
-    try { externalSource.disconnect((inputGain as any).input); } catch {}
-  }
-  if (outputGain) {
-    try { (outputGain as any).output.disconnect(); } catch {}
-  }
-  externalSource = null;
-}
-
-export function destroyVocalEnhancer(): void {
-  disconnectVocalEnhancer();
-  for (const node of chainNodes) {
-    try { node.dispose(); } catch {}
-  }
-  chainNodes = [];
-  try { inputGain?.dispose(); } catch {}
-  try { outputGain?.dispose(); } catch {}
-  inputGain = null;
-  outputGain = null;
-  chainReady = false;
+  const nodes = [
+    filter('highpass', 95, 1),
+    filter('peaking', 240, 0.85, -2.2),
+    filter('peaking', 520, 1, -0.8),
+    filter('peaking', 2100, 0.75, 0.9),
+    filter('peaking', 3000, 0.8, 0.8),
+    filter('peaking', 3900, 4, -2.4),
+    filter('peaking', 5800, 4.2, -2.8),
+    filter('peaking', 7600, 2, -2.6),
+    filter('highshelf', 11500, 0.7, 0.7),
+  ];
+  for (let i = 1; i < nodes.length; i++) nodes[i - 1].connect(nodes[i]);
+  return {
+    input: nodes[0],
+    output: nodes[nodes.length - 1],
+    dispose: () => nodes.forEach(node => node.disconnect()),
+  };
 }

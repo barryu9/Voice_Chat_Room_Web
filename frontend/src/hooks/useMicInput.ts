@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useMediaStore } from '../stores/mediaStore';
 import { useUserStore } from '../stores/userStore';
-import { getMicTrack, replaceMicInput, resumeAudioContext, updateDynamicsSettings } from '../services/audioService';
+import { getMicTrack, replaceMicInput, resumeAudioContext, refreshCaptureProcessing } from '../services/audioService';
 import { setAllSinkIds } from '../services/remoteAudioService';
 import { showToast } from '../components/common/Toast';
 import { getAudioInputConstraints, getUserAudioStream } from '../services/captureService';
@@ -59,7 +59,7 @@ export function useMicInput() {
     try {
       if (await changeInput(selectedInput, next)) {
         useMediaStore.getState().setEchoCancellationEnabled(next);
-        updateDynamicsSettings();
+        await refreshCaptureProcessing();
       }
     } catch {
       showToast('回声消除切换失败，请检查设备支持情况', 'error');

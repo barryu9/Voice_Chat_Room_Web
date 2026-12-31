@@ -5,9 +5,10 @@ declare const sampleRate: number;
 declare class AudioWorkletProcessor {
   readonly port: MessagePort;
 }
-declare function registerProcessor(name: string, processor: typeof VoiceDynamicsProcessor): void;
+declare function registerProcessor(name: string, processor: typeof VoiceDynamicsProcessor | typeof EffectLevelProcessor): void;
 
 class VoiceDynamicsProcessor extends AudioWorkletProcessor {
+  private disposed = false;
   private readonly state = createDynamicsState();
   private settings: DynamicsSettings;
   private readonly frameSize = Math.round(sampleRate / 100);
@@ -19,10 +20,14 @@ class VoiceDynamicsProcessor extends AudioWorkletProcessor {
   constructor(options: { processorOptions: DynamicsSettings }) {
     super();
     this.settings = options.processorOptions;
-    this.port.onmessage = ({ data }) => { this.settings = data; };
+    this.port.onmessage = ({ data }) => {
+      if (data === null) this.disposed = true;
+      else this.settings = data;
+    };
   }
 
   process(inputs: Float32Array[][], outputs: Float32Array[][]) {
+    if (this.disposed) return false;
     const source = inputs[0]?.[0];
     const out = outputs[0][0];
     if (!source) return true;
@@ -46,3 +51,50 @@ class VoiceDynamicsProcessor extends AudioWorkletProcessor {
 }
 
 registerProcessor('voice-dynamics', VoiceDynamicsProcessor);
+
+// Input 0 is the calibrated effect, input 1 is a level reference only. The
+// reference must never reach the output, even when an effect has no samples.
+class EffectLevelProcessor extends AudioWorkletProcessor {
+  private disposed = false;
+  constructor() {
+    super();
+    this.port.onmessage = ({ data }) => { if (data === null) this.disposed = true; };
+  }
+  private readonly window = Math.round(sampleRate * 0.3);
+  private readonly smoothing = 1 - Math.exp(-1 / (sampleRate * 0.18));
+  private count = 0;
+  private wet = 0;
+  private dry = 0;
+  private wetHistory = 0;
+  private dryHistory = 0;
+  private gain = 1;
+  private target = 1;
+
+  process(inputs: Float32Array[][], outputs: Float32Array[][]) {
+    if (this.disposed) return false;
+    const effect = inputs[0]?.[0];
+    const reference = inputs[1]?.[0];
+    const out = outputs[0][0];
+    if (!effect) return true;
+    for (let i = 0; i < out.length; i++) {
+      const x = effect[i];
+      const y = reference?.[i] ?? 0;
+      this.wet += x * x;
+      this.dry += y * y;
+      this.gain += (this.target - this.gain) * this.smoothing;
+      out[i] = x * this.gain;
+      if (++this.count < this.window) continue;
+      // Ignore pauses and reverb tails. Long windows accommodate pitch-shift
+      // latency without pumping on syllables. Bound correction to -9/+6 dB.
+      if (this.dry > this.count * 1e-5 && this.wet > this.count * 1e-6) {
+        this.wetHistory = 0.65 * this.wetHistory + this.wet;
+        this.dryHistory = 0.65 * this.dryHistory + this.dry;
+        this.target = Math.min(2, Math.max(0.355, Math.sqrt(this.dryHistory / this.wetHistory)));
+      }
+      this.count = this.wet = this.dry = 0;
+    }
+    return true;
+  }
+}
+
+registerProcessor('effect-level', EffectLevelProcessor);
