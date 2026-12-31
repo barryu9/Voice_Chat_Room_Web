@@ -6,12 +6,12 @@ A lightweight real-time voice chat room with no account registration. Users ente
 
 ## Features
 
-- No registration: users are identified by FingerprintJS, with a local random ID fallback.
+- Join by nickname. Guests can opt in to 30 days of automatic entry. The server uses site-specific aliases for device preferences and moderation. Duplicate names get a short session label.
 - Channel lobby: supports system channels and user-created channels with capacity limits, passwords, announcements, and admin configuration.
 - Real-time voice: Mediasoup SFU transport; users appear in the room grid only after joining voice.
 - Microphone processing: RNNoise denoise, browser echo cancellation, custom AGC, manual gain, peak limiting, voice threshold, and mute.
-- Optional Tone.js vocal EQ shares the microphone AudioContext.
-- A peak limiter follows manual gain and the optional voice changer.
+- Native vocal EQ shares the microphone AudioContext. Compare standard and gentle RNNoise with suppression off using one local recording.
+- Preview 18 effects locally. Each preset uses level compensation, smooth transitions and a shared final peak limiter. Mute silences effect tails too.
 - Sound effects: preference modal supports toggling and previewing notification sounds.
 - Playback includes automatic speaker balancing, master volume and individual volume controls.
 - Speaking state: server-side AudioLevelObserver drives speaking status for every user, including yourself.
@@ -70,10 +70,10 @@ Microphone → browser AEC → optional RNNoise → optional vocal EQ → 85 Hz 
            → peak limiting → Opus → mediasoup SFU → native <audio> per speaker
 ```
 
-- Browser echo cancellation and application gain control default to on. The app requests that the browser disable its own noise suppression and automatic gain. If words cut out on speakers, try keeping AEC on and disabling RNNoise first.
+- Browser echo cancellation and application gain control default to on. The app requests that the browser disable its own noise suppression and automatic gain. The app skips RNNoise if the device reports built-in suppression. For cutouts on speakers, leave AEC on and compare gentle RNNoise with suppression off.
 - The controller measures floating-point samples before gain and targets about −24 dBFS with corrections between −16 and +20 dB. A longer hold reduces additional gating during brief AEC dips.
 - The speaker menu includes automatic balancing. The listener attenuates loud streams using recent receive levels while respecting master volume, individual volume and mute. Native playback is limited to 100%, so very weak inputs need attention at the microphone.
-- The SFU forwards media and monitors speaking status. Local preview recordings stay in the browser.
+- Local previews stay in browser memory. Mute the live mic or use headphones to avoid acoustic pickup. The SFU forwards media and monitors speaking status. The app does not provide end-to-end encryption.
 
 ## Speaking State
 
@@ -121,6 +121,8 @@ Admins can:
 
 Admin operations use a request-ACK pattern: the frontend waits for the backend acknowledgement before showing success feedback.
 
+Nicknames and device identifiers cannot prove identity. Use passwords for private channels. Before opening the service to the public, consider expiring invitations, admission controls and separate administrator accounts.
+
 ## Production Deployment
 
 Read [the deployment guide](DEPLOY.md), back up the database and release the client and server together. The production build defaults to a same-origin Socket.IO proxy. Set `VITE_SOCKET_URL` at build time for a separate backend. The deployment scripts read `deploy.conf`.
@@ -130,11 +132,10 @@ Production layout:
 ```text
 Internet
   -> Your reverse proxy / TLS
-  -> Nginx container
-     -> frontend static files
-     -> backend host.docker.internal:3001
-        -> Mediasoup RTP UDP/TCP 40000-49999
+     -> Nginx container (static files, 127.0.0.1:8080)
+     -> Socket.IO (127.0.0.1:3001 on the backend host)
         -> MongoDB
+WebRTC client <-> Mediasoup RTP UDP/TCP 40000-49999
 ```
 
 Notes:
@@ -142,8 +143,8 @@ Notes:
 - The backend image uses `node:22-slim` with a matching Linux x64 worker. The build checks the archive version and digest.
 - The Docker backend uses host networking and listens on `0.0.0.0:3001` by default. Restrict external access to signaling.
 - Nginx binds to `127.0.0.1:8080` by default.
-- WebRTC prefers UDP ports `40000-49999`. Check TCP firewall rules separately if you need the fallback transport.
-- Frontend and backend WebSocket/API domains must be configured correctly in environment variables.
+- WebRTC prefers UDP ports `40000-49999`. Deployment scripts leave the firewall unchanged. Review media port rules including any TCP fallback.
+- Production requires a unique administrator password of at least 15 characters, explicit HTTPS origins in `CORS_ORIGIN` and a persistent MongoDB instance.
 
 ## Project Structure
 
@@ -161,13 +162,24 @@ Notes:
 
 ## Common Checks
 
-Run from the project root. The browser tests use local Chrome, Edge or Chromium, a simulated microphone and isolated loopback services. Set `CHROME_PATH` if needed. See the [health report in Chinese](docs/HEALTH_CHECK.md) for the test methodology and remaining hardware checks.
+Run from the project root. The browser tests use local Chrome, Edge or Chromium, a simulated microphone and isolated loopback services. Set `CHROME_PATH` if needed. See the [health report in Chinese](docs/HEALTH_CHECK.md) for the test methodology and remaining hardware checks. The [follow-up report](docs/UX_AUDIO_SECURITY.md) covers accessibility, guest access, noise suppression and effect measurements.
 
 ```bash
 npm test
 npm run build
 npm run test:browser
+npm run test:voice
+npm run test:effects
+npm run test:a11y
 npm run test:production
+```
+
+`test:voice` checks preview, reconnection and moderation. `test:effects` measures denoising, levels and pitch. `test:a11y` checks accessibility and keyboard use. `test:production` builds an isolated preview and checks response headers and audio.
+
+To compare all 18 effects and both noise suppression strengths offline, supply a local WAV file. This example uses the first 5 seconds. The resulting `local-audio-review/listen.html` includes the audio and is excluded from Git. Use a recording you are allowed to store and share.
+
+```bash
+npm run review:audio -- ./speech.wav 5
 ```
 
 ## License

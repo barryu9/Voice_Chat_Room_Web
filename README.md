@@ -6,12 +6,12 @@
 
 ## 主要功能
 
-- 无注册登录：基于设备指纹识别用户，失败时自动使用本地随机 ID。
+- 免注册进入。输入昵称即可加入，勾选后 30 天内可自动进入。设备标识仅用于访客管理，其他成员看到的是站内代号。同名成员用短号区分。
 - 频道大厅：支持系统频道和用户自建频道，可设置人数上限、密码、公告和管理配置。
 - 实时语音：基于 Mediasoup SFU，语音成员只在真正加入语音后显示。
 - 麦克风处理：支持 RNNoise 降噪、浏览器原生回声消除、自研自动增益、手动增益、峰值限制、收声阈值和静音。
-- 人声清晰可选用共享 AudioContext 的 Tone.js 均衡器。
-- 变声效果在手动增益之后生效，最后统一限幅。
+- 共享 AudioContext 上的原生人声均衡器。支持用同一段录音对比不降噪、轻柔和标准降噪。
+- 18 种变声预设支持本机试听、独立电平补偿和切换过渡。手动静音同时截断混响。
 - 提示音系统：偏好设置中可开关并预览提示音。
 - 扬声器设置支持自动均衡人声、总音量和成员独立音量。
 - 说话状态：服务端 AudioLevelObserver 统一判断所有用户的说话状态，自己的卡片也使用同一套触发条件。
@@ -60,7 +60,7 @@ npm run dev
 
 前端位于 [https://127.0.0.1:5173](https://127.0.0.1:5173)，后端健康检查位于 [http://127.0.0.1:3001/health](http://127.0.0.1:3001/health)。开发模式默认只监听本机。未配置 `MONGODB_URI` 时，开发用数据库随进程退出清空。示例词库为空，可以在 `frontend/src/utils/blockedWords.ts` 和 `backend/src/utils/blockedWords.js` 配置私有词库。
 
-仓库中的证书和默认管理密码仅用于本机调试。局域网联调请先更换管理密码、使用受设备信任的 HTTPS 证书，设置后端 `HOST`、`MEDIASOUP_LISTEN_IP`，将 `MEDIASOUP_ANNOUNCED_IP` 设为客户端能访问的局域网地址，并给 Vite 指定对应的 `--host`。详见[体检报告和真机验收清单](docs/HEALTH_CHECK.md)。
+仓库中的证书和默认管理密码仅用于本机调试。局域网联调请先更换管理密码、使用受设备信任的 HTTPS 证书，设置后端 `HOST`、`MEDIASOUP_LISTEN_IP`，将 `MEDIASOUP_ANNOUNCED_IP` 设为客户端能访问的局域网地址，并给 Vite 指定对应的 `--host`。详见[项目体检与真机验收](docs/HEALTH_CHECK.md)和[界面、降噪、变声与访客安全复查](docs/UX_AUDIO_SECURITY.md)。
 
 ## 音频链路
 
@@ -70,10 +70,10 @@ npm run dev
        → Opus → mediasoup SFU → 每位发言者独立的原生 <audio>
 ```
 
-- 麦克风默认启用回声消除和应用自动增益，并请求关闭浏览器降噪和自动增益。默认启用 RNNoise，遇到兼容问题会保留原声。外放时如果吞字，可以保留回声消除，先关闭降噪试听。
+- 麦克风默认启用回声消除和应用自动增益，并请求关闭浏览器降噪和自动增益。默认启用标准 RNNoise。设备强制使用内置降噪时跳过应用降噪。外放吞字时保留回声消除，在「麦克风设置」中试听轻柔和不降噪。
 - 自动增益用增益前的浮点样本估计音量，目标为约 `−24 dBFS`，修正范围为 `−16 至 +20 dB`。软噪声门在启用回声消除时延长保持时间，手动静音独立生效。
 - 扬声器设置中的「自动均衡人声」默认开启。浏览器按接收流的近期能量分别衰减过响声音，始终保留总音量、成员音量和静音选择。原生播放音量上限为 100%，极弱输入仍需在说话端调节。
-- 服务端转发音频并观测发言状态。语音处理仅在浏览器执行，测试录音只在本机试听。
+- 测试录音只保留在当前浏览器内存中。通话时优先戴耳机并先静音，避免外放被麦克风采集。音效在客户端处理，媒体由服务端转发，未提供端到端加密。
 
 ## 说话状态
 
@@ -121,6 +121,8 @@ npm run dev
 
 管理操作采用请求-确认模式：前端等待后端 ACK 后再显示成功提示，避免误报保存成功。
 
+访客昵称和设备标识均不能作为身份凭证。熟人房间可设置密码，公开运营前建议增加限时邀请、入场审核和独立管理账号。
+
 ## 生产部署
 
 部署前请阅读[部署指南](DEPLOY.md)，备份数据库，并在同一发布窗口更新前后端。手动生产构建默认走同源代理，分离部署需要为构建设置 `VITE_SOCKET_URL`。部署脚本会从 `deploy.conf` 生成对应配置。
@@ -130,11 +132,10 @@ npm run dev
 ```text
 Internet
   -> Your reverse proxy / TLS
-  -> Nginx container
-     -> frontend static files
-     -> backend host.docker.internal:3001
-        -> Mediasoup RTP UDP/TCP 40000-49999
+     -> Nginx container (static files, 127.0.0.1:8080)
+     -> Socket.IO (127.0.0.1:3001 on the backend host)
         -> MongoDB
+WebRTC client <-> Mediasoup RTP UDP/TCP 40000-49999
 ```
 
 注意事项：
@@ -142,8 +143,8 @@ Internet
 - 后端镜像使用 `node:22-slim` 和配套的 Linux x64 Worker，构建时检查版本和压缩包摘要。
 - Docker 后端使用宿主机网络，默认监听 `0.0.0.0:3001`，请限制信令端口的外部访问。
 - Nginx 默认绑定 `127.0.0.1:8080`。
-- 媒体首选 UDP `40000-49999`。部署脚本默认只放行该范围的 UDP，使用 TCP 后备时需单独核对防火墙。
-- 前端域名和后端 WebSocket/API 域名需要在环境变量中正确配置。
+- 媒体首选 UDP `40000-49999`。部署脚本不修改防火墙，请核对媒体端口和所需的 TCP 后备端口。
+- 生产环境需要独立管理密码（至少 15 个字符）、HTTPS 来源清单 `CORS_ORIGIN` 及持久 MongoDB。代理限速配置见[部署指南](DEPLOY.md)。
 
 ## 项目结构
 
@@ -167,7 +168,18 @@ Internet
 npm test
 npm run build
 npm run test:browser
+npm run test:voice
+npm run test:effects
+npm run test:a11y
 npm run test:production
+```
+
+`test:voice` 检查试听、断线和变声权限，`test:effects` 检查降噪、音量和音高，`test:a11y` 检查界面与键盘操作。`test:production` 会单独构建隔离的生产包并检查安全头和通话。
+
+用本地 WAV 生成独立试听页，可在无需服务器和麦克风时比较 18 个变声预设与两档降噪。下面示例截取前 5 秒。生成的 `local-audio-review/listen.html` 包含录音，请仅使用允许保存和分享的素材。输出文件不纳入 Git。
+
+```bash
+npm run review:audio -- ./speech.wav 5
 ```
 
 ## 许可证
