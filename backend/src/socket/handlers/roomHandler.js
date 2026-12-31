@@ -48,7 +48,7 @@ function handleRoomEvents(socket, io) {
     if (typeof cb === 'function') cb(rooms);
   });
 
-  onRequest(socket, EVENTS.CLIENT.ROOM_JOIN, async ({ roomId, password }) => {
+  onRequest(socket, EVENTS.CLIENT.ROOM_JOIN, async ({ roomId, password, invite }) => {
     const joining = ++joinVersion;
     const conn = getConnection(socket.id);
     if (!conn) return;
@@ -81,7 +81,8 @@ function handleRoomEvents(socket, io) {
       return;
     }
     const alreadyJoined = conn.currentRoom === roomId && room.users.has(socket.id);
-    if (!alreadyJoined && ch.password && !isUserIdAdmin(conn.userId) && ch.creatorUserId !== conn.userId) {
+    const usingInvite = !alreadyJoined && invite !== undefined;
+    if (!usingInvite && !alreadyJoined && ch.password && !isUserIdAdmin(conn.userId) && ch.creatorUserId !== conn.userId) {
       const { checkRoomPassword } = require('../../services/passwordRateLimit');
       const message = await checkRoomPassword(room, socket, conn.deviceId, password, ch.password);
       if (!socket.connected || getConnection(socket.id) !== conn || joining !== joinVersion) return;
@@ -99,6 +100,11 @@ function handleRoomEvents(socket, io) {
     }
     if (!alreadyJoined && room.isFull()) {
       socket.emit(EVENTS.SERVER.ERROR, { event: EVENTS.CLIENT.ROOM_JOIN, message: '频道人数已满' });
+      return;
+    }
+    // No await between checking the last seat, consuming one use and joining.
+    if (usingInvite && !require('./invitations').consumeInvite(room, invite)) {
+      socket.emit(EVENTS.SERVER.ERROR, { event: EVENTS.CLIENT.ROOM_JOIN, message: '邀请已过期、已撤销或次数已用完' });
       return;
     }
     if (conn.currentRoom && !alreadyJoined) leaveCurrentRoom(socket, io);

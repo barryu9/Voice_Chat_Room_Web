@@ -1,13 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 
 interface Props {
+  label?: string;
   value: number;
   onChange: (v: number) => void;
   min: number;
   max: number;
 }
 
-export const StepperInput: React.FC<Props> = ({ value, onChange, min, max }) => {
+export const StepperInput: React.FC<Props> = ({ value, onChange, min, max, label = '人数上限' }) => {
   const [draft, setDraft] = useState<string | null>(null);
   const timer = useRef(0);
   const repeated = useRef(false);
@@ -19,7 +20,7 @@ export const StepperInput: React.FC<Props> = ({ value, onChange, min, max }) => 
   function stepButton(delta: number) {
     return (
       <button
-        type="button" aria-label={delta < 0 ? '减少人数上限' : '增加人数上限'}
+        type="button" aria-label={(delta < 0 ? '减少' : '增加') + label}
         disabled={delta < 0 ? value <= min : value >= max}
         onPointerDown={event => {
           if (event.button !== 0 || !event.isPrimary) return;
@@ -48,7 +49,7 @@ export const StepperInput: React.FC<Props> = ({ value, onChange, min, max }) => 
       {stepButton(-1)}
       <span className="stepper-divider h-4 shrink-0 bg-gray-600/50" />
       <input
-        type="text" inputMode="numeric" role="spinbutton" aria-label="人数上限"
+        type="text" inputMode="numeric" role="spinbutton" aria-label={label}
         aria-valuemin={min} aria-valuemax={max} aria-valuenow={value}
         value={draft ?? value}
         onChange={event => {

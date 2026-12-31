@@ -26,6 +26,7 @@ class Room {
     this.pendingTransports = new Map();
     this.users = new Map();
     // Room-scoped restrictions follow renames and are released on deletion.
+    this.invites = new Map();
     this.mutes = new Map();
     this.kicks = new Map();
     this.passwordAttempts = new Map();
@@ -209,6 +210,7 @@ class Room {
     clearTimeout(this.autoDeleteTimer);
     for (const record of this.mutes.values()) clearTimeout(record.timer);
     for (const record of this.kicks.values()) clearTimeout(record.timer);
+    this.invites.clear();
     this.mutes.clear();
     this.kicks.clear();
     this.passwordAttempts.clear();

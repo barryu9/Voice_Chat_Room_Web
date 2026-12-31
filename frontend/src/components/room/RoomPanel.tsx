@@ -19,7 +19,6 @@ import { useAudioGraph } from '../../hooks/useAudioGraph';
 import { useMicInput } from '../../hooks/useMicInput';
 import { useWakeLock } from '../../hooks/useWakeLock';
 import { useVoicePreflight } from '../../hooks/useVoicePreflight';
-import { useModalDialog } from '../../hooks/useModalDialog';
 import { UserGrid } from './UserGrid';
 import { AudioControls } from '../audio/AudioControls';
 import { showToast } from '../common/Toast';
@@ -33,6 +32,7 @@ import { EVENTS, getAudioQualityLabel } from '../../utils/constants';
 import { clearChannelUrlParam } from '../../utils/helpers';
 import { useInstallPrompt } from '../../hooks/useInstallPrompt';
 
+const InviteModal = lazy(() => import('./InviteModal').then(m => ({ default: m.InviteModal })));
 const CallDiagnostics = lazy(() => import('../audio/CallDiagnostics').then(m => ({ default: m.CallDiagnostics })));
 const VoicePreviewModal = lazy(() => import('../audio/VoicePreviewModal').then((module) => ({ default: module.VoicePreviewModal })));
 const VoicePreflightModal = lazy(() => import('../audio/VoicePreflightModal').then((module) => ({ default: module.VoicePreflightModal })));
@@ -104,7 +104,6 @@ export const RoomPanel: React.FC = () => {
       document.removeEventListener('keydown', close);
     };
   }, [showMobileActions]);
-  const shareDialogRef = useModalDialog(() => setShowShareModal(false), showShareModal);
   const noiseStrength = useMediaStore(s => s.noiseStrength);
   const noiseStatus = useMediaStore(s => s.noiseStatus);
   useEffect(() => {
@@ -509,10 +508,7 @@ export const RoomPanel: React.FC = () => {
                 </svg>
               </button>
             )}
-            <button onClick={() => {
-              const url = `${window.location.origin}/?channel=${currentRoom}`;
-              navigator.clipboard.writeText(url).then(() => showToast('复制频道分享链接成功', 'success')).catch(() => setShowShareModal(true));
-            }} title="分享频道" className="p-3 sm:p-2 rounded-lg bg-white/5 text-gray-400 hover:text-gray-200 hover:bg-white/10 transition-all">
+            <button onClick={() => setShowShareModal(true)} title="分享频道" className="p-3 sm:p-2 rounded-lg bg-white/5 text-gray-400 hover:text-gray-200 hover:bg-white/10 transition-all">
               <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z" /></svg>
             </button>
             {installSupported && !isInstalled && <button onClick={installApp} title="安装到桌面" className="p-3 sm:p-2 rounded-lg bg-white/5 text-gray-400 hover:text-gray-200 hover:bg-white/10 transition-all"><svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 3v12m0 0l-4-4m4 4l4-4M5 21h14" /></svg></button>}
@@ -534,7 +530,7 @@ export const RoomPanel: React.FC = () => {
             </button>
             {showMobileActions && <div className="glass-panel absolute right-0 top-11 z-50 flex min-w-36 flex-col gap-1 p-2">
               {isCreator && <button onClick={() => { setShowEditModal(true); setShowMobileActions(false); }} className="rounded px-3 py-2 text-left text-sm text-gray-300 hover:bg-white/5">编辑频道</button>}
-              <button onClick={() => { const url = `${window.location.origin}/?channel=${currentRoom}`; navigator.clipboard.writeText(url).then(() => showToast('复制频道分享链接成功', 'success')).catch(() => setShowShareModal(true)); setShowMobileActions(false); }} className="rounded px-3 py-2 text-left text-sm text-gray-300 hover:bg-white/5">分享频道</button>
+              <button onClick={() => { setShowShareModal(true); setShowMobileActions(false); }} className="rounded px-3 py-2 text-left text-sm text-gray-300 hover:bg-white/5">分享频道</button>
               {installSupported && !isInstalled && <button onClick={() => { installApp(); setShowMobileActions(false); }} className="rounded px-3 py-2 text-left text-sm text-gray-300 hover:bg-white/5">安装到桌面</button>}
               <div><SettingsPanel textTrigger /></div>
               <button onClick={() => { setShowMobileActions(false); handleLeaveRoom(); }} disabled={isConnectionRestoring} className="theme-exit-action rounded px-3 py-2 text-left text-sm hover:bg-red-500/10">退出频道</button>
@@ -692,25 +688,10 @@ export const RoomPanel: React.FC = () => {
       </div>
 
       {showShareModal && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 backdrop-blur-sm">
-          <div ref={shareDialogRef} role="dialog" aria-modal="true" aria-labelledby="share-channel-title" tabIndex={-1} className="glass-panel p-4 w-full max-w-xs mx-4 animate-in zoom-in-95 fade-in duration-200 relative">
-            <button
-              onClick={() => setShowShareModal(false)}
-              className="absolute top-3 right-3 text-gray-500 hover:text-white transition-colors text-sm leading-none"
-            >
-              ✕
-            </button>
-            <h3 id="share-channel-title" className="text-lg font-semibold text-white mb-3">分享频道链接</h3>
-            <input
-              type="text"
-              readOnly
-              value={`${window.location.origin}/?channel=${currentRoom}`}
-              className="w-full bg-gray-800/60 border border-gray-600/50 rounded-lg px-3 py-2 text-sm text-white focus:outline-none"
-              data-autofocus aria-label="频道分享链接"
-              onFocus={(e) => e.target.select()}
-            />
-          </div>
-        </div>
+        <Suspense fallback={null}>
+          <InviteModal key={currentRoom} roomId={currentRoom} privateRoom={!!currentChannel?.hasPassword}
+            manager={!!(isAdmin || isCreator)} onClose={() => setShowShareModal(false)} />
+        </Suspense>
       )}
 
       {diagnosing && isVoiceConnected && (

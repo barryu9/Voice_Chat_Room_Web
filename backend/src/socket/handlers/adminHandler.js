@@ -78,6 +78,7 @@ function handleAdminEvents(socket, io) {
         }
       }
       if (room) {
+        if (password !== undefined || targetRoomId !== roomId) room.invites.clear();
         const visibilityChanged = room.hasPassword !== !!channel.password || targetRoomId !== roomId;
         room.hasPassword = !!channel.password;
         room.name = channel.name;

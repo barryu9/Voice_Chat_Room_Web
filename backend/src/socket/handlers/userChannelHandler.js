@@ -152,6 +152,7 @@ function handleUserChannelEvents(socket, io) {
 
     const room = getRoom(data.roomId);
     if (room) {
+      if (data.password !== undefined) room.invites.clear();
       if (ch.name) room.name = ch.name;
       if (ch.maxUsers) room.maxUsers = ch.maxUsers;
       if (ch.audioBitrate) room.audioBitrate = ch.audioBitrate;

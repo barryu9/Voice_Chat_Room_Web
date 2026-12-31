@@ -151,6 +151,67 @@ test('isolated MongoDB, Socket.IO and real mediasoup worker', async t => {
     assert.equal((await send(admin, 'room:join', { roomId }, 'error')).event, 'room:join');
   });
 
+  const action = (socket, event, data = {}) => socket.timeout(3000).emitWithAck(event, { roomId, ...data });
+  await t.test('private invitations respect membership, ownership, expiry, kicks and capacity', async () => {
+    const params = { minutes: 5, uses: 2 };
+    assert.ok((await action(admin, 'invite:list')).error);
+    assert.ok((await action(member, 'invite:create', params)).error);
+    assert.ok((await action(owner, 'invite:create', { ...params, uses: -1 })).error);
+    const created = await action(owner, 'invite:create', params);
+    const { token, id } = created.invites[0];
+    assert.match(token, /^[\w-]{32}$/);
+    assert.equal((await action(member, 'invite:list')).invites.length, 0);
+    assert.ok((await action(member, 'invite:revoke', { id })).error);
+    assert.ok((await action(owner, 'invite:list', { roomId: 'lobby' })).error);
+    const outsider = await client();
+    const outsiderLogin = await login(outsider, 'outsider');
+    const attempt = () => send(outsider, 'room:join', { roomId, invite: token }, 'error');
+    assert.match((await attempt()).message, /已满/);
+    const room = getRoom(roomId);
+    const { kickUser, unkickUser } = backend('./src/services/kickService');
+    kickUser(room, outsiderLogin.deviceId, 'outsider', 30000);
+    assert.match((await attempt()).message, /后可重新加入/);
+    unkickUser(roomId, outsiderLogin.deviceId);
+    assert.equal(room.invites.get(token).remaining, 2);
+    await send(owner, 'user:channel-update', { roomId, maxUsers: 5 }, 'user:channel-updated');
+    room.invites.get(token).expiresAt = Date.now() - 1;
+    assert.match((await attempt()).message, /邀请/);
+    assert.ok(!room.invites.size);
+    const revoked = (await action(owner, 'invite:create', params)).invites[0];
+    assert.deepEqual((await action(owner, 'invite:revoke', { id: revoked.id })).invites, []);
+    assert.match((await send(outsider, 'room:join', { roomId, invite: revoked.token }, 'error')).message, /邀请/);
+    assert.equal(getConnection(outsider.id).currentRoom, null);
+    outsider.disconnect();
+  });
+
+  await t.test('a one-use invite admits exactly one simultaneous guest, admins may revoke and password resets invalidate', async () => {
+    const params = { minutes: 30, uses: 1 };
+    const invite = (await action(owner, 'invite:create', params)).invites[0].token;
+    const visitors = [await client(), await client()];
+    await Promise.all(visitors.map((socket, i) => login(socket, 'invited' + i)));
+    const results = await Promise.all(visitors.map(socket => new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('missing join result')), 4000);
+      const finish = value => { clearTimeout(timer); resolve(value); };
+      socket.once('error', error => finish(error.message));
+      socket.once('room:users', data => finish(data.roomId));
+      socket.emit('room:join', { roomId, invite });
+    })));
+    assert.equal(results.filter(item => item === roomId).length, 1);
+    assert.ok(results.some(item => item.includes('邀请')));
+    assert.equal(getRoom(roomId).invites.size, 0);
+    await Promise.all(visitors.map(socket => join(socket, 'gaming')));
+    visitors.forEach(socket => socket.disconnect());
+    await join(admin, roomId);
+    const adminInvite = (await action(admin, 'invite:create', params)).invites[0];
+    assert.ok(adminInvite.token);
+    assert.ok(!('token' in (await action(owner, 'invite:list')).invites[0]));
+    assert.ok(!(await action(owner, 'invite:revoke', { id: adminInvite.id })).error);
+    await action(admin, 'invite:create', params);
+    await join(admin, 'lobby');
+    await send(owner, 'user:channel-update', { roomId, maxUsers: 2, password: 'room-test' }, 'user:channel-updated');
+    assert.equal(getRoom(roomId).invites.size, 0);
+  });
+
   let restored;
   await t.test('a full password room preserves a reserved seat and identity during recovery', async () => {
     const token = memberLogin.recoveryToken;

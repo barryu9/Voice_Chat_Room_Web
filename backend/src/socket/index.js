@@ -1,3 +1,4 @@
+const { handleInvitations } = require('./handlers/invitations');
 const config = require('../config/env');
 const { allowHandshake } = require('../config/requestPolicy');
 const socketIO = require('socket.io');
@@ -32,6 +33,7 @@ function initSocket(server) {
 
     handleConnection(socket, io);
     handleRoomEvents(socket, io);
+    handleInvitations(socket);
     handleTransportEvents(socket, io);
     handleProducerEvents(socket, io);
     handleConsumerEvents(socket);

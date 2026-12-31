@@ -17,6 +17,7 @@ function validateChannel(data) {
 async function openNewRoom(channel, io) {
   const room = createRoom(channel.roomId, channel.name, channel.maxUsers, channel.audioBitrate, io);
   room.type = channel.type;
+  room.creatorUserId = channel.creatorUserId;
   room.hasPassword = !!channel.password;
   room.setChannelEffects(channel.voiceChangerEnabled);
   try {
@@ -46,6 +47,7 @@ async function initChannels(io) {
   for (const ch of allChannels) {
     const room = createRoom(ch.roomId, ch.name, ch.maxUsers, ch.audioBitrate, io);
     room.type = ch.type;
+    room.creatorUserId = ch.creatorUserId;
     room.hasPassword = !!ch.password;
     room.setChannelEffects(ch.voiceChangerEnabled);
     await room.init();

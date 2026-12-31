@@ -37,6 +37,15 @@ const App: React.FC = () => {
   const failHandled = useRef(false);
   const wasConnected = useRef(false);
   const autoJoinTried = useRef(false);
+  const invitation = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const token = new URLSearchParams(url.hash.slice(1)).get('invite');
+    if (token === null) return;
+    invitation.current = token;
+    url.hash = '';
+    window.history.replaceState(window.history.state, '', url);
+  }, []);
 
   useSocket();
   useLatency();
@@ -154,6 +163,14 @@ const App: React.FC = () => {
     const targetChannel = channels.find((c) => c.roomId === targetChannelId);
     if (!targetChannel) {
       showToast('频道不存在', 'error');
+      return;
+    }
+
+    const invite = invitation.current;
+    invitation.current = undefined;
+    if (invite !== undefined) {
+      clearChannelUrlParam();
+      getSocket()?.emit(EVENTS.CLIENT.ROOM_JOIN, { roomId: targetChannelId, invite });
       return;
     }
 
