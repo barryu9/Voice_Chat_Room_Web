@@ -469,7 +469,7 @@ try {
   await phone.getByTitle('扬声器设置').click();
 
   await desktop.getByTitle('全部静音', { exact: true }).click();
-  await desktop.locator('input[aria-label="成员音量"]').first().evaluate(el => {
+  await desktop.locator('input[aria-label$="的成员音量"]').first().evaluate(el => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, '0.45');
     el.dispatchEvent(new Event('input', { bubbles: true }));
   });

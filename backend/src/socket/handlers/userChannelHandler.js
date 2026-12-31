@@ -156,6 +156,10 @@ function handleUserChannelEvents(socket, io) {
       if (ch.maxUsers) room.maxUsers = ch.maxUsers;
       if (ch.audioBitrate) room.audioBitrate = ch.audioBitrate;
       room.setChannelEffects(ch.voiceChangerEnabled);
+      if (room.hasPassword !== !!ch.password) {
+        room.hasPassword = !!ch.password;
+        require('./connection').broadcastOnlineUsers(io);
+      }
     }
 
     const allCh = await getAllChannels();

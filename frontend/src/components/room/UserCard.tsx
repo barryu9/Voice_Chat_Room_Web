@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useId, useRef } from 'react';
 import { useRoomStore } from '../../stores/roomStore';
 import type { UserInfo } from '../../utils/constants';
 import { getAvatarColor, getInitial, getLightAvatarColor } from '../../utils/helpers';
@@ -13,9 +13,10 @@ import { EVENTS } from '../../utils/constants';
 
 interface UserCardProps {
   user: UserInfo;
+  sameName?: boolean;
 }
 
-export const UserCard: React.FC<UserCardProps> = React.memo(({ user }) => {
+export const UserCard: React.FC<UserCardProps> = React.memo(({ user, sameName }) => {
   const speaker = useRoomStore(s => s.activeSpeakers.get(user.userId));
   const isAdmin = useAdminStore((s) => s.isAdmin);
   const currentUserId = useUserStore((s) => s.userId);
@@ -30,6 +31,27 @@ export const UserCard: React.FC<UserCardProps> = React.memo(({ user }) => {
   const emoji = useRoomStore(s => s.emojis.get(user.userId));
   const serverMutedExpires = useMediaStore((s) => s.serverMutedUsers.get(user.userId));
   const [showMenu, setShowMenu] = useState(false);
+  const isAdminTarget = useRoomStore(s => s.onlineUsers.some(u => u.userId === user.userId && u.isAdmin));
+  const memberLabel = sameName ? user.nickname + ' #' + user.userId.slice(0, 4) : user.nickname;
+  const menuId = useId();
+  const menu = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const closeMenu = () => {
+    trigger.current?.focus({ preventScroll: true });
+    setShowMenu(false);
+  };
+  useEffect(() => {
+    if (!showMenu) return;
+    const outside = (event: Event) => {
+      if (!menu.current?.contains(event.target as Node)) setShowMenu(false);
+    };
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('focusin', outside);
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('focusin', outside);
+    };
+  }, [showMenu]);
   const [emojiBubbles, setEmojiBubbles] = useState<Array<{ id: string; emoji: string; x: number }>>([]);
 
   useEffect(() => {
@@ -41,8 +63,7 @@ export const UserCard: React.FC<UserCardProps> = React.memo(({ user }) => {
 
   const isSelf = user.userId === currentUserId;
   const isReconnecting = !!user.reconnecting;
-  const rawSpeaking = !!speaker?.isSpeaking;
-  const isSpeaking = rawSpeaking;
+  const isSpeaking = !!speaker?.isSpeaking && !user.micMuted;
   const speakingLevel = speaker?.level ?? -100;
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
@@ -61,7 +82,7 @@ export const UserCard: React.FC<UserCardProps> = React.memo(({ user }) => {
 
   const handleTempMute = () => {
     getSocket()?.emit(EVENTS.CLIENT.ADMIN_TEMP_MUTE, { targetUserId: user.userId });
-    setShowMenu(false);
+    closeMenu();
   };
 
   const avatarDarkColor = getAvatarColor(user.userId);
@@ -70,30 +91,31 @@ export const UserCard: React.FC<UserCardProps> = React.memo(({ user }) => {
 
   const handleKick = () => {
     getSocket()?.emit(EVENTS.CLIENT.ADMIN_KICK, { targetDeviceId: user.deviceId });
-    setShowMenu(false);
+    closeMenu();
   };
 
   const handleBan = () => {
     useAdminStore.getState().setBanTarget({ userId: user.userId, nickname: user.nickname });
-    setShowMenu(false);
+    closeMenu();
   };
 
   const handleMute = () => {
     getSocket()?.emit(EVENTS.CLIENT.ADMIN_MUTE_TARGET, { targetDeviceId: user.deviceId });
-    setShowMenu(false);
+    closeMenu();
   };
 
   const handleUnmute = () => {
     getSocket()?.emit(EVENTS.CLIENT.ADMIN_UNMUTE_TARGET, { targetDeviceId: user.deviceId });
-    setShowMenu(false);
+    closeMenu();
   };
 
   return (
     <div
-      className={`glass-card min-w-0 px-2 py-4 sm:px-4 flex flex-col items-center gap-2 relative transition-all duration-300 group/hover ${
+      className={`glass-card min-w-0 px-2 pt-4 pb-3 sm:px-2.5 flex flex-col items-center gap-2 relative transition-all duration-300 group/hover ${
         isSelf ? 'ring-1 ring-primary-500/30' : ''
       } ${isReconnecting ? 'opacity-75 ring-1 ring-yellow-500/30' : ''}`}
-      onMouseLeave={() => { setShowMenu(false); }}
+      role="group" aria-label={isSelf ? memberLabel + '（我）' : memberLabel}
+      style={showMenu ? { zIndex: 20 } : undefined}
     >
       {emojiBubbles.map((bubble, index) => <span key={bubble.id} onAnimationEnd={() => setEmojiBubbles(items => items.filter(item => item.id !== bubble.id))} className="theme-emoji-bubble absolute top-2 z-10 px-2 py-1 text-lg" style={{ left: `${bubble.x}%`, animationDelay: `${index * 70}ms` }} aria-label="表情">{bubble.emoji}</span>)}
       {/* Avatar */}
@@ -116,15 +138,6 @@ export const UserCard: React.FC<UserCardProps> = React.memo(({ user }) => {
 
       {/* Name + Badge */}
       <div className="text-center">
-        {isReconnecting && (
-          <p className="text-[10px] text-yellow-400 mb-0.5">正在连接</p>
-        )}
-        {isMuted && (
-          <p className="text-[10px] text-red-400 mb-0.5">已被你静音</p>
-        )}
-        {vcState?.enabled && (
-          <p className="text-[10px] text-green-400 mb-0.5">变声：{vcState.presetLabel}</p>
-        )}
         <div className="flex items-center justify-center gap-1 max-w-[92px] sm:max-w-[112px] mx-auto">
           {isSpeaking && (
             <span className="theme-speaking-badge shrink-0" aria-hidden="true">
@@ -135,54 +148,37 @@ export const UserCard: React.FC<UserCardProps> = React.memo(({ user }) => {
               </svg>
             </span>
           )}
-          <p className="min-w-0 text-xs sm:text-sm font-medium text-white truncate">
+          <p title={user.nickname} className="min-w-0 text-xs sm:text-sm font-medium text-white truncate">
             {user.nickname}
             {isSelf && <span className="text-gray-500 text-xs ml-1">(我)</span>}
           </p>
         </div>
+        {sameName && <p className="text-xs text-gray-400">同名 · #{user.userId.slice(0, 4)}</p>}
+        {isAdminTarget && <p className="text-xs font-medium text-primary-400">管理员</p>}
+        {isReconnecting && <p className="text-xs text-yellow-400">正在重连</p>}
+        {isMuted && <p className="text-xs text-red-400">已被你静音</p>}
+        {user.micMuted && !isServerMuted && !isReconnecting && <p className="text-xs text-gray-400">已关麦</p>}
+        {vcState?.enabled && <p className="text-xs text-green-400">变声：{vcState.presetLabel}</p>}
         {peerLatency != null && (
           <div className="mt-0.5 flex justify-center">
             <LatencyIndicator latency={peerLatency} />
           </div>
         )}
         {isServerMuted && (
-          <p className="text-[10px] text-yellow-400 mt-0.5">
+          <p className="text-xs text-yellow-400 mt-0.5">
             已被禁言
             {(isAdmin || isSelf || isCreator) && serverMutedExpires ? ` ${Math.max(0, Math.ceil((serverMutedExpires - now) / 1000))}s` : ''}
           </p>
         )}
       </div>
 
-      {/* Desktop: controls on hover at bottom */}
+      {/* Keep the controls clear of the member's name, including on touch laptops. */}
       {!isSelf && (
-        <div className="remote-volume-toolbar hidden sm:flex absolute bottom-1 left-1/2 -translate-x-1/2 opacity-0 group-hover/hover:opacity-100 focus-within:opacity-100 transition-opacity duration-200 pointer-events-none group-hover/hover:pointer-events-auto z-10 items-center gap-1 px-2 py-0.5 rounded-lg bg-gray-900/80 backdrop-blur">
-          <button
-            onClick={handleToggleLocalMute}
-            className={`remote-volume-icon min-h-6 min-w-6 inline-flex items-center justify-center text-gray-400 hover:text-white transition-colors p-0.5 ${isMuted ? 'text-yellow-400' : ''}`}
-            title={isMuted ? '取消静音' : '静音'}
-          >
-            {isMuted ? (
-              <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
-                <line x1="17" y1="9" x2="23" y2="15" stroke="currentColor" strokeWidth="2" />
-                <line x1="23" y1="9" x2="17" y2="15" stroke="currentColor" strokeWidth="2" />
-              </svg>
-            ) : (
-              <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
-              </svg>
-            )}
-          </button>
-          <RemoteVolume deviceId={user.deviceId} userId={user.userId} />
-        </div>
-      )}
-
-      {/* Mobile: horizontal inline */}
-      {!isSelf && (
-        <div className="sm:hidden flex w-full min-w-0 items-center justify-center gap-0.5 mt-1">
+        <div className="remote-volume-toolbar flex w-full max-w-[10rem] min-w-0 items-center justify-center gap-0.5 mt-auto rounded-lg py-0.5 sm:px-1 bg-gray-900/80">
           <button
             onClick={handleToggleLocalMute}
             className={`remote-volume-icon shrink-0 text-gray-400 hover:text-white transition-colors p-1 ${isMuted ? 'text-yellow-400' : ''}`}
+            aria-label={(isMuted ? '取消静音 ' : '静音 ') + memberLabel}
             title={isMuted ? '取消静音' : '静音'}
           >
             {isMuted ? (
@@ -197,30 +193,38 @@ export const UserCard: React.FC<UserCardProps> = React.memo(({ user }) => {
               </svg>
             )}
           </button>
-          <RemoteVolume deviceId={user.deviceId} userId={user.userId} />
+          <RemoteVolume deviceId={user.deviceId} userId={user.userId} nickname={memberLabel} />
         </div>
       )}
 
       {/* Admin/Creator menu */}
-      {(isAdmin || isCreator) && !isSelf && (
-        <div className="absolute top-1 right-1">
+      {(isAdmin || isCreator) && !isSelf && !isAdminTarget && (
+        <div ref={menu} className="absolute top-0 right-0" onKeyDown={e => {
+          if (e.key === 'Escape' && showMenu) {
+            e.preventDefault();
+            closeMenu();
+          }
+        }}>
           <button
+            ref={trigger} type="button" aria-expanded={showMenu} aria-controls={showMenu ? menuId : undefined}
+            aria-label={'管理 ' + memberLabel}
             onClick={() => setShowMenu(!showMenu)}
-            className="text-gray-500 hover:text-white text-xs px-1.5 py-0.5 rounded transition-colors"
+            className="text-gray-400 hover:text-white text-base w-8 h-8 rounded transition-colors"
           >
             ···
           </button>
           {showMenu && (
-            <div className="absolute right-0 top-6 glass-panel p-1.5 flex flex-col gap-1 min-w-[80px] z-20">
+            <div id={menuId} role="group" aria-label={memberLabel + '的管理操作'}
+              className="member-actions absolute right-0 top-full glass-panel p-1.5 flex flex-col gap-1 min-w-[92px] max-h-[50dvh] overflow-y-auto shadow-xl z-20">
               {isServerMuted ? (
-                <button onClick={handleUnmute} className="text-xs text-green-300 hover:bg-green-500/10 px-2 py-1 rounded text-left">解禁</button>
+                <button onClick={handleUnmute} className="text-xs text-green-300 hover:bg-green-500/10 px-2 min-h-8 rounded text-left">解禁</button>
               ) : (
-                <button onClick={handleMute} className="text-xs text-yellow-300 hover:bg-yellow-500/10 px-2 py-1 rounded text-left">禁言</button>
+                <button onClick={handleMute} className="text-xs text-yellow-300 hover:bg-yellow-500/10 px-2 min-h-8 rounded text-left">禁言</button>
               )}
-              <button onClick={handleKick} className="text-xs text-orange-300 hover:bg-orange-500/10 px-2 py-1 rounded text-left">踢出</button>
-              <button onClick={handleTempMute} className="text-xs text-yellow-400 hover:bg-yellow-500/10 px-2 py-1 rounded text-left">强制关麦</button>
+              <button onClick={handleKick} className="text-xs text-orange-300 hover:bg-orange-500/10 px-2 min-h-8 rounded text-left">踢出</button>
+              <button onClick={handleTempMute} className="text-xs text-yellow-400 hover:bg-yellow-500/10 px-2 min-h-8 rounded text-left">强制关麦</button>
               {isAdmin && (
-                <button onClick={handleBan} className="text-xs text-red-400 hover:bg-red-500/10 px-2 py-1 rounded text-left">封禁</button>
+                <button onClick={handleBan} className="text-xs text-red-400 hover:bg-red-500/10 px-2 min-h-8 rounded text-left">封禁</button>
               )}
             </div>
           )}

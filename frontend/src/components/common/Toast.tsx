@@ -29,8 +29,6 @@ export const ToastContainer: React.FC = () => {
     return () => { listeners.delete(handler); };
   }, []);
 
-  if (toasts.length === 0) return null;
-
   const colors: Record<string, string> = {
     info: 'toast-info',
     success: 'toast-success',
@@ -39,11 +37,11 @@ export const ToastContainer: React.FC = () => {
   };
 
   return (
-    <div className="fixed top-4 right-4 z-[80] flex flex-col gap-2" aria-live="polite" aria-atomic="true">
+    <div className="pointer-events-none fixed top-20 sm:top-4 left-1/2 -translate-x-1/2 z-[80] flex w-max max-w-[calc(100vw-2rem)] flex-col items-center gap-2" aria-live="polite" aria-atomic="true">
       {toasts.map((t) => (
         <div
           key={t.id}
-          className={`${colors[t.type]} theme-toast px-4 py-2.5 rounded-xl shadow-lg text-sm animate-in slide-in-from-right-2 fade-in`}
+          className={`${colors[t.type]} theme-toast max-w-full break-words px-4 py-2.5 rounded-xl shadow-lg text-sm animate-in slide-in-from-right-2 fade-in`}
         >
           {t.message}
         </div>

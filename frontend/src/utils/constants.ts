@@ -123,6 +123,7 @@ export type UserInfo = {
   nickname: string;
   deviceId: string;
   reconnecting?: boolean;
+  micMuted?: boolean;
 };
 
 export type OnlineUser = {

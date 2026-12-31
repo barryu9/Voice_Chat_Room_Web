@@ -16,6 +16,7 @@ class Room {
     this.name = name;
     this.maxUsers = maxUsers;
     this.type = 'fixed';
+    this.hasPassword = false;
     this.audioBitrate = audioBitrate || 48;
     this.router = null;
     this.audioObserver = null;

@@ -396,10 +396,13 @@ function registerListeners() {
 
   socket.on(EVENTS.SERVER.SELF_MUTED, (data) => {
     const store = useRoomStore.getState();
+    const user = store.roomUsers.get(data.userId);
+    if (!user) return;
+    store.addUser({ ...user, micMuted: data.muted });
     store.setActiveSpeakers([{ userId: data.userId, level: -100, isSpeaking: false }]);
     const timer = speakerExpiryTimers.get(data.userId);
     if (timer) { clearTimeout(timer); speakerExpiryTimers.delete(data.userId); }
-    useRoomStore.getState().addActivityLog(`${data.muted ? '一位成员关闭了麦克风' : '一位成员打开了麦克风'}`);
+    if (!!user.micMuted !== data.muted) store.addActivityLog(`${user.nickname}${data.muted ? '关闭' : '打开'}了麦克风`);
   });
 
   socket.on(EVENTS.SERVER.EMOJI_RECEIVED, (data: { userId: string; nickname: string; emoji: string }) => {

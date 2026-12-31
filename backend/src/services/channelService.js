@@ -17,6 +17,7 @@ function validateChannel(data) {
 async function openNewRoom(channel, io) {
   const room = createRoom(channel.roomId, channel.name, channel.maxUsers, channel.audioBitrate, io);
   room.type = channel.type;
+  room.hasPassword = !!channel.password;
   room.setChannelEffects(channel.voiceChangerEnabled);
   try {
     await room.init();
@@ -45,6 +46,7 @@ async function initChannels(io) {
   for (const ch of allChannels) {
     const room = createRoom(ch.roomId, ch.name, ch.maxUsers, ch.audioBitrate, io);
     room.type = ch.type;
+    room.hasPassword = !!ch.password;
     room.setChannelEffects(ch.voiceChangerEnabled);
     await room.init();
     if (ch.type === 'user') await require('../socket/handlers/roomHandler').startAutoDelete(ch.roomId, io);

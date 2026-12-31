@@ -76,13 +76,15 @@ function handleAdminEvents(socket, io) {
           const connection = getConnection(socketId);
           if (connection) connection.currentRoom = targetRoomId;
         }
-        require('./connection').broadcastOnlineUsers(io);
       }
       if (room) {
+        const visibilityChanged = room.hasPassword !== !!channel.password || targetRoomId !== roomId;
+        room.hasPassword = !!channel.password;
         room.name = channel.name;
         room.maxUsers = channel.maxUsers;
         room.audioBitrate = channel.audioBitrate;
         room.setChannelEffects(channel.voiceChangerEnabled);
+        if (visibilityChanged) require('./connection').broadcastOnlineUsers(io);
       }
 
       emitToGuests(io, EVENTS.SERVER.ROOM_INFO_UPDATED, {
@@ -376,6 +378,7 @@ function handleAdminEvents(socket, io) {
             infoP.muted = true;
             infoP.selfMuted = true;
             await infoP.instance.pause();
+            room.broadcast(room.roomId, EVENTS.SERVER.SELF_MUTED, { userId: t.userId, muted: true });
           }
         }
         const targetSocket = io.sockets.sockets.get(t.sid);
@@ -459,6 +462,7 @@ function handleAdminEvents(socket, io) {
             const producer = room.getProducer(producerId);
             producer.selfMuted = true;
             await producer.instance.pause();
+            room.broadcast(room.roomId, EVENTS.SERVER.SELF_MUTED, { userId: targetUserId, muted: true });
           }
           targetSocket.emit('temp-muted', { userId: targetUserId, byAdmin });
           mutedCount++;

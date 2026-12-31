@@ -51,7 +51,7 @@ function handleProducerEvents(socket, io) {
     });
     room.broadcast(room.roomId, EVENTS.SERVER.USER_JOINED, {
       userId: conn.userId, nickname: conn.nickname, deviceId: conn.deviceId,
-      recovered: !!conn.recoveredVoice,
+      recovered: !!conn.recoveredVoice, micMuted: room.getProducer(producer.id).selfMuted,
     });
     conn.recoveredVoice = false;
     updatePresence();

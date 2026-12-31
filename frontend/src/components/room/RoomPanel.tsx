@@ -613,13 +613,13 @@ export const RoomPanel: React.FC = () => {
             <div className="flex flex-wrap gap-2">
               {activeKicked.map((k) => (
                 <div key={k.deviceId} className="flex items-center gap-2 text-xs bg-gray-800/60 rounded-lg px-3 py-1.5">
-                  <span className="text-gray-300">{k.nickname || k.deviceId.slice(0, 8)}</span>
-                  <span className="text-gray-500">{k.deviceId.slice(0, 8)}</span>
+                  <span className="text-gray-300">{k.nickname || k.deviceId.slice(-6)}</span>
+                  <span className="text-gray-500">{k.deviceId.slice(-6)}</span>
                   <span className="text-yellow-400">{fmtKick(k.expiresAt - Date.now())}</span>
                   <button onClick={() => {
                     getSocket()?.emit(EVENTS.CLIENT.ADMIN_UNKICK, { deviceId: k.deviceId });
                     getSocket()?.emit(EVENTS.CLIENT.ADMIN_KICKLIST);
-                  }} className="text-green-400 hover:text-green-300 ml-1">解除</button>
+                  }} className="min-h-7 text-green-400 hover:text-green-300 ml-1">解除</button>
                 </div>
               ))}
             </div>
@@ -631,7 +631,7 @@ export const RoomPanel: React.FC = () => {
           {isVoiceConnected && (
             <div className="mt-4 flex items-center justify-between gap-3 border-t border-gray-700/40 pt-3">
               <span className="shrink-0 text-xs text-gray-500">快速互动</span>
-              <div className="flex min-w-0 flex-wrap justify-end gap-1" aria-label="发送表情">
+              <div className="grid grid-cols-4 min-[420px]:grid-cols-8 gap-1" role="group" aria-label="发送表情">
                 {['👍', '👏', '❤️', '😂', '🎉', '🤔', '👋', '🔥'].map((emoji) => (
                   <button
                     key={emoji}

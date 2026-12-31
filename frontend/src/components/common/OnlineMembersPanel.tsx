@@ -9,7 +9,7 @@ import { showToast } from './Toast';
 import { ConfirmModal } from './ConfirmModal';
 
 function getStatus(user: OnlineUser, channelNames: Map<string, string>) {
-  if (!user.roomId) return '大厅中';
+  if (!user.roomId) return '在线';
   const roomName = channelNames.get(user.roomId) || user.roomId;
   return user.inVoice ? `语音中 · ${roomName}` : `频道中 · ${roomName}`;
 }
@@ -70,7 +70,7 @@ export const OnlineMembersPanel: React.FC = () => {
       ].filter((group) => group.users.length > 0);
     }
     return [
-      { label: '大厅在线', users: orderedUsers.filter((user) => !user.roomId) },
+      { label: '其他在线', users: orderedUsers.filter((user) => !user.roomId) },
       { label: '频道内成员', users: orderedUsers.filter((user) => !!user.roomId) },
     ].filter((group) => group.users.length > 0);
   }, [currentRoom, orderedUsers]);

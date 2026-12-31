@@ -2438,8 +2438,10 @@ body {
   overscroll-behavior: contain;
 }
 
-[data-theme] .audio-popover {
-  background-color: var(--bg-input) !important;
+[data-theme] .audio-popover,
+[data-theme] .member-actions {
+  background-color: var(--bg-body) !important;
+  background-color: color-mix(in srgb, var(--bg-body), var(--text) 6%) !important;
 }
 
 [data-theme] button[role="switch"] {

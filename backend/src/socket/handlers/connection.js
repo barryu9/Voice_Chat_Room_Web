@@ -12,6 +12,13 @@ const connections = new Map();
 const RECONNECT_GRACE_MS = 60000;
 const FAST_RECONNECT_MS = 5000;
 
+const ADMIN_VIEW = Symbol('admin');
+
+function rosterScope(conn) {
+  if (isUserIdAdmin(conn.userId)) return ADMIN_VIEW;
+  return getRoom(conn.currentRoom)?.hasPassword ? conn.currentRoom : null;
+}
+
 function getOnlineUsers() {
   return Array.from(connections.values())
     .filter(conn => !conn.disconnected)
@@ -23,6 +30,14 @@ function getOnlineUsers() {
     }));
 }
 
+// Everyone can see who is online. A password-protected room's location and
+// call state are only visible to its own members and authenticated moderators.
+function visibleUsers(users, scope) {
+  if (scope === ADMIN_VIEW) return users;
+  return users.map(user => user.roomId !== scope && getRoom(user.roomId)?.hasPassword
+    ? { ...user, roomId: null, inVoice: false } : user);
+}
+
 function emitToGuests(io, event, payload) {
   const ids = [];
   for (const user of connections.values()) if (!user.disconnected) ids.push(user.socketId);
@@ -30,7 +45,17 @@ function emitToGuests(io, event, payload) {
 }
 
 function broadcastOnlineUsers(io) {
-  emitToGuests(io, EVENTS.SERVER.ONLINE_USERS, { users: getOnlineUsers() });
+  const groups = new Map();
+  for (const conn of connections.values()) {
+    if (conn.disconnected) continue;
+    const scope = rosterScope(conn);
+    if (!groups.has(scope)) groups.set(scope, []);
+    groups.get(scope).push(conn.socketId);
+  }
+  const users = getOnlineUsers();
+  for (const [scope, recipients] of groups) {
+    io.to(recipients).emit(EVENTS.SERVER.ONLINE_USERS, { users: visibleUsers(users, scope) });
+  }
 }
 
 function clearReconnectTimers(conn) {
@@ -132,7 +157,8 @@ function handleConnection(socket, io) {
   });
 
   socket.on(EVENTS.CLIENT.ONLINE_USERS_GET, () => {
-    if (connections.has(socket.id)) socket.emit(EVENTS.SERVER.ONLINE_USERS, { users: getOnlineUsers() });
+    const conn = connections.get(socket.id);
+    if (conn) socket.emit(EVENTS.SERVER.ONLINE_USERS, { users: visibleUsers(getOnlineUsers(), rosterScope(conn)) });
   });
   socket.on('latency:ping', cb => {
     if (typeof cb === 'function') cb({ time: Date.now() });

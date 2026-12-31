@@ -56,7 +56,7 @@ export const DiagnosticsPanel: React.FC = () => {
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <p className="text-xs text-gray-500">每 5 秒自动刷新{data ? ` · ${new Date(data.generatedAt).toLocaleTimeString('zh-CN')}` : ''}</p>
-        <button onClick={refresh} className="text-sm text-primary-400 hover:text-primary-300">刷新</button>
+        <button onClick={refresh} className="min-h-8 px-2 text-sm text-primary-400 hover:text-primary-300">刷新</button>
       </div>
       {error && <p className="text-red-400 text-xs">{error}</p>}
       {!data ? <p className="text-sm text-gray-500 text-center py-8">正在读取诊断信息...</p> : <>

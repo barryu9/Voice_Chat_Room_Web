@@ -118,6 +118,8 @@ test('isolated MongoDB, Socket.IO and real mediasoup worker', async t => {
 
   let roomId;
   await t.test('temporary password room, private serialization, correct live counts and owner-only editing', async () => {
+    const publicRoster = receive(member, 'online-users', data =>
+      data.users.some(u => u.userId === ownerLogin.userId && !u.roomId));
     const created = await send(owner, 'user:channel-create', {
       name: '临时', maxUsers: 2, password: 'room-test', audioBitrate: 48,
     }, 'user:channel-created');
@@ -127,6 +129,12 @@ test('isolated MongoDB, Socket.IO and real mediasoup worker', async t => {
     assert.equal(channel.creatorUserId, ownerLogin.userId);
     assert.equal(channel.onlineCount, 1);
     assert.equal(channel.hasPassword, true);
+    const ownerStatus = data => data.users.find(user => user.userId === ownerLogin.userId);
+    const readOwner = async client => ownerStatus(await send(client, 'online-users:get', {}, 'online-users'));
+    assert.equal(ownerStatus(await publicRoster).roomId, null);
+    assert.equal((await readOwner(member)).roomId, null);
+    assert.equal((await readOwner(admin)).roomId, roomId);
+    assert.equal((await readOwner(owner)).roomId, roomId);
     for (const field of ['password', 'passwordText', 'creatorDeviceId']) assert.ok(!(field in channel));
     assert.ok((await Channel.findOne({ roomId })).password.startsWith('scrypt-v1$'));
     await send(member, 'user:channel-update', { roomId, name: '修改' }, 'user:channel-error');
@@ -138,6 +146,7 @@ test('isolated MongoDB, Socket.IO and real mediasoup worker', async t => {
     assert.equal((await send(member, 'room:join', { roomId, password: 'invalid' }, 'error')).event, 'room:join');
     assert.equal(getConnection(member.id).currentRoom, 'lobby');
     await join(member, roomId, 'room-test');
+    assert.equal((await readOwner(member)).roomId, roomId);
     assert.equal(getRoom(roomId).users.size, 2);
     assert.equal((await send(admin, 'room:join', { roomId }, 'error')).event, 'room:join');
   });

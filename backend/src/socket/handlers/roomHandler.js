@@ -118,9 +118,8 @@ function handleRoomEvents(socket, io) {
     // Only send voice-connected users (those with active producers)
     const voiceUsers = [];
     for (const [sid, user] of room.users) {
-      if (room.getProducersForUser(sid).length > 0) {
-        voiceUsers.push(user);
-      }
+      const [producer] = room.getProducersForUser(sid);
+      if (producer) voiceUsers.push({ ...user, micMuted: producer.selfMuted });
     }
     socket.emit(EVENTS.SERVER.ROOM_USERS, { roomId, users: voiceUsers, count: voiceUsers.length, vcStates: room.getVcStates() });
 
