@@ -1,0 +1,145 @@
+import assert from 'node:assert/strict';
+import { openBrowser } from './browser.mjs';
+import { startTestServer } from './server.mjs';
+
+const test = await startTestServer();
+const errors = [];
+let fixture;
+const button = (page, name) => page.getByRole('button', { name, exact: true });
+
+async function login(nickname) {
+  const page = await fixture.browser.newPage({ ignoreHTTPSErrors: true, serviceWorkers: 'block' });
+  page.setDefaultTimeout(10000);
+  page.on('pageerror', e => errors.push(e.message));
+  await page.addInitScript(() => {
+    localStorage.setItem('vc_random_device_id', 'true');
+    localStorage.setItem('vc_admin_pass', 'legacy-test-value');
+  });
+  await page.goto(fixture.origin + '/?admin');
+  await page.getByPlaceholder('输入你的昵称...').fill(nickname);
+  if (nickname === '访客测试') {
+    await page.getByText('服务器已连接').waitFor();
+    await page.evaluate(async () => {
+      const socket = (await import('/src/services/socketService.ts')).getSocket();
+      const original = socket.emit;
+      socket.emit = function (event, ...args) {
+        if (event !== 'user:login') return original.call(this, event, ...args);
+        socket.emit = original;
+        socket.io.engine.close();
+        return socket;
+      };
+    });
+    await page.locator('button[type="submit"]').click();
+    await button(page, '重新登录').waitFor();
+    assert.equal(await page.evaluate(() => document.cookie.includes('vc_nickname=')), false);
+  }
+  await page.locator('button[type="submit"]').click();
+  await page.getByTitle('管理员', { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => localStorage.getItem('vc_admin_pass')), null);
+  return page;
+}
+
+try {
+  fixture = await openBrowser(test.origin);
+  const [admin, owner, guest] = await Promise.all(['管理测试', '创建测试', '访客测试'].map(login));
+  await button(guest, '编辑').click();
+  await guest.getByPlaceholder('输入新昵称').fill('测试改名');
+  await button(guest.getByRole('dialog'), '保存').click();
+  await guest.getByRole('dialog').waitFor({ state: 'hidden' });
+  assert.equal(await guest.evaluate(() => decodeURIComponent(document.cookie).includes('vc_nickname=测试改名')), true);
+  assert.deepEqual(await guest.evaluate(async () => {
+    const socket = (await import('/src/services/socketService.ts')).getSocket();
+    return ['user:login-success', 'user:login-error', 'user:nickname-updated'].map(e => socket.listeners(e).length);
+  }), [1, 1, 0]);
+  await admin.getByTitle('管理员', { exact: true }).click();
+  const password = admin.getByPlaceholder('输入管理员密码');
+  await password.fill('wrong');
+  await button(admin, '确认').click();
+  await admin.getByRole('dialog').getByText('密码错误').waitFor();
+  await password.fill(test.adminPassword);
+  await button(admin, '确认').click();
+  await admin.getByTitle('管理面板').click();
+  assert.equal(await admin.evaluate(() => localStorage.getItem('vc_admin_pass')), null);
+  await button(admin, '诊断').click();
+  await admin.getByText(/Mediasoup Worker/).waitFor();
+  await admin.getByText(/UDP 0 · TCP 0/).waitFor();
+  await admin.getByText(/媒体进程响应/).waitFor();
+  await button(admin, '公告设置').click();
+  const title = admin.getByPlaceholder('站点名称');
+  await title.fill('联调聊天室');
+  await button(admin, '更新').first().click();
+  await guest.waitForFunction(() => document.title.includes('联调聊天室'));
+  await button(admin, '×').click();
+
+  await button(owner, '+ 创建频道').click();
+  await owner.getByPlaceholder('输入频道名').fill('试听频道');
+  const pwd = owner.getByPlaceholder('4-16位（可选）');
+  await pwd.fill('123');
+  await button(owner, '创建').click();
+  await owner.getByRole('dialog').getByText(/密码需为/).waitFor();
+  await pwd.fill('test-123');
+  await button(owner, '创建').click();
+  await button(owner, '加入语音').waitFor();
+  await owner.getByTitle('编辑频道').click();
+  const edit = owner.getByRole('dialog');
+  await edit.locator('input[maxlength="16"]').focus();
+  await owner.keyboard.press('Tab');
+  await edit.locator('input[maxlength="6"]').fill('更新频道');
+  await button(edit, '保存').click();
+  await guest.getByText('更新频道', { exact: true }).first().click();
+  const join = guest.getByRole('dialog');
+  await join.locator('input[type="password"]').fill('wrong');
+  await button(join, '进入').click();
+  await join.getByText(/密码错误/).waitFor();
+  await join.locator('input[type="password"]').fill('test-123');
+  await button(join, '进入').click();
+  await button(guest, '加入语音').waitFor();
+  await guest.getByTitle('离开频道').click();
+  await guest.getByTitle('退出登录').waitFor();
+
+  const device = () => guest.evaluate(async () => (await import('/src/stores/userStore.ts')).useUserStore.getState().deviceId);
+  const guestId = await device();
+  const ban = admin.getByTitle('封禁 测试改名');
+  await ban.click();
+  await button(admin.getByRole('alertdialog'), '取消').click();
+  await ban.click();
+  await button(admin.getByRole('alertdialog'), '确认封禁').click();
+  await admin.getByText('用户已封禁', { exact: true }).waitFor();
+  await guest.getByText('你已被封禁', { exact: true }).waitFor();
+  await button(guest, '重新连接').click();
+  await guest.getByText('服务器已连接').waitFor();
+  await guest.getByPlaceholder('输入你的昵称...').fill('原设备重试');
+  await guest.locator('button[type="submit"]').click();
+  await guest.getByText(/已被封禁/).waitFor();
+  assert.equal(await device(), guestId);
+  await admin.getByTitle('管理面板').click();
+  await button(admin, '封禁列表').click();
+  await button(admin, '解封').click();
+  await admin.getByText('已解除封禁', { exact: true }).waitFor();
+  await admin.getByText('暂无封禁记录').waitFor();
+  await button(admin, '×').click();
+  await button(guest, '重新登录').click();
+  await guest.getByTitle('退出登录').waitFor();
+  assert.equal(await device(), guestId);
+  assert.deepEqual(await admin.evaluate(async () => {
+    const socket = (await import('/src/services/socketService.ts')).getSocket();
+    return ['admin:banned', 'admin:unbanned'].map(e => socket.listeners(e).length);
+  }), [0, 0]);
+
+  await admin.getByTitle('退出登录').click();
+  await admin.getByPlaceholder('输入你的昵称...').fill('换号');
+  await admin.locator('button[type="submit"]').click();
+  await admin.getByTitle('管理员', { exact: true }).waitFor();
+  assert.equal(await admin.getByTitle('管理面板').count(), 0);
+  assert.deepEqual(errors, []);
+  console.log('PASS: admin and guest UI, diagnostics, settings, protected channel, ban, reconnect, unban and logout');
+} catch (error) {
+  console.error(error.message.slice(0, 500), errors);
+  throw error;
+} finally {
+  for (const page of fixture?.browser.contexts().flatMap(c => c.pages()) ?? []) {
+    await page.evaluate(async () => (await import('/src/services/socketService.ts')).disconnectSocket()).catch(() => {});
+  }
+  await fixture?.close();
+  await test.close();
+}

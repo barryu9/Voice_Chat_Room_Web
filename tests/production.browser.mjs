@@ -1,0 +1,115 @@
+import assert from 'node:assert/strict';
+import { openBrowser } from './browser.mjs';
+import { backend, startTestServer } from './server.mjs';
+
+const test = await startTestServer();
+const { getRoom } = backend('./src/mediasoup/roomManager');
+const room = getRoom('lobby');
+const errors = [];
+const assets = new Set();
+let fixture;
+
+async function member(index) {
+  const page = await fixture.browser.newPage({
+    viewport: index ? { width: 1366, height: 900 } : { width: 390, height: 844 },
+    ignoreHTTPSErrors: true, serviceWorkers: 'block',
+  });
+  page.setDefaultTimeout(15000);
+  page.on('pageerror', err => errors.push(err.message));
+  page.on('console', msg => {
+    if (msg.type() === 'error' || msg.text().includes('[Audio]') || msg.text().includes(' failed:')) errors.push(msg.text());
+  });
+  page.on('response', res => {
+    const { pathname } = new URL(res.url());
+    if (res.ok() && /\.wasm|worklet/.test(pathname)) assets.add(pathname);
+  });
+  await page.addInitScript(() => {
+    localStorage.setItem('vc_random_device_id', 'true');
+    localStorage.setItem('vc_denoise_enabled', 'true');
+    const open = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    const clone = MediaStreamTrack.prototype.clone;
+    window.mics = [];
+    window.loadedWorklets = [];
+    const register = Worklet.prototype.addModule;
+    Worklet.prototype.addModule = async function (url, ...options) {
+      await register.call(this, url, ...options);
+      window.loadedWorklets.push(String(url));
+    };
+    MediaStreamTrack.prototype.clone = function () {
+      const track = clone.call(this);
+      window.mics.push(track);
+      return track;
+    };
+    navigator.mediaDevices.getUserMedia = async (...args) => {
+      const stream = await open(...args);
+      window.mics.push(...stream.getAudioTracks());
+      if (window.delayPermission) await new Promise(resolve => { window.grant = resolve; });
+      return stream;
+    };
+  });
+  await page.goto(fixture.origin + '/?channel=lobby');
+  await page.getByPlaceholder('输入你的昵称...').fill('生产测试' + index);
+  await page.locator('button[type="submit"]').click();
+  await page.getByRole('button', { name: '加入语音', exact: true }).waitFor();
+  return page;
+}
+
+try {
+  fixture = await openBrowser(test.origin, { production: true });
+  const pages = await Promise.all([member(0), member(1)]);
+  const [first] = pages;
+  const openSettings = async () => {
+    if (!await first.getByRole('switch', { name: '回声消除' }).isVisible()) await first.getByTitle('麦克风设置').click();
+  };
+  const preview = async () => {
+    await openSettings();
+    await first.getByText('（预览变声效果）').click();
+    await first.getByRole('button', { name: '开始录音 (5秒)' }).click();
+  };
+  // Closing while the permission prompt is pending must release a late grant.
+  await first.evaluate(() => { window.delayPermission = true; });
+  await preview();
+  await first.waitForFunction(() => !!window.grant);
+  await first.getByRole('dialog').getByText('✕').click();
+  await first.evaluate(() => { window.delayPermission = false; window.grant(); });
+  await first.waitForFunction(() => window.mics.every(t => t.readyState === 'ended'));
+
+  await Promise.all(pages.map(p => p.getByRole('button', { name: '加入语音', exact: true }).click()));
+  await Promise.all(pages.map(p => p.waitForFunction(() => {
+    const audio = document.querySelector('audio');
+    return !!audio && !audio.paused && audio.currentTime > 0.5 && audio.srcObject.active;
+  })));
+  assert.equal(room.producers.size, 2);
+  assert.equal(room.consumers.size, 2);
+  for (const page of pages) {
+    const loaded = await page.evaluate(() => window.loadedWorklets);
+    for (const url of loaded) assets.add(url);
+  }
+  console.log('Production assets', Array.from(assets));
+  for (const pattern of [/rnnoise\.worklet/, /voiceDynamics\.worklet/, /rnnoise-.*\.wasm/]) {
+    assert.ok(Array.from(assets).some(url => pattern.test(url)), pattern.source);
+  }
+  // Capture from a clone of the active mic. Playing the sample must keep the call alive.
+  await preview();
+  await first.getByRole('button', { name: '播放预览' }).click();
+  await first.getByRole('button', { name: '停止', exact: true }).click();
+  await first.getByRole('dialog').getByText('✕').click();
+  assert.equal(await first.evaluate(() => window.mics.filter(t => t.readyState === 'live').length), 1);
+  await openSettings();
+  await first.getByRole('switch', { name: '变声器' }).click();
+  await first.getByLabel('变声预设').selectOption('female-to-male');
+  await first.getByRole('switch', { name: '变声器' }).click();
+  await first.getByTitle('麦克风设置').click();
+  assert.equal(room.producers.size, 2);
+  await Promise.all(pages.map(p => p.getByRole('button', { name: '断开语音', exact: true }).click()));
+  await Promise.all(pages.map(p => p.waitForFunction(() => window.mics.every(t => t.readyState === 'ended'))));
+  assert.deepEqual(errors, []);
+  console.log('PASS: production build, two-way audio, worklets, delayed permission, recording preview and effects');
+} catch (error) {
+  console.error(error.message.slice(0, 500), errors.slice(0, 5));
+  throw error;
+} finally {
+  for (const client of test.io.sockets.sockets.values()) client.disconnect(true);
+  await fixture?.close();
+  await test.close();
+}
