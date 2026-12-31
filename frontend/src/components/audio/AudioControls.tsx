@@ -1,3 +1,4 @@
+import { usePushToTalk } from '../../hooks/usePushToTalk';
 import { currentScene, scenes, type Scene } from '../../utils/audioScenes';
 import React, { useState, useRef, useCallback, useEffect, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
@@ -146,6 +147,7 @@ export const AudioControls: React.FC<AudioControlsProps> = ({
 }) => {
   const [popup, setPopup] = useState<Popup | null>(null);
   const timer = useRef(0);
+  const ptt = usePushToTalk();
   const micBtnRef = useRef<HTMLButtonElement>(null);
   const speakerBtnRef = useRef<HTMLButtonElement>(null);
   const micArrowRef = useRef<HTMLButtonElement>(null);
@@ -241,22 +243,30 @@ export const AudioControls: React.FC<AudioControlsProps> = ({
       </Popover>}
 
       {/* ====== Mic ====== */}
-      <div className="flex items-center gap-0.5 sm:gap-0" onMouseEnter={() => enter('mic')} onMouseLeave={leave}>
+      <div className="flex items-center gap-0.5 sm:gap-0" onMouseEnter={() => { if (!ptt.enabled) enter('mic'); }} onMouseLeave={leave}>
         <button
           ref={micBtnRef}
-          onClick={(e) => { e.stopPropagation(); onToggleMute(); }}
+          data-ptt={ptt.enabled ? 'true' : undefined}
+          aria-pressed={ptt.enabled ? !muted : undefined}
+          aria-keyshortcuts={ptt.enabled ? 'V' : undefined}
+          onPointerDown={ptt.pointerDown} onPointerUp={ptt.pointerUp}
+          onPointerCancel={ptt.pointerUp} onLostPointerCapture={ptt.pointerUp}
+          onContextMenu={e => { if (ptt.enabled) e.preventDefault(); }}
+          style={ptt.enabled ? { touchAction: 'none', userSelect: 'none', WebkitTouchCallout: 'none' } : undefined}
+          onClick={(e) => { e.stopPropagation(); if (!ptt.enabled) onToggleMute(); }}
           className={`relative p-3 sm:p-2.5 rounded-xl transition-all active:scale-95 overflow-hidden ${
             muted || amIServerMuted
               ? 'audio-muted-mic border'
               : 'bg-gray-800/60 text-gray-300 border border-gray-600/50 hover:border-primary-500/40'
           }`}
-          title={amIServerMuted ? '已被管理员禁言' : muted ? '取消静音' : '静音'}
+          aria-label={ptt.enabled ? (amIServerMuted ? '已被禁言' : '按住说话 (V)') : undefined}
+          title={amIServerMuted ? '已被管理员禁言' : ptt.enabled ? '按住说话 (V)' : muted ? '取消静音' : '静音'}
         >
           <div
             className="absolute bottom-0 left-0 right-0 bg-green-500/40 transition-all duration-100"
             style={{ height: muted || amIServerMuted ? '0%' : `${pct}%` }}
           />
-          {(muted || amIServerMuted) ? (
+          {ptt.enabled ? <span className="relative block w-5 h-5 text-sm font-bold" aria-hidden="true">{muted ? 'V' : '讲'}</span> : (muted || amIServerMuted) ? (
             <svg className="w-5 h-5 relative z-10" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" />
               <line x1="1" y1="1" x2="23" y2="23" stroke="currentColor" strokeWidth="2" />
@@ -305,6 +315,11 @@ export const AudioControls: React.FC<AudioControlsProps> = ({
             <option key={d.deviceId} value={d.deviceId}>{d.label}</option>
           ))}
         </select>
+        <div className="flex items-center justify-between mb-2">
+          <span className="text-xs text-gray-400">按住说话 · V 键或长按麦克风</span>
+          <Switch label="按住说话" checked={ptt.enabled} onChange={ptt.toggle} />
+        </div>
+        {ptt.enabled && <p className="text-xs mb-2 text-gray-400">松开即静音，关闭此模式后需手动开麦。</p>}
         <label className="flex items-center gap-2 mb-2 text-xs text-gray-400">场景
           <select aria-label="音频场景" className="min-w-0 flex-1 bg-gray-800/60 border border-gray-600/50 rounded-lg px-2 h-8 text-white"
             disabled={noiseTransiting || echoTransiting || agcTransiting || vocalEnhancerTransiting}

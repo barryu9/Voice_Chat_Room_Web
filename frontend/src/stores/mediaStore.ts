@@ -21,6 +21,7 @@ interface MediaState {
   consumingProducerIds: Set<string>;
   remoteAudioGains: Map<string, number>;
   memberGains: Map<string, number>;
+  pushToTalk: boolean;
   isMicMuted: boolean;
   isVoiceConnected: boolean;
   noiseGateThreshold: number;
@@ -93,7 +94,8 @@ export const useMediaStore = create<MediaState>((set, get) => ({
   consumingProducerIds: new Set(),
   remoteAudioGains: loadRemoteVolumes(),
   memberGains: new Map(),
-  isMicMuted: preferences.getItem('vc_muted') === 'true',
+  pushToTalk: preferences.getItem('vc_ptt') === 'true',
+  isMicMuted: preferences.getItem('vc_ptt') === 'true' || preferences.getItem('vc_muted') === 'true',
   isVoiceConnected: false,
   noiseGateThreshold: loadThreshold(),
   myAudioLevel: -100,
@@ -273,7 +275,7 @@ export const useMediaStore = create<MediaState>((set, get) => ({
       consumers: new Map(),
       consumedProducerIds: new Set(),
       consumingProducerIds: new Set(),
-      isMicMuted: preferences.getItem('vc_muted') === 'true',
+      isMicMuted: get().pushToTalk || preferences.getItem('vc_muted') === 'true',
       isVoiceConnected: false,
       myAudioLevel: -100,
       audioQuality: { loss: 0, rtt: 0, bitrate: 64000, quality: '检测中' },
@@ -290,7 +292,7 @@ export const useMediaStore = create<MediaState>((set, get) => ({
       consumingProducerIds: new Set(),
       remoteAudioGains: loadRemoteVolumes(),
       memberGains: new Map(),
-      isMicMuted: preferences.getItem('vc_muted') === 'true',
+      isMicMuted: get().pushToTalk || preferences.getItem('vc_muted') === 'true',
       isVoiceConnected: false,
       myAudioLevel: -100,
       noiseGateThreshold: loadThreshold(),

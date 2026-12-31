@@ -181,7 +181,8 @@ export async function setupLocalAudioGraph(stream: MediaStream): Promise<void> {
   const g = graph = createGraph(ctx, stream);
   threshold = loadThreshold();
   setMicGain(loadMicGain());
-  setMicMute(preferences.getItem('vc_muted') === 'true' || useMediaStore.getState().amIServerMuted);
+  const media = useMediaStore.getState();
+  setMicMute(media.pushToTalk || media.isMicMuted || media.amIServerMuted);
 
   await Promise.all([
     setupDynamics(g),
