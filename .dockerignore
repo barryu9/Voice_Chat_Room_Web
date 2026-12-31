@@ -1,0 +1,14 @@
+.git
+.reasonix
+**/node_modules
+**/dist
+**/*.tsbuildinfo
+**/*.log
+**/.env
+**/.env.*.local
+**/.env.local
+backend/.env.*
+deploy.conf
+docker/nginx/ssl/
+mongo-data/
+tests/

@@ -24,12 +24,13 @@ RUN tar xzf /tmp/mediasoup_release/mediasoup-worker-*.tgz -C /tmp/mediasoup_rele
 ENV MEDIASOUP_WORKER_BIN=/tmp/mediasoup_release/mediasoup-worker
 
 COPY backend/package*.json ./
-RUN npm install --omit=dev --loglevel=verbose
+RUN npm ci --omit=dev --no-audit
 
 COPY backend/src ./src
-COPY backend/.env.production ./.env.production
+# Compose supplies all production environment variables at runtime.
+ENV NODE_ENV=production
 EXPOSE 3001
 EXPOSE 40000-49999/udp
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
-  CMD wget --no-verbose --tries=1 --spider http://localhost:3001/health || exit 1
+  CMD node -e "fetch('http://127.0.0.1:' + (process.env.PORT || 3001) + '/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
 CMD ["node", "src/index.js"]

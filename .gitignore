@@ -1,8 +1,9 @@
 node_modules/
+*.tsbuildinfo
 dist/
 .env
 /.env.production
-/.env.development.local
+**/.env*.local
 *.log
 .DS_Store
 mongo-data/
