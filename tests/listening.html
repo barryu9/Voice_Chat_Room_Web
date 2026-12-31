@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; media-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>语音试听室 · 语音聊天室</title>
+<style>
+:root{font:16px/1.6 "Microsoft YaHei UI","PingFang SC",system-ui,sans-serif;color:#1a1835;background:#f5f5fc;--violet:#6041c3;--ink:#1a1835;--hint:#575773}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 15% -10%,#e7e1ff 0,transparent 54%),radial-gradient(ellipse at 110% 110%,#e4f5f6,transparent 60%)}
+button,input{font:inherit;cursor:pointer}
+button{border-radius:13px;color:inherit;background:transparent;border:1px solid transparent;font-weight:600;min-height:44px;padding:8px 15px;line-height:1.4}
+button:focus-visible,input:focus-visible{outline:3px solid #007a72;outline-offset:3px}
+main{width:min(900px,92%);margin:auto;padding:36px 0}
+header,.row,.tabs,.controls,.pick,.line{display:flex;align-items:center;gap:10px}
+header,.row{justify-content:space-between;flex-wrap:wrap}
+.brand{background:#6041c3;color:white;width:38px;height:38px;display:grid;place-items:center;border-radius:12px}
+h1,h2,p{margin:0}
+h1{font-size:25px;letter-spacing:.02em}
+h2{font-size:18px}
+p{font-size:14px;color:var(--hint)}
+.tabs{padding:4px;background:#e7e6f4;border-radius:15px;gap:2px;font-size:15px}
+.tabs button{min-height:38px;flex:1;white-space:nowrap;color:var(--hint)}
+.tabs button[aria-pressed=true]{color:#5130bb;background:white;box-shadow:0 1px 4px #25224816}
+.lead{margin:19px 1px 17px;font-size:15px;color:#464466}
+.player{border-radius:24px;padding:26px 30px 22px;color:white;background:radial-gradient(ellipse at 97% 0,#493694 0,transparent 68%),linear-gradient(135deg,#17152f,#262149);box-shadow:0 12px 28px #2d245420}
+.player p,.player small{color:#dad6ff}
+.player button:focus-visible,.player input:focus-visible{outline-color:#74ffe0}
+.pick{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.pick button{display:flex;align-items:center;gap:11px;text-align:left;border-color:#ffffff47;background:#ffffff0c;color:#eeeaff;font-size:17px;padding:10px 13px}
+.pick strong{display:inline-grid;place-items:center;border-radius:9px;min-width:32px;min-height:32px;font-size:15px;background:#ffffff24}
+.pick button[aria-pressed=true]{background:#f7f6ff;color:var(--ink);border-color:#fff}
+.pick button[aria-pressed=true] strong{color:white;background:var(--violet)}
+.wave{position:relative;margin:17px 0 8px;height:95px}
+#wave{position:absolute;inset:0;display:flex;align-items:center;justify-content:space-between;gap:2px}
+#wave i{background:#b2a4f1;border-radius:8px;flex:1;min-height:3px;max-width:5px}
+#wave i.past{background:#65efdb}
+#seek{position:absolute;inset:0;width:100%;height:100%;margin:0;appearance:none;background:transparent}
+#seek::-webkit-slider-thumb{appearance:none;width:3px;height:95px;border-radius:3px;background:#fffcff;box-shadow:0 0 8px #ffffff75}
+#seek::-moz-range-thumb{width:3px;height:95px;border:none;background:white}
+#seek::-moz-range-track{background:transparent}
+.times{font-variant-numeric:tabular-nums;font-size:13px;color:#e2deff}
+.controls{margin-top:13px;gap:12px;flex-wrap:wrap}
+#play{background:#81eddb;color:#0c2d34;min-width:112px}
+#play:hover{background:#a1fbeb}
+#compare{border-color:#a69bdc}
+#compare:hover,.pick button[aria-pressed=false]:hover{background:#ffffff20}
+#status{margin-left:auto;overflow-wrap:anywhere;font-size:14px;color:#ece9ff}
+section.options{margin-top:25px}
+.grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin-top:13px}
+.grid button{position:relative;background:#fff;border-color:#dcdaed;min-height:50px;padding:8px 4px;color:#373354;font-size:15px;box-shadow:0 2px 2px #33266407}
+.grid button:hover{background:#f0edff;border-color:#a8a0e2}
+.grid button[aria-pressed=true]{border-color:var(--violet);color:#fff;background:var(--violet)}
+.grid button[aria-pressed=true]::after{content:"";position:absolute;right:7px;top:6px;width:5px;height:5px;border-radius:50%;background:#a3ffe7}
+.grid.noise{grid-template-columns:repeat(2,minmax(0,1fr))}
+.grid.noise button{padding:15px;font-size:17px;text-align:left}
+.grid small{font-weight:400;display:block;font-size:14px;margin-top:6px}
+footer{border-top:1px solid #d9d6eb;margin-top:23px;padding:15px 0;display:flex;gap:10px;align-items:flex-start}
+footer svg{flex-shrink:0;margin-top:2px;color:#625899}
+@media(max-width:750px){
+  main{padding:22px 0}
+  .player{padding:19px 18px;border-radius:19px}
+  .grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+  #status{margin-left:0}
+  .pick button{font-size:16px}
+}
+@media(max-width:540px){
+  header{gap:15px}
+  h1{font-size:22px}
+  .tabs{width:100%}
+  .lead{font-size:14px;margin:12px 0}
+  .pick{gap:8px}
+  .pick button{font-size:14px;gap:7px;padding:9px 7px}
+  .pick strong{min-width:24px;min-height:26px;border-radius:7px}
+  .wave{height:74px;margin:12px 0 5px}
+  #seek::-webkit-slider-thumb{height:74px}
+  #seek::-moz-range-thumb{height:74px}
+  #wave{gap:1px}
+  .controls{gap:7px}
+  .controls button{font-size:14px;padding:8px}
+  #play{min-width:78px;flex:1}
+  #compare{flex:1.65}
+  #status{flex-basis:100%;font-size:13px;text-align:center}
+  .grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .grid button{font-size:14px}
+  section.options{margin-top:17px}
+  .options .row{gap:3px}
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="line">
+      <div class="brand" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 28 28" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" fill="none"><path d="M4 12v4M9 7v14M14 3v22M19 9v10M24 12v4"/></svg></div>
+      <h1>语音试听室</h1>
+    </div>
+    <div class="tabs" role="group" aria-label="试听类别">
+      <button id="voice" aria-pressed="true">变声预设</button>
+      <button id="noise" aria-pressed="false">降噪强度</button>
+    </div>
+  </header>
+  <p class="lead" id="lead"></p>
+  <section class="player" aria-label="试听播放器">
+    <div class="pick" role="group" aria-label="选择并试听">
+      <button id="original" aria-pressed="false"><strong>A</strong><span></span></button>
+      <button id="effect" aria-pressed="true"><strong>B</strong><span></span></button>
+    </div>
+    <div class="wave">
+      <div id="wave" aria-hidden="true"></div>
+      <input id="seek" aria-label="播放进度" type="range" min="0" max="1000" step="1" value="0">
+    </div>
+    <div class="row times"><span id="elapsed">0.0 秒</span><span id="duration"></span></div>
+    <div class="controls">
+      <button id="play">播放</button>
+      <button id="compare">依次听 A 和 B</button>
+      <span id="status" role="status"></span>
+    </div>
+    <audio id="audio" preload="auto"></audio>
+  </section>
+  <section class="options" aria-labelledby="section-title">
+    <div class="row"><h2 id="section-title"></h2><p>点选后从头播放</p></div>
+    <div id="choices" class="grid" role="group" aria-labelledby="section-title"></div>
+  </section>
+  <footer>
+    <svg aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" stroke="currentColor" stroke-width="1.8" fill="none"><path d="M5 10h14v11H5zM8 10V7a4 4 0 118 0v3M12 14v3"/></svg>
+    <p>离线播放，不使用麦克风。声音已嵌在本文件中，分享文件也会分享录音。建议先调低设备音量，再戴耳机对比。变声音效不能保证匿名。</p>
+  </footer>
+</main>
+<script>
+const clips = /*AUDIO_SAMPLES*/[];
+const $ = id => document.getElementById(id);
+const player = $('audio');
+const choices = $('choices');
+const select = { voice: clips.find(x=>x.label==='机器人') || clips[1], noise: clips.find(x=>x.label==='标准') };
+let group = 'voice', clip, followUp = false, frame;
+player.volume = 0.65;
+const pressed = (node, value) => node.setAttribute('aria-pressed', String(value));
+const describe = () => (clip.reference ? 'A · ' : 'B · ') + clip.label;
+const status = text => { $('status').textContent = text + ' ' + describe(); };
+function update() {
+  const t = player.currentTime || 0;
+  const progress = Math.min(1, t / clip.duration);
+  $('elapsed').textContent = t.toFixed(1) + ' 秒';
+  $('seek').value = String(Math.round(1000 * progress));
+  $('seek').setAttribute('aria-valuetext', t.toFixed(1) + ' 秒，共 ' + clip.duration.toFixed(1) + ' 秒');
+  const n = progress * clip.peaks.length;
+  Array.from($('wave').children).forEach((bar,i) => bar.classList.toggle('past', i < n));
+}
+function animate() {
+  update();
+  if (!player.paused) frame = requestAnimationFrame(animate);
+}
+function render(next) {
+  player.pause();
+  cancelAnimationFrame(frame);
+  clip = next;
+  player.src = clip.url;
+  $('duration').textContent = clip.duration.toFixed(1) + ' 秒';
+  $('effect').lastElementChild.textContent = select[group].label;
+  pressed($('original'),clip.reference);
+  pressed($('effect'),!clip.reference);
+  $('wave').replaceChildren(...clip.peaks.map(height => {
+    const bar = document.createElement('i');
+    bar.style.height = height + '%';
+    return bar;
+  }));
+  for (const button of choices.children) pressed(button,button.dataset.label === select[group].label);
+  $('play').textContent = '播放';
+  status('准备试听');
+  update();
+}
+async function play() {
+  try {
+    await player.play();
+  } catch (error) {
+    if (error.name === 'AbortError') return;
+    followUp = false;
+    $('status').textContent = '播放失败，请用 Chrome 或 Edge 打开本文件';
+  }
+}
+function listen(next, compare = false) {
+  followUp = compare;
+  render(next);
+  play();
+}
+function original() { return clips.find(x=>x.group === group && x.reference); }
+function openGroup(name) {
+  followUp = false;
+  group = name;
+  const isVoice = group === 'voice';
+  pressed($('voice'),isVoice);
+  pressed($('noise'),!isVoice);
+  $('section-title').textContent = isVoice ? '18 个变声预设' : '两档降噪';
+  $('lead').textContent = isVoice
+    ? '同一句话，不同音色。先听原声，再留意音高、咬字、响度和尾音。'
+    : '同一段人声加入模拟风扇声。先听停顿里的底噪，再听轻声和句尾。';
+  $('original').lastElementChild.textContent = original().label;
+  choices.classList.toggle('noise',!isVoice);
+  choices.replaceChildren(...clips.filter(x=>x.group === group && !x.reference).map(item => {
+    const button = document.createElement('button');
+    button.dataset.label = item.label;
+    button.textContent = item.label;
+    if (!isVoice) {
+      const help = document.createElement('small');
+      help.textContent = item.label === '标准' ? '优先降低稳定底噪' : '保留轻声和环境声';
+      button.appendChild(help);
+    }
+    button.onclick = () => { select[group] = item; listen(item); };
+    return button;
+  }));
+  render(select[group]);
+}
+player.onplaying = () => {
+  cancelAnimationFrame(frame);
+  $('play').textContent = '暂停';
+  status(followUp ? '先听' : '正在播放');
+  animate();
+};
+player.onpause = () => {
+  if (!player.paused) return;
+  cancelAnimationFrame(frame);
+  $('play').textContent = player.ended ? '重播' : '播放';
+  if (player.currentTime > 0) status(player.ended ? '已播放' : '已暂停');
+  update();
+};
+player.onended = () => {
+  if (followUp) listen(select[group]);
+  else { update(); status('已播放'); $('play').textContent = '重播'; }
+};
+$('play').onclick = () => {
+  if (player.paused) {
+    if (player.ended) player.currentTime = 0;
+    play();
+  } else player.pause();
+};
+$('seek').oninput = e => {
+  player.currentTime = clip.duration * Number(e.target.value) / 1000;
+  update();
+};
+$('original').onclick = () => listen(original());
+$('effect').onclick = () => listen(select[group]);
+$('compare').onclick = () => listen(original(), true);
+$('noise').onclick = () => openGroup('noise');
+$('voice').onclick = () => openGroup('voice');
+if (clips.length) openGroup('voice');
+else document.querySelector('main').textContent = '请先在项目根目录生成本地试听文件，再打开 local-audio-review/listen.html。';
+</script>
+</body>
+</html>

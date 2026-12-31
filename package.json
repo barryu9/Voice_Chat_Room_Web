@@ -15,6 +15,7 @@
     "test:production": "node tests/production.browser.mjs",
     "test:voice": "node tests/voice-features.browser.mjs",
     "test:effects": "node tests/noise.browser.mjs && node tests/effects.browser.mjs && node tests/effects.browser.mjs --pitch",
+    "review:audio": "node tests/listening.browser.mjs",
     "test:a11y": "node tests/accessibility.browser.mjs",
     "build": "npm --prefix frontend run build"
   },
