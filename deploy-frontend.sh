@@ -14,7 +14,10 @@ if [ ! -f "$CONFIG" ]; then
     exit 1
 fi
 
+cd "$SCRIPT_DIR"
 source "$CONFIG"
+source docker/deploy-common.sh
+vc_require_tools
 
 if [ -z "$DOMAIN_BACKEND" ] && [ -z "$PUBLIC_IP_BACKEND" ]; then
     echo "ERROR: deploy.conf 中 DOMAIN_BACKEND 或 PUBLIC_IP_BACKEND 不能为空"
@@ -24,10 +27,8 @@ fi
 BACKEND_URL="https://${DOMAIN_BACKEND:-$PUBLIC_IP_BACKEND}"
 NGINX_PORT="${NGINX_PORT:-8080}"
 
-# 使用变量写入 .env (frontend-compose.yml 不读取 .env, 这里仅为 frontend build)
-cat > docker/.env << EOF
-NGINX_PORT=${NGINX_PORT}
-EOF
+# A static update must not overwrite the backend's docker/.env.
+export NGINX_PORT
 
 cat > frontend/.env.production << EOF
 VITE_SOCKET_URL=$BACKEND_URL
@@ -51,19 +52,15 @@ echo "  版本:  v2026.05.27.1"
 echo "========================================"
 
 echo "[1/3] 检查 Docker..."
-if ! command -v docker &> /dev/null; then curl -fsSL https://get.docker.com | bash; fi
 echo "  Docker $(docker --version 2>&1 | head -1) ✓"
 
 echo "[2/3] 构建并启动 Nginx..."
-docker compose -f docker/frontend-compose.yml down 2>/dev/null || true
 docker compose -f docker/frontend-compose.yml build
 docker compose -f docker/frontend-compose.yml up -d
 echo "  前端容器已启动 ✓"
 
 echo "[3/3] 验证..."
-sleep 3
-echo -n "  前端: "
-curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:${NGINX_PORT}/ 2>/dev/null || echo "000"
+vc_wait_http "http://127.0.0.1:${NGINX_PORT}/"
 
 echo ""
 echo "========================================"

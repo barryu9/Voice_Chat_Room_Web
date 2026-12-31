@@ -14,7 +14,8 @@ PUBLIC_IP_FRONTEND=""
 DOMAIN_FRONTEND=""
 
 # --- 管理员，生产密码至少 15 个字符 ---
-ADMIN_PASSWORD=""
+# Bash 会解析本文件。密码含 $ 等字符时用单引号包裹，勿将真实配置提交到 Git。
+ADMIN_PASSWORD=''
 
 # --- CORS ---
 # 填完整 HTTPS 来源，多个用英文逗号分隔。默认使用 https://DOMAIN_FRONTEND
