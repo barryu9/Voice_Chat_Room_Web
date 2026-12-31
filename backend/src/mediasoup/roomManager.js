@@ -3,6 +3,12 @@ const { createAudioLevelObserver } = require('./audioObserver');
 const { EVENTS } = require('../socket/events');
 
 const rooms = new Map();
+let effectsEnabled = true;
+
+function setGlobalEffects(enabled) {
+  effectsEnabled = enabled;
+  if (!enabled) for (const room of rooms.values()) room.clearVcStates();
+}
 
 class Room {
   constructor(roomId, name, maxUsers, audioBitrate, io) {
@@ -24,6 +30,7 @@ class Room {
     this.passwordAttempts = new Map();
     this.autoDeleteTimer = null;
     this.deleting = false;
+    this.voiceChangerEnabled = true;
     this.vcStates = new Map();    // userId → { enabled, presetLabel }
     this.io = io;
   }
@@ -156,6 +163,22 @@ class Room {
     return voiceUsers.size;
   }
 
+  setChannelEffects(enabled) {
+    this.voiceChangerEnabled = enabled !== false;
+    if (!this.voiceChangerEnabled) this.clearVcStates();
+  }
+
+  get effectsAllowed() {
+    return effectsEnabled && this.voiceChangerEnabled;
+  }
+
+  clearVcStates() {
+    for (const userId of this.vcStates.keys()) {
+      this.broadcast(this.roomId, EVENTS.SERVER.VC_STATUS, { userId, enabled: false, presetLabel: '' });
+    }
+    this.vcStates.clear();
+  }
+
   setVcState(userId, state) {
     if (state) {
       this.vcStates.set(userId, state);
@@ -264,4 +287,4 @@ function broadcastAllRoomOnlineCounts(io) {
   require('../socket/handlers/connection').emitToGuests(io, EVENTS.SERVER.ROOM_ONLINE_UPDATED, { counts });
 }
 
-module.exports = { rooms, getRooms, getRoom, createRoom, removeRoom, renameRoom, destroyRoom, broadcastAllRoomOnlineCounts };
+module.exports = { setGlobalEffects, rooms, getRooms, getRoom, createRoom, removeRoom, renameRoom, destroyRoom, broadcastAllRoomOnlineCounts };

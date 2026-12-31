@@ -7,7 +7,7 @@ const { muteUsers, unmuteUsers, getMutedList } = require('../../services/muteSer
 const { kickUser, unkickUser, getKickedList } = require('../../services/kickService');
 const { validSetting, getUserChannelConfig } = require('../../services/configService');
 const { openNewRoom, createChannel, updateChannel, deleteChannel, serializeChannels } = require('../../services/channelService');
-const { getRoom, getRooms, removeRoom, renameRoom } = require('../../mediasoup/roomManager');
+const { getRoom, getRooms, removeRoom, renameRoom, setGlobalEffects } = require('../../mediasoup/roomManager');
 const { getWorker, workerResponseTime } = require('../../mediasoup/mediasoupManager');
 const { getConnection, emitToGuests } = require('./connection');
 const { leaveCurrentRoom } = require('./roomHandler');
@@ -82,6 +82,7 @@ function handleAdminEvents(socket, io) {
         room.name = channel.name;
         room.maxUsers = channel.maxUsers;
         room.audioBitrate = channel.audioBitrate;
+        room.setChannelEffects(channel.voiceChangerEnabled);
       }
 
       emitToGuests(io, EVENTS.SERVER.ROOM_INFO_UPDATED, {
@@ -148,11 +149,11 @@ function handleAdminEvents(socket, io) {
     if (key === 'version' || key === 'loginFooter') {
       io.emit('site:info-updated', { key, value });
     }
-    if (key.startsWith('config:user_channel_') || key === 'config:voice_changer_enabled') {
-      io.emit('user:channel-config', await getUserChannelConfig());
-    }
     if (key === 'config:voice_changer_enabled') {
-      io.emit('config:voice-changer-updated', { enabled: !!value });
+      setGlobalEffects(value);
+      io.emit('config:voice-changer-updated', { enabled: value });
+    } else if (key.startsWith('config:user_channel_')) {
+      io.emit('user:channel-config', await getUserChannelConfig());
     }
   });
 

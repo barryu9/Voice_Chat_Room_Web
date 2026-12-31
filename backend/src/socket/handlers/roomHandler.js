@@ -145,23 +145,21 @@ function handleRoomEvents(socket, io) {
     socket.emit(EVENTS.SERVER.ANNOUNCEMENTS_UPDATED, { announcements });
   });
 
-  // Voice changer status relay
+  // This is a presence indicator for the built-in effects. The SFU cannot
+  // verify the contents of an external microphone or a virtual audio device.
   onRequest(socket, EVENTS.CLIENT.VC_STATUS, (data) => {
     const conn = getConnection(socket.id);
     if (!conn || !conn.currentRoom) return;
     const room = getRoom(conn.currentRoom);
-    if (!room) return;
-
-    if (typeof data.enabled !== 'boolean' || (data.presetLabel != null && (typeof data.presetLabel !== 'string' || data.presetLabel.length > 64))) return;
-    if (data.enabled) {
-      room.setVcState(conn.userId, { enabled: true, presetLabel: data.presetLabel || '' });
-    } else {
-      room.removeVcState(conn.userId);
-    }
+    if (!room?.effectsAllowed || !room.users.has(socket.id) || !room.getProducersForUser(socket.id).length) return;
+    if (typeof data.enabled !== 'boolean') return;
+    const label = data.enabled ? data.presetLabel : '';
+    if (data.enabled && (typeof label !== 'string' || !/^[\p{Script=Han}A-Za-z0-9]{1,12}$/u.test(label))) return;
+    const previous = room.vcStates.get(conn.userId);
+    if ((previous?.presetLabel ?? '') === label) return;
+    room.setVcState(conn.userId, data.enabled ? { enabled: true, presetLabel: label } : null);
     room.broadcast(conn.currentRoom, EVENTS.SERVER.VC_STATUS, {
-      deviceId: conn.deviceId, userId: conn.userId,
-      enabled: !!data.enabled,
-      presetLabel: data.presetLabel || '',
+      userId: conn.userId, enabled: data.enabled, presetLabel: label,
     });
   });
 

@@ -1,6 +1,6 @@
 const { encodePassword } = require('./channelPassword');
 const Channel = require('../models/Channel');
-const { createRoom, getRoom, removeRoom } = require('../mediasoup/roomManager');
+const { createRoom, getRoom, removeRoom, setGlobalEffects } = require('../mediasoup/roomManager');
 
 function validateChannel(data) {
   if (typeof data.roomId !== 'string' || !data.roomId.trim() || data.roomId.length > 64 ||
@@ -17,6 +17,7 @@ function validateChannel(data) {
 async function openNewRoom(channel, io) {
   const room = createRoom(channel.roomId, channel.name, channel.maxUsers, channel.audioBitrate, io);
   room.type = channel.type;
+  room.setChannelEffects(channel.voiceChangerEnabled);
   try {
     await room.init();
     return room;
@@ -29,6 +30,8 @@ async function openNewRoom(channel, io) {
 }
 
 async function initChannels(io) {
+  const { getConfig } = require('./configService');
+  setGlobalEffects(await getConfig('config:voice_changer_enabled'));
   const channels = await Channel.find({}).lean();
 
   if (channels.length === 0) {
@@ -42,6 +45,7 @@ async function initChannels(io) {
   for (const ch of allChannels) {
     const room = createRoom(ch.roomId, ch.name, ch.maxUsers, ch.audioBitrate, io);
     room.type = ch.type;
+    room.setChannelEffects(ch.voiceChangerEnabled);
     await room.init();
     if (ch.type === 'user') await require('../socket/handlers/roomHandler').startAutoDelete(ch.roomId, io);
   }
