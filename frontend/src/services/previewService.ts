@@ -1,3 +1,4 @@
+import type { VoiceSettings } from '../utils/customVoice';
 import { preferences } from '../utils/preferences';
 import { useMediaStore } from '../stores/mediaStore';
 import { loadMicGain } from '../utils/audioPreferences';
@@ -72,6 +73,7 @@ export async function recordSample(signal: AbortSignal, onStart: () => void): Pr
 
 export interface PreviewSettings {
   presetId?: string;
+  custom?: VoiceSettings;
   gain?: number;
   threshold?: number;
   noise: NoiseStrength | 'off';
@@ -124,7 +126,7 @@ export async function playSample(sample: Sample, options: PreviewSettings, signa
     connectInputStages(source, suppression, enhancer, highpass);
     highpass.connect(meter).connect(dynamics ?? fallback).connect(volume);
     if (options.presetId) {
-      effect = createVoiceEffect(ctx, options.presetId);
+      effect = createVoiceEffect(ctx, options.presetId, options.custom);
       volume.connect(effect.input);
       effect.output.connect(limiter);
     } else volume.connect(limiter);

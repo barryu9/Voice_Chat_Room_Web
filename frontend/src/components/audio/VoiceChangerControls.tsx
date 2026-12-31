@@ -46,6 +46,7 @@ export const VoiceChangerControls: React.FC<Props> = ({ onToggle, onPresetChange
             {Object.entries(VOICE_PRESETS).map(([id, p]) => (
               <option key={id} value={id}>{p.label}</option>
             ))}
+            <option value="custom">自定义</option>
           </select>
         </div>
       )}

@@ -1,13 +1,14 @@
+import type { VoiceSettings } from '../utils/customVoice';
 import * as Tone from 'tone';
 import { useVoiceChangerStore } from '../stores/voiceChangerStore';
-import { VOICE_PRESETS } from '../utils/voicePresets';
+import { VOICE_PRESETS, customPreset } from '../utils/voicePresets';
 import { createEffectMatcher, disposeWorklet } from './audioStages';
 
 // A preview always owns a separate instance. Only the context and the preset
 // definition are shared with the call.
-export function createVoiceEffect(ctx: AudioContext, presetId: string) {
-  if (!Object.prototype.hasOwnProperty.call(VOICE_PRESETS, presetId)) throw new Error('无效的变声预设');
-  const preset = VOICE_PRESETS[presetId];
+export function createVoiceEffect(ctx: AudioContext, presetId: string, custom?: VoiceSettings) {
+  if (presetId !== 'custom' && !Object.prototype.hasOwnProperty.call(VOICE_PRESETS, presetId)) throw new Error('无效的变声预设');
+  const preset = presetId === 'custom' ? customPreset(custom ?? useVoiceChangerStore.getState().custom) : VOICE_PRESETS[presetId];
   const inlet = new Tone.Gain(1);
   const outlet = new Tone.Gain(10 ** (preset.trimDb / 20));
   const output = ctx.createGain();
@@ -100,19 +101,19 @@ function transition(b: Bus, next: Effect) {
   b.fading = { effect: previous, timer: window.setTimeout(() => finishTransition(b), 210) };
 }
 
-export function switchPreset(presetId: string): boolean {
-  if (!Object.prototype.hasOwnProperty.call(VOICE_PRESETS, presetId)) return false;
-  if (useVoiceChangerStore.getState().presetId === presetId) return true;
+export function switchPreset(presetId: string, custom?: VoiceSettings): boolean {
+  if (presetId !== 'custom' && !Object.prototype.hasOwnProperty.call(VOICE_PRESETS, presetId)) return false;
+  if (useVoiceChangerStore.getState().presetId === presetId && !custom) return true;
   // Construct first, so a failed switch leaves the previous effect intact.
   if (bus) {
     try {
-      transition(bus, createVoiceEffect(bus.ctx, presetId));
+      transition(bus, createVoiceEffect(bus.ctx, presetId, custom));
     } catch (error) {
       console.warn('[VoiceChanger] Preset failed', error);
       return false;
     }
   }
-  useVoiceChangerStore.getState().applyPreset(presetId);
+  useVoiceChangerStore.getState().applyPreset(presetId, custom);
   return true;
 }
 

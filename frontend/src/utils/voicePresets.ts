@@ -1,3 +1,4 @@
+import { cleanVoice, type VoiceSettings } from './customVoice';
 import * as Tone from 'tone';
 
 type PresetFactory = () => Tone.ToneAudioNode[];
@@ -30,6 +31,30 @@ function radioBand(low: number, center: number, high: number) {
     new Tone.Filter({ type: 'peaking', frequency: center, Q: 1.1, gain: 4 }),
     new Tone.Filter({ type: 'lowpass', frequency: high, Q: 0.8 }),
   ];
+}
+
+export function customPreset(settings: VoiceSettings): PresetEntry {
+  const { pitch, formant, bass, brightness, reverb } = cleanVoice(settings);
+  return {
+    label: '自定义',
+    trimDb: -Math.max(0, bass, brightness) * 0.35,
+    factory: () => {
+      const nodes: Tone.ToneAudioNode[] = [];
+      if (pitch) nodes.push(new Tone.PitchShift({ pitch, windowSize: pitch < 0 ? 0.075 : 0.045, wet: 1 }));
+      // Approximate a shorter/longer vocal tract by moving three broad
+      // resonances independently of the fundamental pitch.
+      if (formant) {
+        for (const center of [550, 1500, 2600]) {
+          nodes.push(new Tone.Filter({ type: 'peaking', Q: 2, frequency: center, gain: -6 }));
+          nodes.push(new Tone.Filter({ type: 'peaking', Q: 2, frequency: center * (1 + formant / 100), gain: 6 }));
+        }
+      }
+      nodes.push(new Tone.Filter({ type: 'lowshelf', frequency: 220, gain: bass }));
+      nodes.push(new Tone.Filter({ type: 'highshelf', frequency: 3200, gain: brightness }));
+      if (reverb) nodes.push(new Tone.Reverb({ decay: 1.6, wet: reverb / 100 }));
+      return nodes;
+    },
+  };
 }
 
 export const VOICE_PRESETS: Record<string, PresetEntry> = {

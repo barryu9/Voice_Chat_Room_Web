@@ -1,3 +1,5 @@
+import { CustomVoiceEditor } from './CustomVoiceEditor';
+import type { VoiceSettings } from '../../utils/customVoice';
 import type { MicAdvice } from '../../utils/micCalibration';
 import React, { useState } from 'react';
 import { VOICE_PRESETS } from '../../utils/voicePresets';
@@ -12,7 +14,7 @@ type NoiseChoice = NoiseStrength | 'off';
 interface Props {
   mode: 'voice' | 'mic' | 'calibrate';
   onCalibrate: (advice: MicAdvice, native: boolean) => Promise<boolean>;
-  onApplyPreset: (id: string) => boolean;
+  onApplyPreset: (id: string, custom?: VoiceSettings) => boolean;
   onApplyNoise: (noise: NoiseChoice) => Promise<boolean>;
   onMute: () => void;
   onClose: () => void;
@@ -32,6 +34,9 @@ export const VoicePreviewModal: React.FC<Props> = ({ mode, onCalibrate, onClose,
   const currentPreset = useVoiceChangerStore(s => s.presetId);
   const enabled = useVoiceChangerStore(s => s.enabled);
   const [presetId, setPresetId] = useState(currentPreset);
+  const currentCustom = useVoiceChangerStore(s => s.custom);
+  const [draft, setDraft] = useState(currentCustom);
+  const custom = voice && presetId === 'custom';
   const [noise, setNoise] = useState<NoiseChoice>(currentNoise);
   const [applying, setApplying] = useState(false);
   const [applyError, setApplyError] = useState('');
@@ -40,12 +45,13 @@ export const VoicePreviewModal: React.FC<Props> = ({ mode, onCalibrate, onClose,
   const native = deviceNoise || deviceProcessing;
   const busy = recording || playing || applying;
   const advice = calibration?.advice;
-  const changed = calibrate ? !!advice : voice ? (!enabled || currentPreset !== presetId) : !native && noise !== currentNoise;
+  const changed = calibrate ? !!advice : voice ? (!enabled || currentPreset !== presetId || (custom && draft !== currentCustom)) : !native && noise !== currentNoise;
 
   const listen = (compare: boolean) => {
     setComparing(compare);
     void play({
       presetId: voice ? (compare ? undefined : presetId) : (enabled ? currentPreset : undefined),
+      custom: custom ? draft : undefined,
       ...(!compare && advice ? advice : {}),
       noise: calibrate ? (!compare && advice ? advice.noise : currentNoise) : voice ? currentNoise : (compare ? 'off' : noise),
     });
@@ -55,7 +61,7 @@ export const VoicePreviewModal: React.FC<Props> = ({ mode, onCalibrate, onClose,
     if (busy) return;
     setApplying(true);
     try {
-      const ok = advice ? await onCalibrate(advice, native) : voice ? onApplyPreset(presetId) : await onApplyNoise(noise);
+      const ok = advice ? await onCalibrate(advice, native) : voice ? onApplyPreset(presetId, custom ? draft : undefined) : await onApplyNoise(noise);
       if (ok) onClose();
       else setApplyError('设置未生效，请检查设备或更换选项');
     } finally {
@@ -86,6 +92,7 @@ export const VoicePreviewModal: React.FC<Props> = ({ mode, onCalibrate, onClose,
                 onChange={e => { setPresetId(e.target.value); setApplyError(''); }}
                 className="w-full bg-gray-800/60 border border-gray-600/50 rounded-lg px-2 h-10 text-sm text-white">
                 {presetEntries.map(([id, p]) => <option key={id} value={id}>{p.label}</option>)}
+                <option value="custom">自定义</option>
               </select>
             </label>
           ) : native ? (
@@ -103,6 +110,7 @@ export const VoicePreviewModal: React.FC<Props> = ({ mode, onCalibrate, onClose,
             </label>
           )}
 
+          {custom && <CustomVoiceEditor value={draft} busy={busy} onChange={setDraft} />}
           <p className="text-xs text-gray-400 leading-5">
             {calibrate ? '录音开始后请先安静 1 秒，再用平时的音量说一句话，例如“大家好，能听清我的声音吗？”'
               : voice ? '用同一段录音对比变声前后。变声是娱乐效果，无法保证隐藏身份。'

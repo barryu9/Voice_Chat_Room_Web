@@ -1,3 +1,4 @@
+import type { VoiceSettings } from '../../utils/customVoice';
 import type { Scene } from '../../utils/audioScenes';
 import type { MicAdvice } from '../../utils/micCalibration';
 import React, { lazy, Suspense, useCallback, useState, useEffect, useRef } from 'react';
@@ -341,7 +342,7 @@ export const RoomPanel: React.FC = () => {
   useEffect(() => {
     if (!isVoiceConnected || !voiceChangerAllowed) return;
     const enabled = voiceChangerEnabled && chainReady;
-    getSocket()?.emit(EVENTS.CLIENT.VC_STATUS, { enabled, presetLabel: enabled ? VOICE_PRESETS[presetId]?.label : '' });
+    getSocket()?.emit(EVENTS.CLIENT.VC_STATUS, { enabled, presetLabel: enabled ? (presetId === 'custom' ? '自定义' : VOICE_PRESETS[presetId]?.label) : '' });
   }, [isVoiceConnected, voiceChangerAllowed, voiceChangerEnabled, chainReady, presetId]);
 
   const protectMic = useCallback(() => {
@@ -368,14 +369,14 @@ export const RoomPanel: React.FC = () => {
     }
   }, [voiceChangerAllowed, protectMic]);
 
-  const handleVoiceChangerPresetChange = useCallback((id: string) => {
-    if (switchPreset(id)) return true;
+  const handleVoiceChangerPresetChange = useCallback((id: string, custom?: VoiceSettings) => {
+    if (switchPreset(id, custom)) return true;
     showToast('切换失败，已保留原有预设', 'error');
     return false;
   }, []);
 
-  const applyPreset = useCallback((id: string) => {
-    if (!voiceChangerAllowed || !handleVoiceChangerPresetChange(id)) return false;
+  const applyPreset = useCallback((id: string, custom?: VoiceSettings) => {
+    if (!voiceChangerAllowed || !handleVoiceChangerPresetChange(id, custom)) return false;
     return useVoiceChangerStore.getState().enabled || handleVoiceChangerToggle(true);
   }, [voiceChangerAllowed, handleVoiceChangerPresetChange, handleVoiceChangerToggle]);
 
