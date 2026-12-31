@@ -100,6 +100,7 @@ async function member(index, speech) {
           // calibrated levels. The listener measures decoded RTP below.
           const speech = ctx.createBufferSource();
           speech.buffer = await ctx.decodeAudioData(await (await fetch('/test-speech.wav')).arrayBuffer());
+          window.testSpeechSeconds = speech.buffer.duration;
           const samples = speech.buffer.getChannelData(0);
           const rms = Math.sqrt(samples.reduce((sum, x) => sum + x*x, 0) / samples.length);
           gain.gain.value = 10 ** (sampleDb / 20) / rms;
@@ -277,6 +278,7 @@ try {
   });
   await delay(3000);
   const balanced = await volumes();
+  await phone.getByRole('img', { name: '正在说话' }).first().waitFor();
   console.log('Listener volume factors', balanced);
   assert.ok(balanced['测试2'] < 0.6 && balanced['测试1'] > 0.95, 'attenuate the loud speaker only');
   if (participants >= 5) {
@@ -302,43 +304,78 @@ try {
   if (process.env.CALL_HOLD_MS) {
     const hold = Number(process.env.CALL_HOLD_MS);
     console.log('Checking sustained call in ms', hold);
-    const windows = await phone.evaluate(async hold => {
+    // Observe every receiver. A healthy packet count at one browser cannot
+    // exclude stalls or late packets affecting a different member.
+    const windows = await Promise.all(pages.map(page => page.evaluate(async hold => {
       const { useMediaStore } = await import('/src/stores/mediaStore.ts');
       const transport = useMediaStore.getState().consumerTransport;
-      const packets = async () => [...(await transport.getStats()).values()].filter(s =>
-        s.type === 'inbound-rtp' && s.kind === 'audio').map(s => [s.ssrc, s.packetsReceived]);
+      const reports = async () => new Map([...(await transport.getStats()).values()]
+        .filter(s => s.type === 'inbound-rtp' && s.kind === 'audio')
+        .map(s => [s.ssrc, s]));
+      const first = await reports();
+      let previous = first;
       const start = performance.now();
       let lastCheck = start;
-      let previous = new Map(await packets());
-      const changed = new Map([...previous.keys()].map(ssrc => [ssrc, start]));
+      const changed = new Map([...first.keys()].map(ssrc => [ssrc, start]));
       let maxGap = 0;
       let maxCheck = 0;
       let stalls = 0;
+      let checks = 0;
+      let peakJitterMs = 0;
       while (performance.now() - start < hold) {
         await new Promise(resolve => setTimeout(resolve, 500));
-        const reports = await packets();
+        const current = await reports();
         const now = performance.now();
         maxCheck = Math.max(maxCheck, now - lastCheck);
         lastCheck = now;
-        for (const [ssrc, count] of reports) {
+        for (const [ssrc, last] of previous) {
+          const report = current.get(ssrc);
+          if (!report) throw new Error('Missing remote audio statistics during sustained call');
+          checks++;
+          peakJitterMs = Math.max(peakJitterMs, (report.jitter ?? 0) * 1000);
           maxGap = Math.max(maxGap, now - changed.get(ssrc));
-          if (count > previous.get(ssrc)) changed.set(ssrc, now);
+          if (report.packetsReceived > last.packetsReceived) changed.set(ssrc, now);
           else stalls++;
         }
-        previous = new Map(reports);
+        previous = current;
       }
-      return { maxGap: Math.round(maxGap), maxCheck: Math.round(maxCheck), stalls, sources: changed.size };
-    }, hold);
-    console.log('RTP progress (ms)', windows);
-    assert.equal(windows.sources, participants - 1);
-    assert.ok(windows.maxGap <= windows.maxCheck + 1500, 'no extended stalls in received packets');
+      let received = 0, lost = 0, totalSamples = 0, concealed = 0, measured = 0, worstPct = 0;
+      for (const [ssrc, before] of first) {
+        const last = previous.get(ssrc);
+        received += last.packetsReceived - before.packetsReceived;
+        lost += Math.max(0, last.packetsLost - before.packetsLost);
+        const count = last.totalSamplesReceived - before.totalSamplesReceived;
+        const gap = last.concealedSamples - before.concealedSamples;
+        if (count > 0 && Number.isFinite(gap)) {
+          totalSamples += count;
+          concealed += gap;
+          measured++;
+          worstPct = Math.max(worstPct, 100 * gap / count);
+        }
+      }
+      return { maxGap, maxCheck, stalls, checks, sources: first.size, received, lost, peakJitterMs,
+        totalSamples, concealed, measured, worstPct };
+    }, hold)));
+    const sum = key => windows.reduce((total, w) => total + w[key], 0);
+    const max = key => Math.round(Math.max(...windows.map(w => w[key])));
+    console.log('RTP progress', JSON.stringify({
+      receivers: windows.length, sources: sum('sources'), checks: sum('checks'), stalls: sum('stalls'),
+      maxGapMs: max('maxGap'), maxCheckMs: max('maxCheck'), peakJitterMs: max('peakJitterMs'),
+      received: sum('received'), lost: sum('lost'), streamsWithSampleStats: sum('measured'),
+      concealedPct: sum('measured') ? Number((100 * sum('concealed') / sum('totalSamples')).toFixed(4)) : null,
+      worstConcealedPct: sum('measured') ? Number(Math.max(...windows.map(w => w.worstPct)).toFixed(4)) : null,
+    }));
+    for (const window of windows) {
+      assert.equal(window.sources, participants - 1);
+      assert.ok(window.maxGap <= window.maxCheck + 1500, 'no extended stalls in received packets');
+    }
     assert.deepEqual(await Promise.all(pages.map(p => p.evaluate(() => window.openedMics.length))), pages.map(() => 1));
     await Promise.all(pages.map(page => waitForStreams(page, participants - 1)));
     await checkCall(participants);
   }
   const levels = [];
-  async function measureReceiver(index) {
-    const result = await desktop.evaluate(async index => {
+  async function measureReceiver(index, seconds = 10) {
+    const result = await desktop.evaluate(async ({ index, seconds }) => {
       const { useMediaStore } = await import('/src/stores/mediaStore.ts');
       const { useRoomStore } = await import('/src/stores/roomStore.ts');
       const media = useMediaStore.getState();
@@ -352,27 +389,38 @@ try {
       let previous = first;
       const db = [];
       const playback = [];
-      for (let i = 0; i < 100; i++) {
+      let largestStep = 0;
+      let lastVolume;
+      // Stop on decoded time, so a busy event loop does not change the
+      // amount of speech being compared between senders.
+      for (let i = 0; i < seconds * 15 && previous.totalSamplesDuration - first.totalSamplesDuration < seconds; i++) {
         await new Promise(resolve => setTimeout(resolve, 100));
         const current = await read();
         const duration = current.totalSamplesDuration - previous.totalSamplesDuration;
         if (duration > 0) {
           const level = 10 * Math.log10(Math.max(1e-10, (current.totalAudioEnergy - previous.totalAudioEnergy) / duration));
           db.push(level);
-          playback.push(level + 20 * Math.log10(audio.muted ? 0 : audio.volume));
+          const volumeDb = 20 * Math.log10(audio.muted ? 0 : audio.volume);
+          if (lastVolume != null) largestStep = Math.max(largestStep, Math.abs(volumeDb - lastVolume));
+          lastVolume = volumeDb;
+          playback.push(level + volumeDb);
         }
         previous = current;
       }
       db.sort((a, b) => a - b);
       playback.sort((a, b) => a - b);
       return {
+        seconds: Number((previous.totalSamplesDuration - first.totalSamplesDuration).toFixed(2)),
+        maxStepDb: Number(largestStep.toFixed(2)),
         received: previous.packetsReceived - first.packetsReceived,
         lost: previous.packetsLost - first.packetsLost, samples: db.length,
         p75: Number(db[Math.floor(db.length * 0.75)]?.toFixed(2)),
         adjustedP75: Number(playback[Math.floor(playback.length * 0.75)]?.toFixed(2)),
         audiblePct: Math.round(100 * db.filter(x => x > -55).length / db.length),
       };
-    }, index);
+    }, { index, seconds });
+    assert.ok(result.seconds >= seconds - 0.01, 'decoded speech duration');
+    assert.ok(result.maxStepDb <= 4.51, 'playback changes should stay bounded during speech');
     assert.ok(result.samples > 80 && result.received > 200 && result.p75 > -45 && result.audiblePct > 35 &&
       result.adjustedP75 > -50);
     return result;
@@ -384,10 +432,13 @@ try {
     levels.push({ aec, ...await measureReceiver(0) });
   }
   if (speech) {
-    // Allow one utterance for gain adaptation before sampling.
-    await delay(7000);
+    // Capture complete utterances so different start phases cannot favor
+    // a louder or quieter part. Keep long or short local clips bounded.
+    const clip = await pages[3].evaluate(() => window.testSpeechSeconds);
+    const seconds = Math.min(45, Math.max(2, Math.ceil(10 / clip)) * clip);
+    await delay(Math.min(15000, Math.max(7000, clip * 1000)));
     const samples = await Promise.all([-42, -30, -18].map(async (inputDb, i) => ({
-      inputDb, ...await measureReceiver(i + 3),
+      inputDb, ...await measureReceiver(i + 3, seconds),
     })));
     console.log('Same speech across three concurrent senders, decoded and volume-adjusted estimates');
     console.table(samples);
@@ -395,6 +446,38 @@ try {
       const values = samples.map(sample => sample[key]);
       assert.ok(Math.max(...values) - Math.min(...values) < 7, 'speech level variation after RTP');
     }
+    // Use the two most divergent original presets and the nonlinear robot
+    // effect, all concurrently over the same live producers and receivers.
+    const presets = ['radio-girl', 'uncle', 'robot'];
+    const senders = pages.slice(3, 6);
+    const before = await Promise.all(senders.map(p => p.evaluate(async () =>
+      (await import('/src/stores/mediaStore.ts')).useMediaStore.getState().producer.id)));
+    await Promise.all(senders.map(async (page, i) => {
+      await page.getByTitle('麦克风设置').click();
+      if (i === 1) await page.getByLabel('降噪强度', { exact: true }).selectOption('gentle');
+      await page.getByRole('switch', { name: '变声器' }).click();
+      await page.getByLabel('变声预设').selectOption(presets[i]);
+      await page.keyboard.press('Escape');
+    }));
+    await delay(4500);
+    assert.equal(room.vcStates.size, 3);
+    const changed = await Promise.all(presets.map(async (preset, i) => ({
+      preset, inputDb: [-42, -30, -18][i], ...await measureReceiver(i + 3, seconds),
+    })));
+    console.log('Three simultaneous speech effects with RNNoise, automatic gain and Opus');
+    console.table(changed);
+    for (const key of ['p75', 'adjustedP75']) {
+      const values = changed.map(sample => sample[key]);
+      assert.ok(Math.max(...values) - Math.min(...values) < 7, 'effect level variation after RTP');
+    }
+    await Promise.all(senders.map(async (page, i) => {
+      await page.getByTitle('麦克风设置').click();
+      await page.getByRole('switch', { name: '变声器' }).click();
+      if (i === 1) await page.getByLabel('降噪强度', { exact: true }).selectOption('strong');
+      await page.keyboard.press('Escape');
+      assert.equal(await page.evaluate(async () =>
+        (await import('/src/stores/mediaStore.ts')).useMediaStore.getState().producer.id), before[i]);
+    }));
   }
   if (speechFile) await observeSpeech(true);
   for (const width of [320, 390]) {
