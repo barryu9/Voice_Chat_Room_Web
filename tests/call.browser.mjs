@@ -18,6 +18,7 @@ if (protocol) {
   const create = room.router.createWebRtcTransport.bind(room.router);
   room.router.createWebRtcTransport = options => create({
     ...options, enableUdp: protocol === 'udp', enableTcp: protocol === 'tcp',
+    listenInfos: options.listenInfos.filter(info => info.protocol === protocol),
   });
 }
 

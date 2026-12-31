@@ -133,16 +133,16 @@ Internet
   -> Nginx container
      -> frontend static files
      -> backend host.docker.internal:3001
-        -> Mediasoup RTP UDP 40000-49999
+        -> Mediasoup RTP UDP/TCP 40000-49999
         -> MongoDB
 ```
 
 Notes:
 
-- The backend image uses `node:22-slim`; do not switch it to alpine because Mediasoup has poor compatibility with musl.
+- The backend image uses `node:22-slim` with a matching Linux x64 worker. The build checks the archive version and digest.
 - The Docker backend uses host networking and listens on `0.0.0.0:3001` by default. Restrict external access to signaling.
 - Nginx binds to `127.0.0.1:8080` by default.
-- UDP `40000-49999` must be open for WebRTC RTP.
+- WebRTC prefers UDP ports `40000-49999`. Check TCP firewall rules separately if you need the fallback transport.
 - Frontend and backend WebSocket/API domains must be configured correctly in environment variables.
 
 ## Project Structure

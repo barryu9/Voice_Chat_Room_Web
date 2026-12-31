@@ -78,6 +78,11 @@ test('isolated MongoDB, Socket.IO and real mediasoup worker', async t => {
     const room = getRoom('lobby');
     const params = await owner.timeout(3000).emitWithAck('transport:create', { roomId: 'lobby', direction: 'producer' });
     assert.ok(params.transportId);
+    assert.deepEqual(params.iceCandidates.map(candidate => candidate.protocol).sort(), ['tcp', 'udp']);
+    for (const candidate of params.iceCandidates) {
+      assert.equal(candidate.address ?? candidate.ip, '127.0.0.1');
+      assert.ok(candidate.port >= 40000 && candidate.port <= 49999);
+    }
     await join(owner, 'lobby');
     assert.equal(room.transports.size, 1);
     assert.equal(room.users.size, 1);

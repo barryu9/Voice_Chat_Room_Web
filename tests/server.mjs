@@ -11,6 +11,7 @@ export async function startTestServer() {
   Object.assign(process.env, {
     NODE_ENV: 'test', HOST: '127.0.0.1', MONGODB_URI: '', ADMIN_PASSWORD: adminPassword,
     MEDIASOUP_LISTEN_IP: '127.0.0.1', MEDIASOUP_ANNOUNCED_IP: '127.0.0.1',
+    MEDIASOUP_RTC_MIN_PORT: '40000', MEDIASOUP_RTC_MAX_PORT: '49999',
     MONGOMS_DOWNLOAD_DIR: fileURLToPath(new URL('../backend/node_modules/.cache/mongodb-memory-server/', import.meta.url)),
   });
   const { startServer } = backend('./src/index.js');

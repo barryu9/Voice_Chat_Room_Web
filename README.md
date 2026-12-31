@@ -133,16 +133,16 @@ Internet
   -> Nginx container
      -> frontend static files
      -> backend host.docker.internal:3001
-        -> Mediasoup RTP UDP 40000-49999
+        -> Mediasoup RTP UDP/TCP 40000-49999
         -> MongoDB
 ```
 
 注意事项：
 
-- 后端镜像使用 `node:22-slim`，不要改成 alpine，Mediasoup 与 musl 兼容性较差。
+- 后端镜像使用 `node:22-slim` 和配套的 Linux x64 Worker，构建时检查版本和压缩包摘要。
 - Docker 后端使用宿主机网络，默认监听 `0.0.0.0:3001`，请限制信令端口的外部访问。
 - Nginx 默认绑定 `127.0.0.1:8080`。
-- 需要开放 UDP `40000-49999` 给 WebRTC RTP 使用。
+- 媒体首选 UDP `40000-49999`。部署脚本默认只放行该范围的 UDP，使用 TCP 后备时需单独核对防火墙。
 - 前端域名和后端 WebSocket/API 域名需要在环境变量中正确配置。
 
 ## 项目结构

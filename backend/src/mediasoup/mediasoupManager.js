@@ -7,8 +7,6 @@ let probe = null;
 async function createWorker() {
   worker = await mediasoup.createWorker({
     logLevel: 'warn',
-    rtcMinPort: config.MEDIASOUP_RTC_MIN_PORT,
-    rtcMaxPort: config.MEDIASOUP_RTC_MAX_PORT,
   });
 
   worker.on('died', () => {
@@ -54,7 +52,12 @@ async function createRouter(opusMaxBitrate) {
 
 async function createWebRtcTransport(router, direction, socketId) {
   const transport = await router.createWebRtcTransport({
-    listenIps: [{ ip: config.MEDIASOUP_LISTEN_IP, announcedIp: config.MEDIASOUP_ANNOUNCED_IP }],
+    listenInfos: ['udp', 'tcp'].map(protocol => ({
+      protocol,
+      ip: config.MEDIASOUP_LISTEN_IP,
+      announcedAddress: config.MEDIASOUP_ANNOUNCED_IP,
+      portRange: { min: config.MEDIASOUP_RTC_MIN_PORT, max: config.MEDIASOUP_RTC_MAX_PORT },
+    })),
     enableUdp: true,
     enableTcp: true,
     preferUdp: true,

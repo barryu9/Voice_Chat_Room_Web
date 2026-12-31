@@ -14,7 +14,7 @@
 │                     │     │  MongoDB (Docker)    │
 │  <前端域名>          │     │  <后端域名>          │
 └─────────────────────┘     └─────────────────────┘
-        WebRTC UDP: 40000-49999
+        WebRTC UDP / TCP 40000-49999
 ```
 
 ## 快速开始
@@ -29,15 +29,17 @@
 
 - 复制 `deploy.conf.example` 为 `deploy.conf` 并填写实际值
 - 服务器已安装 Git，能访问代码仓库和构建所需的软件源
-- 云服务器安全组已开放以下端口:
+- 默认 Docker 后端使用 Linux x64 的预编译 Worker。当前内置 [mediasoup 3.40.0 官方发布包](https://github.com/versatica/mediasoup/releases/tag/3.40.0)，对应 `linux-x64-kernel6`。构建会按 `backend/package.json` 的版本选取文件并校验 SHA-256。升级时需同步更新依赖、锁文件、`mediasoup_release/` 中的二进制包和 Dockerfile 里的摘要。其他架构需要对应的镜像和 Worker。
+- 按实际部署拓扑限制端口访问。脚本会尝试放行后端端口和 UDP 媒体端口，使用前请核对本机防火墙及云安全组。
 
 | 端口 | 协议 | 用途 | 服务器 |
 |---|---|---|---|
-| 22 | TCP | SSH | 两台 |
+| 22 | TCP | SSH，仅限管理来源 | 两台 |
 | 443 | TCP | HTTPS | 两台 |
-| 3001 | TCP | 后端 API | 后端 |
-| 8080 | TCP | 前端静态 | 前端 |
-| 40000-49999 | UDP | WebRTC 媒体 | 后端 |
+| 3001 | TCP | 后端 API 和 Socket.IO，仅允许反向代理及本机访问 | 后端 |
+| 8080 | TCP | 前端静态服务，默认只绑定本机回环地址 | 前端 |
+| 40000-49999 | UDP | WebRTC 首选媒体通道 | 后端 |
+| 40000-49999 | TCP | 可选媒体后备，部署脚本不会自动放行这一段 TCP 端口 | 后端 |
 
 ## 初次部署
 
@@ -172,11 +174,11 @@ docker system df
 
 ## 离线部署
 
-如果服务器无法访问 Gitee:
+如果服务器无法访问代码仓库，可以传输当前已提交的版本。首次构建仍需访问镜像源和 npm 软件源。
 
 ```bash
 # 本地打包
-tar --exclude=node_modules --exclude=dist --exclude=.git -czf vc.tar.gz .
+git archive --format=tar.gz -o vc.tar.gz HEAD
 scp vc.tar.gz root@<服务器IP>:/root/
 
 # 服务器解压
@@ -186,7 +188,7 @@ tar -xzf ../vc.tar.gz
 
 ## 环境变量
 
-部署脚本自动从 `deploy.conf` 生成 `docker/.env`:
+全栈及后端部署脚本会从 `deploy.conf` 生成 `docker/.env`，Compose 再向后端注入配置。
 
 | 变量 | 说明 |
 |---|---|

@@ -6,7 +6,7 @@
     "node": ">=22.18"
   },
   "allowScripts": {
-    "mediasoup@3.19.22": true,
+    "mediasoup@3.40.0": true,
     "mongodb-memory-server@11.1.0": true
   },
   "scripts": {
@@ -17,12 +17,9 @@
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",
     "express": "^4.22.3",
-    "mediasoup": "3.19.22",
+    "mediasoup": "3.40.0",
     "mongoose": "^9.14.2",
     "socket.io": "^4.7.5"
-  },
-  "overrides": {
-    "mediasoup": { "tar": "^8.2.3" }
   },
   "devDependencies": {
     "mongodb-memory-server": "^11.1.0",
