@@ -81,7 +81,7 @@ try {
     let mutedEffect;
     let restored;
     await wait(350);
-    for (const id of ['original', ...Object.keys(VOICE_PRESETS), 'off']) {
+    for (const id of ['original', ...Object.keys(VOICE_PRESETS), 'custom', 'off']) {
       if (id === 'off') {
         voice.getState().setEnabled(false);
         audio.reconnectAudioGraph();
@@ -153,7 +153,7 @@ try {
   const levels = results.report.map(x => x.p75);
   const spread = Math.max(...levels) - Math.min(...levels);
   console.log('Input dBFS', inputDb, 'P75 range (dB)', spread, 'muted dB', results.muted, 'errors', errors.slice(0, 3));
-  assert.equal(results.report.length, 20);
+  assert.equal(results.report.length, 21);
   assert.deepEqual(errors, []);
   assert.ok(results.report.every(x => x.p75 > -45 && x.peak < 0.92), 'bounded, audible signal in every preset');
   if (!pure) assert.ok(spread < (inputDb === -24 ? 4 : 7), 'effect levels should follow their input');
@@ -167,6 +167,7 @@ try {
     for (const id of ['female-to-male', 'uncle', 'deep-male', 'old-man', 'demon']) {
       assert.ok(hz(id) < 225, id + ' should shift pitch lower');
     }
+    assert.ok(Math.abs(hz('custom') - 240 * 2 ** (3 / 12)) < 16, 'custom pitch should follow its slider');
     assert.ok(Math.abs(hz('chipmunk') - 480) <= 14);
     assert.ok(Math.abs(results.restored - hz('male-to-female')) < 12, 'matcher failure must keep the pitch shift');
   }

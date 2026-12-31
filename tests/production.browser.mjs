@@ -67,7 +67,21 @@ async function member(index) {
 try {
   fixture = await openBrowser(test.origin, { production: true });
   const pages = await Promise.all([member(0), member(1)]);
-  const [first] = pages;
+  const [first, second] = pages;
+  await first.getByTitle('频道菜单').click();
+  await first.getByRole('button', { name: '分享频道', exact: true }).click();
+  await first.getByRole('button', { name: '生成限时邀请' }).click();
+  await first.getByRole('button', { name: '撤销' }).waitFor();
+  assert.match(await first.getByLabel('频道分享链接').inputValue(), /#invite=[\w-]{32}$/);
+  await first.getByRole('button', { name: '撤销' }).click();
+  await first.getByText('已撤销邀请').waitFor();
+  await first.keyboard.press('Escape');
+  await first.getByRole('button', { name: '文字聊天' }).click();
+  await first.getByLabel('聊天消息').fill('联调消息');
+  await first.getByRole('button', { name: '发送', exact: true }).click();
+  await second.getByRole('button', { name: /文字聊天.*1/ }).click();
+  await second.getByText('联调消息').waitFor();
+  await Promise.all(pages.map(page => page.keyboard.press('Escape')));
   const openSettings = async () => {
     if (!await first.getByRole('switch', { name: '回声消除' }).isVisible()) await first.getByTitle('麦克风设置').click();
   };
@@ -91,6 +105,8 @@ try {
   })));
   assert.equal(room.producers.size, 2);
   assert.equal(room.consumers.size, 2);
+  await first.getByRole('button', { name: /^通话质量诊断/ }).click();
+  await first.getByRole('button', { name: '关闭诊断' }).click();
   for (const page of pages) {
     const loaded = await page.evaluate(() => window.loadedWorklets);
     for (const url of loaded) assets.add(url);
