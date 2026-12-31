@@ -26,12 +26,18 @@ export function readLegacyNickname(): string | null {
 export function saveNickname(nickname: string | null): boolean {
   removeLegacyCookie();
   try {
+    // Invalidate the previous visitor before any fallible quota writes.
+    // Publish an expiry only after the corresponding name has been stored.
+    localStorage.removeItem(expires);
+    localStorage.removeItem(key);
     if (nickname) {
-      localStorage.setItem(expires, String(Date.now() + rememberFor));
       localStorage.setItem(key, nickname);
-    } else {
-      localStorage.removeItem(key);
-      localStorage.removeItem(expires);
+      try {
+        localStorage.setItem(expires, String(Date.now() + rememberFor));
+      } catch {
+        localStorage.removeItem(key);
+        return false;
+      }
     }
     return true;
   } catch {

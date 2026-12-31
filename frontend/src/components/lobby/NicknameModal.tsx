@@ -104,7 +104,7 @@ export const NicknameModal: React.FC = () => {
             <div>
               <input
                 id="guest-nickname" type="text" autoComplete={remember ? "nickname" : "off"}
-                value={nickname}
+                value={nickname} disabled={loading}
                 onChange={(e) => { setNickname(e.target.value); setError(''); }}
                 placeholder="输入你的昵称..."
                 maxLength={16}
@@ -117,7 +117,7 @@ export const NicknameModal: React.FC = () => {
             </div>
 
             <label className="flex items-center gap-2 text-sm text-gray-300 cursor-pointer">
-              <input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)}
+              <input type="checkbox" disabled={loading} checked={remember} onChange={e => setRemember(e.target.checked)}
                 className="h-4 w-4 shrink-0 rounded accent-primary-500" />
               记住昵称，30 天内自动进入
             </label>

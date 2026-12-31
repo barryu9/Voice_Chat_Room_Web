@@ -9,14 +9,10 @@ function randomId() {
 }
 
 function fallbackId(): string {
+  const stored = preferences.getItem('vc_device_id');
+  if (stored && stored.length <= 128) return stored;
   const id = randomId();
-  try {
-    const stored = preferences.getItem('vc_device_id');
-    if (stored && stored.length <= 128) return stored;
-    preferences.setItem('vc_device_id', id);
-  } catch {
-    // Private browsing may only allow an in-memory ID.
-  }
+  preferences.setItem('vc_device_id', id);
   return id;
 }
 

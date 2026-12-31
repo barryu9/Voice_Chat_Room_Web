@@ -183,6 +183,43 @@ try {
   await admin.locator('button[type="submit"]').click();
   await admin.getByTitle('管理员', { exact: true }).waitFor();
   assert.equal(await admin.getByTitle('管理面板').count(), 0);
+  // A saved name is only for automatic entry during initial loading. If the
+  // form has appeared, a late polling handshake must respect the user's edits.
+  const delayed = await fixture.browser.newPage({ ignoreHTTPSErrors: true, serviceWorkers: 'block' });
+  delayed.on('pageerror', error => errors.push(error.message));
+  await delayed.addInitScript(() => {
+    localStorage.setItem('vc_random_device_id', 'true');
+    localStorage.setItem('vc_nickname', '上次访客');
+    localStorage.setItem('vc_nickname_expires', String(Date.now() + 60000));
+  });
+  let resume;
+  const pending = new Promise(resolve => { resume = resolve; });
+  await delayed.route('**/socket.io/**', async route => {
+    await pending;
+    await route.continue();
+  });
+  try {
+    await delayed.goto(fixture.origin);
+    const name = delayed.getByPlaceholder('输入你的昵称...');
+    await name.waitFor({ timeout: 15000 });
+    assert.equal(await name.inputValue(), '上次访客');
+    await name.fill('这次访客');
+    await delayed.getByRole('checkbox', { name: /记住昵称/ }).uncheck();
+    resume();
+    await delayed.getByText('服务器已连接').waitFor({ timeout: 10000 });
+    await delayed.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.equal(await delayed.evaluate(async () =>
+      (await import('/src/stores/userStore.ts')).useUserStore.getState().loginDeviceId), null);
+    await button(delayed, '进入聊天室').click();
+    await delayed.getByTitle('退出登录').waitFor();
+    assert.equal(await delayed.evaluate(async () =>
+      (await import('/src/stores/userStore.ts')).useUserStore.getState().nickname), '这次访客');
+    assert.equal(await delayed.evaluate(() => localStorage.getItem('vc_nickname')), null);
+    console.log('PASS: slow initial connection preserves the edited nickname and opt-out');
+  } finally {
+    resume();
+    await delayed.close();
+  }
   const privatePage = await fixture.browser.newPage({ ignoreHTTPSErrors: true, serviceWorkers: 'block' });
   privatePage.setDefaultTimeout(13000);
   privatePage.on('pageerror', error => errors.push(error.message));

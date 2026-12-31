@@ -33,6 +33,7 @@ const App: React.FC = () => {
   const getDeviceId = useDeviceId();
   const showAdminPanel = useAdminStore(s => s.isAdmin && s.showPanel);
   const autoLoginTried = useRef(false);
+  const loginSent = useRef(false);
   const failHandled = useRef(false);
   const wasConnected = useRef(false);
   const autoJoinTried = useRef(false);
@@ -96,7 +97,7 @@ const App: React.FC = () => {
       setAppLoading(false);
       return;
     }
-    if (autoLoginTried.current) return;
+    if (!appLoading || autoLoginTried.current) return;
     const nickname = getSavedNickname();
     if (!nickname) {
       autoLoginTried.current = true;
@@ -106,12 +107,18 @@ const App: React.FC = () => {
     if (!getSocket()?.connected) return;
     autoLoginTried.current = true;
     getDeviceId()
-      .then(deviceId => submitAction(EVENTS.CLIENT.USER_LOGIN, { nickname, deviceId }, EVENTS.SERVER.LOGIN_SUCCESS))
+      .then(deviceId => {
+        // Once the form is visible, the visitor owns the next login. A late
+        // connection or delayed fingerprint must not submit the saved name.
+        if (!useUserStore.getState().appLoading || getSavedNickname() !== nickname) return;
+        loginSent.current = true;
+        return submitAction(EVENTS.CLIENT.USER_LOGIN, { nickname, deviceId }, EVENTS.SERVER.LOGIN_SUCCESS);
+      })
       .catch(error => {
         useRoomStore.getState().setNotification(`登录失败: ${error.message}`);
       })
       .finally(() => setAppLoading(false));
-  }, [getDeviceId, isLoggedIn, connectionState, setAppLoading]);
+  }, [appLoading, getDeviceId, isLoggedIn, connectionState, setAppLoading]);
 
   useEffect(() => {
     if (!isLoggedIn) return;
@@ -126,10 +133,11 @@ const App: React.FC = () => {
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      if (useUserStore.getState().appLoading) {
+      // An in-flight request already has its own timeout and disconnect handler.
+      if (!loginSent.current && useUserStore.getState().appLoading) {
         useUserStore.getState().setAppLoading(false);
       }
-    }, 10000);
+    }, 4000);
     return () => clearTimeout(timer);
   }, []);
 

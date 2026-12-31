@@ -163,7 +163,9 @@ export const Lobby: React.FC = () => {
     try {
       await submitAction('user:updateNickname', { nickname: trimmed }, 'user:nickname-updated');
       setNickname(trimmed);
-      if (getSavedNickname() === nickname) saveNickname(trimmed);
+      if (getSavedNickname() === nickname && !saveNickname(trimmed)) {
+        showToast('已修改昵称，此浏览器无法保存昵称', 'warning');
+      }
       setEditingNickname(false);
     } catch (error) {
       setEditError((error as Error).message);
