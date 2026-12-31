@@ -92,11 +92,14 @@ try {
   // Capture from a clone of the active mic. Playing the sample must keep the call alive.
   await preview();
   await first.getByRole('button', { name: '播放预览' }).click();
+  // Let the whole sample run, including worklet setup and effect tails.
+  await first.getByRole('button', { name: '不变声' }).click();
   await first.getByRole('button', { name: '停止', exact: true }).click();
-  await first.getByRole('dialog').getByText('✕').click();
+  assert.equal(await first.getByRole('alert').count(), 0);
+  await first.getByRole('button', { name: '应用并开启变声' }).click();
   assert.equal(await first.evaluate(() => window.mics.filter(t => t.readyState === 'live').length), 1);
   await openSettings();
-  await first.getByRole('switch', { name: '变声器' }).click();
+  assert.equal(await first.getByLabel('变声预设').inputValue(), 'male-to-female');
   await first.getByLabel('变声预设').selectOption('female-to-male');
   await first.getByRole('switch', { name: '变声器' }).click();
   await first.getByTitle('麦克风设置').click();
