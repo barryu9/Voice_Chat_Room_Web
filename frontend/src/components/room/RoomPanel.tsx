@@ -599,11 +599,12 @@ export const RoomPanel: React.FC = () => {
           />
 
           {isVoiceConnected && (
-            <button type="button" aria-label="通话质量诊断" onClick={() => setDiagnosing(true)} className="order-first sm:order-none flex min-h-6 rounded-lg hover:bg-white/5 w-full sm:w-auto items-center gap-2 px-1 text-[11px] text-gray-400 tabular-nums"
-              title="查看通话质量诊断">
+            <button type="button" aria-haspopup="dialog" onClick={() => setDiagnosing(true)} className="order-first sm:order-none flex min-h-6 rounded-lg hover:bg-white/5 w-full sm:w-auto items-center gap-2 px-1 text-[11px] text-gray-400 tabular-nums"
+              title="查看 WebRTC 通话质量诊断">
+              <span className="sr-only">通话质量诊断</span>
               <span>质量 <span className="text-gray-300">{audioQuality.quality}</span></span>
-              <span>丢包 {audioQuality.loss.toFixed(1)}%</span>
-              <span>{Math.round(audioQuality.rtt)}ms</span>
+              <span>丢包 {audioQuality.quality === '检测中' ? '—' : audioQuality.loss.toFixed(1) + '%'}</span>
+              <span>{audioQuality.rtt ? Math.round(audioQuality.rtt) + 'ms' : '—'}</span>
               <span>{Math.round(audioQuality.bitrate / 1000)}kbps</span>
               <span aria-hidden="true">›</span>
               {callSessionActive && <span className="ml-auto sm:hidden font-mono">{fmt(duration)}</span>}

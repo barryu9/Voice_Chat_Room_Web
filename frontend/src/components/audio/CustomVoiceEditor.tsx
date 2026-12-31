@@ -15,7 +15,7 @@ export function CustomVoiceEditor({ value, onChange, busy }: Props) {
   const title = name.trim();
   const exists = voices.some(v => v.name === title);
 
-  return <fieldset disabled={busy} className="glass-card p-3 space-y-2 text-xs text-gray-300">
+  return <fieldset disabled={busy} className="glass-card min-w-0 w-full p-3 space-y-2 text-xs text-gray-300">
     <div className="flex items-center gap-2">
       <select aria-label="载入个人预设" value="" onChange={e => {
         const saved = voices.find(item => item.name === e.target.value);

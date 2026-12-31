@@ -28,6 +28,7 @@ export function snapshot(row: Counter, last?: Counter) {
   };
 }
 
+export interface ReceiveTrack { userId: string; ssrc?: number }
 export type Metrics = ReturnType<typeof snapshot>;
 export interface CallStats {
   send?: Metrics;
@@ -38,7 +39,7 @@ export interface CallStats {
 // Only keep numerical RTP samples between updates. No candidate addresses.
 export function createStatsReader() {
   let previous = new Map<string, Counter>();
-  return (up: RTCStatsReport | undefined, down: RTCStatsReport | undefined, tracks: Map<string | number, string>) => {
+  return (up: RTCStatsReport | undefined, down: RTCStatsReport | undefined, tracks: Map<string | number, ReceiveTrack>) => {
     const result: CallStats = { receive: new Map() };
     const next = new Map<string, Counter>();
     up?.forEach(row => {
@@ -53,10 +54,11 @@ export function createStatsReader() {
     });
     down?.forEach(row => {
       if (row.type !== 'inbound-rtp' || (row.kind ?? row.mediaType) !== 'audio') return;
-      const user = tracks.get(row.ssrc) ?? tracks.get(row.trackIdentifier);
-      if (!user) return;
-      const key = row.id + '/' + user;
-      result.receive.set(user, snapshot(row, previous.get(key)));
+      const track = tracks.get(row.ssrc) ?? tracks.get(row.trackIdentifier);
+      // Reused receivers may still report an old SSRC after a peer rejoins.
+      if (!track || (row.ssrc != null && track.ssrc != null && row.ssrc !== track.ssrc)) return;
+      const key = row.id + '/' + track.userId;
+      result.receive.set(track.userId, snapshot(row, previous.get(key)));
       next.set(key, row);
     });
     previous = next;

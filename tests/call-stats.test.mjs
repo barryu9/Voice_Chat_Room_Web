@@ -14,7 +14,7 @@ test('interval media metrics distinguish absent, reset and idle counters from re
 
 test('stats map only live audio to the matching participant', () => {
   const rows = [{ id: 'one', type: 'inbound-rtp', kind: 'audio', ssrc: 1 },
-    { type: 'inbound-rtp', kind: 'video', ssrc: 2 }, { type: 'inbound-rtp', kind: 'audio', ssrc: 3 }];
-  const result = createStatsReader()(undefined, rows, new Map([[1, 'A'], [2, 'B']]));
+    { type: 'inbound-rtp', kind: 'video', ssrc: 2 }, { type: 'inbound-rtp', kind: 'audio', ssrc: 3, trackIdentifier: 'old' }];
+  const result = createStatsReader()(undefined, rows, new Map([[1, { userId: 'A', ssrc: 1 }], [2, { userId: 'B' }], ['old', { userId: 'C', ssrc: 44 }]]));
   assert.deepEqual([...result.receive.keys()], ['A']);
 });

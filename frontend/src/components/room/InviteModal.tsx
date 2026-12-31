@@ -71,7 +71,7 @@ export function InviteModal({ roomId, privateRoom, manager, onClose }: Props) {
         <button className="bg-gray-700 hover:bg-gray-600 rounded-xl w-full h-9 text-white"
           onClick={() => { setCopied(''); void create(minutes, uses); }}>生成限时邀请</button>
       </fieldset>}
-      {error ? <p role="alert" className="text-red-400 text-xs">{error}</p> : notice && <p role="status" className="text-xs">{notice}</p>}
+      {error ? <p role="alert" className="text-red-400 text-xs">{error}</p> : notice && (active || notice === '已撤销邀请') && <p role="status" className="text-xs">{notice}</p>}
       {entries.map(item => <div key={item.id} className="flex items-center gap-1 text-xs">
         <span className="flex-1 min-w-0 break-all">{item.token ? '我' : item.nickname} · 剩 {item.remaining} 次 · {new Date(item.expiresAt).toLocaleString()}</span>
         {item.token && <button aria-pressed={selected === item.id} className="p-2 hover:text-white" onClick={() => pick(item.id)}>查看</button>}

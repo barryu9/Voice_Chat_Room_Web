@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useMediaStore } from '../stores/mediaStore';
-import { createStatsReader, type CallStats } from '../services/callStats';
+import { createStatsReader, type CallStats, type ReceiveTrack } from '../services/callStats';
 
 export function useCallStats() {
   const [stats, setStats] = useState<CallStats>();
@@ -17,13 +17,14 @@ export function useCallStats() {
         ]);
         if (stopped) return;
         const media = useMediaStore.getState();
-        const tracks = new Map<string | number, string>();
+        const tracks = new Map<string | number, ReceiveTrack>();
         for (const [id, consumer] of media.consumers) {
           const user = media.remoteProducers.get(id)?.userId;
           if (!user || consumer.closed) continue;
           const ssrc = consumer.rtpParameters.encodings?.[0]?.ssrc;
-          if (ssrc != null) tracks.set(ssrc, user);
-          tracks.set(consumer.track.id, user);
+          const track = { userId: user, ssrc };
+          if (ssrc != null) tracks.set(ssrc, track);
+          tracks.set(consumer.track.id, track);
         }
         setStats(read(outbound, inbound, tracks));
       } catch {

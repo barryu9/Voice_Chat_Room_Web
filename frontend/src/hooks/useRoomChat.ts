@@ -18,7 +18,7 @@ interface History { messages: Message[]; now: number }
 export function useRoomChat(roomId: string) {
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]);
-  const [unread, setUnread] = useState<string[]>([]);
+  const [unread, setUnread] = useState<{ id: string; until: number }[]>([]);
   const [error, setError] = useState('');
   const [draft, setDraft] = useState('');
   const [pending, setPending] = useState(false);
@@ -28,7 +28,11 @@ export function useRoomChat(roomId: string) {
 
   useEffect(() => {
     const socket = getSocket();
-    if (!socket || !connected) return;
+    if (!socket || !connected) {
+      setMessages([]);
+      setUnread([]);
+      return;
+    }
     let disposed = false;
     let timer = 0;
     let offset = 0;
@@ -48,10 +52,13 @@ export function useRoomChat(roomId: string) {
       if (target !== roomId) return;
       if (removed) {
         setMessages(items => items.filter(m => m.id !== removed));
-        setUnread(ids => ids.filter(id => id !== removed));
+        setUnread(items => items.filter(item => item.id !== removed));
       } else if (message) {
         if (open) setMessages(items => [...items.filter(m => m.id !== message.id), message].slice(-50));
-        else if (message.userId !== userId) setUnread(ids => [...ids, message.id].slice(-50));
+        else if (message.userId !== userId) {
+          const item = { id: message.id, until: Date.now() + message.expiresAt - message.sentAt };
+          setUnread(items => [...items, item].slice(-50));
+        }
       }
     };
     socket.on(EVENTS.SERVER.CHAT_UPDATE, receive);
@@ -70,6 +77,14 @@ export function useRoomChat(roomId: string) {
       socket.off(EVENTS.SERVER.ROOM_USERS, history);
     };
   }, [roomId, open, connected, userId]);
+
+  useEffect(() => {
+    if (!unread.length) return;
+    const timer = window.setTimeout(() => {
+      setUnread(items => items.filter(item => item.until > Date.now()));
+    }, Math.max(1, unread[0].until - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [unread]);
 
   const submit = useCallback(async (id?: string) => {
     if (busy.current || (!id && !draft.trim())) return;
