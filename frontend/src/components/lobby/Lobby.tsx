@@ -1,3 +1,5 @@
+import { Clock3, Download, LogOut, Pencil, Plus, Radio, ShieldCheck } from 'lucide-react';
+import { BrandMark } from '../common/BrandMark';
 import React, { useEffect, useState, useRef } from 'react';
 import { useRoomStore } from '../../stores/roomStore';
 import { useUserStore } from '../../stores/userStore';
@@ -181,7 +183,7 @@ export const Lobby: React.FC = () => {
   return (
     <div className="min-h-[100dvh] relative">
       <TechBackground />
-      <div className="max-w-6xl mx-auto px-4 py-6 relative z-10">
+      <div className="page-shell max-w-6xl mx-auto relative z-10">
         {connectionState !== 'connected' && (
           <div className={`mb-4 px-4 py-2 rounded-lg text-xs text-center ${
             connectionState === 'reconnecting' ? 'theme-notice' :
@@ -193,56 +195,23 @@ export const Lobby: React.FC = () => {
             {connectionState === 'failed' && '服务器连接失败，请刷新页面重试'}
           </div>
         )}
-        <header className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 mb-6">
-          <h1 className="theme-brand-title break-words text-xl sm:text-3xl font-bold bg-gradient-to-r from-primary-400 to-primary-600 bg-clip-text text-transparent">
-            {siteName}
-          </h1>
-          <p className="col-span-2 sm:col-span-1 row-start-2 text-gray-500 text-sm flex items-center gap-2">
-            <span className="shrink-0">已登录</span>
-            <span className="text-gray-300 truncate" title={nickname}>{nickname}</span>
-            <button
-              onClick={handleStartEditNickname}
-              className="shrink-0 min-h-8 px-1 text-sm text-primary-400 hover:text-primary-300 transition-colors" title="编辑昵称"
-            >
-              编辑
-            </button>
+        <header className="page-top">
+          <div className="page-title">
+            <BrandMark />
+            <h1 className="truncate" title={siteName}>{siteName}</h1>
+          </div>
+          <div className="identity-row">
+            <span className="status-dot" aria-hidden />
+            <span className="truncate" title={nickname}>{nickname}</span>
+            <button onClick={handleStartEditNickname} className="icon-btn small" title="编辑昵称" aria-label="编辑"><Pencil /></button>
             <MobileMembersButton />
-          </p>
-          <div className="col-start-2 row-start-1 sm:row-span-2 flex gap-1.5 sm:gap-3 self-start">
+          </div>
+          <div className="page-tools">
             <SettingsPanel />
-            {isSupported && !isInstalled && (
-              <button
-                onClick={() => { installApp(); }}
-                title="安装到桌面"
-                className="p-3 sm:p-2 rounded-lg transition-all bg-white/5 text-gray-400 hover:text-gray-200 hover:bg-white/10"
-              >
-                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                </svg>
-              </button>
-            )}
-            <button
-              onClick={handleLogout}
-              title="退出登录"
-              className="semantic-red-button p-3 sm:p-2 rounded-lg transition-all"
-            >
-              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
-              </svg>
-            </button>
+            {isSupported && !isInstalled && <button title="安装到桌面" className="icon-btn" onClick={() => installApp()}><Download /></button>}
             {!showAdmin && showAdminEntry && <AdminLogin />}
-            {showAdmin && (
-              <button
-                onClick={() => setShowPanel(true)}
-                title="管理面板"
-                className="p-3 sm:p-2 bg-primary-600 hover:bg-primary-500 text-white rounded-lg transition-all"
-              >
-                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.066 2.573c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.573 1.066c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.066-2.573c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                </svg>
-              </button>
-            )}
+            {showAdmin && <button title="管理面板" className="icon-btn active" onClick={() => setShowPanel(true)}><ShieldCheck /></button>}
+            <button onClick={handleLogout} title="退出登录" className="icon-btn danger"><LogOut /></button>
           </div>
         </header>
 
@@ -265,11 +234,8 @@ export const Lobby: React.FC = () => {
           </div>
         ) : (
           <>
-            <div className="mb-6">
-              <h2 className="text-xl font-semibold text-white mb-1">固定频道</h2>
-              <p className="text-gray-500 text-sm">管理员创建的频道</p>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 mb-8">
+            <h2 className="channel-section"><Radio aria-hidden />固定频道 <span>{channels.filter(c => c.type !== 'user').length}</span></h2>
+            <div className="channel-grid">
               {channels.filter(c => c.type !== 'user').map((ch) => (
                 <ChannelCard key={ch.roomId} channel={ch} onJoin={handleJoin} onJoinWithPwd={handleJoinWithPwd} disabled={currentRoom === ch.roomId} currentUserId={userId} />
               ))}
@@ -277,17 +243,14 @@ export const Lobby: React.FC = () => {
 
             {adminConfig.userChannelEnabled && (
             <>
-            <hr className="border-gray-700/30 mb-6" />
-            <div className="mb-4 flex items-center gap-2 justify-between">
-              <div>
-                <h2 className="text-xl font-semibold text-white mb-1">临时频道</h2>
-                <p className="text-gray-500 text-sm">临时频道，无人时自动删除</p>
-              </div>
-              <button onClick={() => setShowCreateModal(true)} className="shrink-0 bg-primary-600 hover:bg-primary-500 text-white text-sm px-4 py-2 rounded-lg transition-all">
-                + 创建频道
-              </button>
+            <div className="flex items-center justify-between gap-2 mt-9 mb-4">
+              <h2 className="channel-section" data-tip="无人时自动删除" title="无人时自动删除"><Clock3 aria-hidden />临时频道 <span>{channels.filter(c => c.type === 'user').length}</span></h2>
+              <button onClick={() => setShowCreateModal(true)} className="ui-action primary" aria-label="+ 创建频道" title="创建临时频道"><Plus />创建频道</button>
             </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {!channels.some(c => c.type === 'user') && <div className="channel-empty text-gray-400">
+              <Clock3 aria-hidden size={22} />暂无临时频道，空闲后自动删除
+            </div>}
+            <div className="channel-grid">
               {(channels.filter(c => c.type === 'user') as any[]).sort((a, b) => {
                 const aOwn = a.creatorUserId === userId;
                 const bOwn = b.creatorUserId === userId;

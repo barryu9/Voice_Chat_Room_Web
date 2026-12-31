@@ -1,77 +1,70 @@
-import React, { useState } from 'react';
-import { submitAction } from '../../services/actionService';
-import { EVENTS } from '../../utils/constants';
+import { createPortal } from 'react-dom';
+import { useState } from 'react';
+import { ShieldCheck, ShieldPlus, X } from 'lucide-react';
+import { adminRequest, authenticate, type Enrollment } from '../../services/adminSecurity';
 import { useModalDialog } from '../../hooks/useModalDialog';
+import { EnrollmentForm } from './EnrollmentForm';
 
-export const AdminLogin: React.FC = () => {
-  const [show, setShow] = useState(false);
-  const [password, setPassword] = useState('');
+function LoginDialog({ close }: { close: () => void }) {
+  const [activate, setActivate] = useState(false);
+  const [enrollment, setEnrollment] = useState<Enrollment>();
   const [error, setError] = useState('');
   const [waiting, setWaiting] = useState(false);
-  const close = () => { setShow(false); setPassword(''); setError(''); };
-  const dialogRef = useModalDialog(close, show);
-
-  const handleLogin = async (e: React.FormEvent) => {
+  const dialogRef = useModalDialog(close);
+  const handleLogin = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (waiting) return;
+    const data = Object.fromEntries(new FormData(e.currentTarget));
     setError('');
     setWaiting(true);
     try {
-      const result = await submitAction(EVENTS.CLIENT.ADMIN_AUTH, { password }, EVENTS.SERVER.ADMIN_AUTH_RESULT);
-      if (result.success) close();
-      else setError(result.message || '密码错误');
-    } catch (error) {
-      setError((error as Error).message);
-    } finally {
-      setWaiting(false);
-    }
+      if (activate) setEnrollment(await adminRequest<Enrollment>({ ...data, action: 'start' }));
+      else {
+        await authenticate(data);
+        close();
+      }
+    } catch (err) { setError((err as Error).message); }
+    finally { setWaiting(false); }
   };
 
   return (
-    <>
-      <button
-        onClick={() => setShow(true)}
-        title="管理员"
-        className="p-3 sm:p-2 bg-white/5 text-gray-400 hover:text-gray-200 hover:bg-white/10 rounded-lg transition-all"
-      >
-        <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
-        </svg>
-      </button>
-      {show && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 backdrop-blur-sm">
-          <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="admin-login-title" tabIndex={-1} className="glass-panel p-6 w-full max-w-sm mx-4 animate-in zoom-in-95 fade-in">
-            <h3 id="admin-login-title" className="text-lg font-semibold text-white mb-4">管理员认证</h3>
-            <form onSubmit={handleLogin} className="space-y-3">
-              <input
-                type="password" maxLength={1024} autoComplete="current-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="输入管理员密码"
-                className="w-full bg-gray-800/60 border border-gray-600/50 rounded-xl px-4 py-2.5 text-white placeholder-gray-500 focus:outline-none focus:border-primary-500/50 transition-all"
-                aria-label="管理员密码" data-autofocus
-              />
-              {error && <p role="alert" className="text-red-400 text-sm">{error}</p>}
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={close}
-                  className="flex-1 bg-gray-700 hover:bg-gray-600 text-white text-sm py-2.5 rounded-xl transition-all"
-                >
-                  取消
-                </button>
-                <button
-                  type="submit"
-                  disabled={!password || waiting}
-                  className="flex-1 bg-primary-600 hover:bg-primary-500 disabled:bg-gray-700 disabled:text-gray-500 text-white text-sm py-2.5 rounded-xl transition-all"
-                >
-                  确认
-                </button>
-              </div>
-            </form>
-          </div>
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 backdrop-blur-sm">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="admin-login-title" tabIndex={-1}
+        className={'glass-panel text-white p-5 sm:p-6 w-full mx-3 max-h-[92dvh] overflow-y-auto ' + (enrollment ? 'max-w-lg' : 'max-w-sm')}>
+        <div className="flex items-center justify-between mb-4">
+          <h3 id="admin-login-title" className="text-lg font-semibold flex gap-2 items-center"><ShieldCheck className="text-primary-400" />{enrollment ? '绑定验证器' : activate ? '激活管理账号' : '管理员认证'}</h3>
+          <button type="button" className="icon-btn" aria-label="关闭验证" title="关闭验证" onClick={close}><X /></button>
         </div>
-      )}
-    </>
+        {enrollment ? <EnrollmentForm data={enrollment} onCancel={close} onSuccess={close} /> :
+          <form key={String(activate)} onSubmit={handleLogin} className="space-y-3 text-sm">
+            {activate && <p className="text-gray-400">首次建站使用初始化口令，其他账号使用站长签发的激活码。</p>}
+            <input className="ui-input" name="username" autoComplete="username" required maxLength={32} data-autofocus
+              aria-label="管理账号" placeholder="管理账号" autoCapitalize="none" spellCheck={false} />
+            {activate && <>
+              <p className="text-xs text-gray-400">字母开头，可用数字、点、下划线和短横线，共 3–32 位</p>
+              <input className="ui-input" name="activation" type="password" autoComplete="off" required maxLength={1024}
+                aria-label="激活码" placeholder="初始化口令或激活码" />
+            </>}
+            <input className="ui-input" type="password" name="password" required minLength={activate ? 15 : undefined} maxLength={256}
+              autoComplete={activate ? 'new-password' : 'current-password'} aria-label="管理员密码"
+              placeholder={activate ? '新密码，至少 15 个字符' : '输入管理员密码'} />
+            {!activate && <input className="ui-input" name="code" required autoComplete="one-time-code" spellCheck={false} maxLength={24}
+              aria-label="动态码或恢复码" placeholder="6 位动态码或恢复码" />}
+            {error && <p role="alert" className="text-red-400">{error}</p>}
+            <button type="submit" disabled={waiting} className="ui-action primary w-full">{activate ? '下一步' : '确认'}</button>
+            <button type="button" className="ui-action w-full" disabled={waiting} onClick={() => { setActivate(!activate); setError(''); }}>
+              <ShieldPlus />{activate ? '返回登录' : '激活账号'}
+            </button>
+          </form>}
+      </div>
+    </div>
   );
-};
+}
+
+export function AdminLogin() {
+  const [show, setShow] = useState(false);
+  return <>
+    <button onClick={() => setShow(true)} aria-label="管理员" title="管理员" className="icon-btn"><ShieldCheck /></button>
+    {show && createPortal(<LoginDialog close={() => setShow(false)} />, document.body)}
+  </>;
+}

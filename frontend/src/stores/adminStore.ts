@@ -6,7 +6,10 @@ interface KickedUser {
   expiresAt: number;
 }
 
-interface AdminConfig {
+export type AdminProfile = { username: string; role: 'owner' | 'admin'; expiresAt: number };
+export type ChatPolicy = { chatEnabled: boolean; chatLinks: boolean; chatInterval: number };
+
+interface AdminConfig extends ChatPolicy {
   multiLogin: boolean;
   banDuration: number;
   muteDuration: number;
@@ -35,7 +38,8 @@ interface AdminState {
   bans: { deviceId: string; nickname: string; reason: string; createdAt: string; remaining?: number }[];
   kickedList: KickedUser[];
   config: AdminConfig;
-  setAdmin: (v: boolean) => void;
+  profile?: AdminProfile;
+  setAdmin: (v: boolean, profile?: AdminProfile) => void;
   setShowPanel: (v: boolean) => void;
   setBans: (b: AdminState['bans']) => void;
   setKickedList: (list: KickedUser[]) => void;
@@ -47,10 +51,16 @@ export const useAdminStore = create<AdminState>((set) => ({
   showPanel: false,
   bans: [],
   kickedList: [],
-  config: { multiLogin: false, banDuration: 1440, muteDuration: 60, kickDuration: 60, pwdCooldown: 5, userChannelEnabled: false, voiceChangerEnabled: true, userChannelMaxPerDevice: 1, userChannelMaxUsers: 10, userChannelAllowedBitrates: '48', userChannelAutoDelete: 10, userChannelMaxNameLen: 6, randomDeviceId: false },
+  config: {
+    chatEnabled: true, chatLinks: true, chatInterval: 2,
+    multiLogin: false, banDuration: 1440, muteDuration: 60, kickDuration: 60, pwdCooldown: 5,
+    userChannelEnabled: false, voiceChangerEnabled: true, userChannelMaxPerDevice: 1,
+    userChannelMaxUsers: 10, userChannelAllowedBitrates: '48', userChannelAutoDelete: 10,
+    userChannelMaxNameLen: 6, randomDeviceId: false,
+  },
   banTarget: null,
   setBanTarget: (banTarget) => set({ banTarget }),
-  setAdmin: (isAdmin) => set(isAdmin ? { isAdmin } : { isAdmin, banTarget: null, bans: [], showPanel: false }),
+  setAdmin: (isAdmin, profile) => set(isAdmin ? { isAdmin, profile } : { isAdmin, profile: undefined, banTarget: null, kickedList: [], bans: [], showPanel: false }),
   setShowPanel: (v) => set({ showPanel: v }),
   setBans: (b) => set({ bans: b }),
   setKickedList: (list) => set({ kickedList: list }),

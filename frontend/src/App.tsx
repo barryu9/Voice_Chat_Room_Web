@@ -1,3 +1,4 @@
+import { IconHints } from './components/common/IconHints';
 import React, { lazy, Suspense, useEffect, useRef } from 'react';
 import { useAdminStore } from './stores/adminStore';
 import { useUserStore } from './stores/userStore';
@@ -211,6 +212,7 @@ const App: React.FC = () => {
       </div>
       {showAdminPanel && <Suspense fallback={null}><AdminPanel /></Suspense>}
       <ToastContainer />
+      <IconHints />
     </>
   );
 };

@@ -1,3 +1,5 @@
+import { ChevronRight, Download, Ellipsis, Headphones, LogOut, Pencil, PhoneOff, Share2, ShieldCheck, Signal, Smile } from 'lucide-react';
+import { BrandMark } from '../common/BrandMark';
 import type { VoiceSettings } from '../../utils/customVoice';
 import type { Scene } from '../../utils/audioScenes';
 import type { MicAdvice } from '../../utils/micCalibration';
@@ -471,9 +473,10 @@ export const RoomPanel: React.FC = () => {
   return (
     <div className="min-h-[100dvh] relative">
       <TechBackground />
-      <div className="max-w-6xl mx-auto px-4 pt-6 pb-[calc(7.5rem+env(safe-area-inset-bottom))] sm:pb-6 relative z-10">
-        <header className="relative flex items-start justify-between gap-2 mb-6">
-          <div className="min-w-0 break-all">
+      <div className="room-shell max-w-6xl mx-auto px-4 pt-6 pb-[calc(7.5rem+env(safe-area-inset-bottom))] sm:pb-6 relative z-10">
+        <header className="relative flex items-center gap-3 mb-6">
+          <div className="hidden sm:block"><BrandMark /></div>
+          <div className="min-w-0 flex-1 break-all">
             <h1 className="text-2xl font-bold text-white flex items-center gap-1.5 flex-wrap mb-1">
               {currentChannel?.hasPassword && (
                 <svg className="w-5 h-5 text-yellow-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -500,38 +503,23 @@ export const RoomPanel: React.FC = () => {
             </p>
           </div>
           <MobileMembersButton />
-          <div className="hidden sm:flex items-center gap-3 shrink-0">
-            {isCreator && (
-              <button onClick={() => setShowEditModal(true)} className="text-gray-500 hover:text-gray-300 transition-colors p-1" title="编辑频道">
-                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
-                </svg>
-              </button>
-            )}
-            <button onClick={() => setShowShareModal(true)} title="分享频道" className="p-3 sm:p-2 rounded-lg bg-white/5 text-gray-400 hover:text-gray-200 hover:bg-white/10 transition-all">
-              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z" /></svg>
-            </button>
-            {installSupported && !isInstalled && <button onClick={installApp} title="安装到桌面" className="p-3 sm:p-2 rounded-lg bg-white/5 text-gray-400 hover:text-gray-200 hover:bg-white/10 transition-all"><svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 3v12m0 0l-4-4m4 4l4-4M5 21h14" /></svg></button>}
+          <div className="hidden sm:flex items-center gap-2 shrink-0">
+            {isCreator && <button onClick={() => setShowEditModal(true)} className="icon-btn" title="编辑频道"><Pencil /></button>}
+            <button onClick={() => setShowShareModal(true)} title="分享频道" className="icon-btn"><Share2 /></button>
+            {installSupported && !isInstalled && <button onClick={installApp} title="安装到桌面" className="icon-btn"><Download /></button>}
+            {isAdmin && <button className="icon-btn active" title="管理面板" onClick={() => useAdminStore.getState().setShowPanel(true)}><ShieldCheck /></button>}
             <SettingsPanel />
-            <button
-              onClick={handleLeaveRoom}
-              disabled={isConnectionRestoring}
-              title="离开频道"
-              className="semantic-red-button disabled:opacity-50 disabled:cursor-not-allowed p-3 sm:p-2 rounded-lg transition-all"
-            >
-              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
-              </svg>
-            </button>
+            <button onClick={handleLeaveRoom} disabled={isConnectionRestoring} title="离开频道" className="icon-btn danger"><LogOut /></button>
           </div>
           <div ref={actionsRef} className="sm:hidden shrink-0">
-            <button type="button" aria-expanded={showMobileActions} onClick={() => setShowMobileActions((value) => !value)} className="rounded-lg bg-white/5 p-2 text-gray-400 transition-colors hover:bg-white/10 hover:text-white" title="频道菜单">
-              <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" /></svg>
+            <button type="button" aria-expanded={showMobileActions} onClick={() => setShowMobileActions((value) => !value)} className="icon-btn" title="频道菜单">
+              <Ellipsis />
             </button>
             {showMobileActions && <div className="glass-panel absolute right-0 top-11 z-50 flex min-w-36 flex-col gap-1 p-2">
               {isCreator && <button onClick={() => { setShowEditModal(true); setShowMobileActions(false); }} className="rounded px-3 py-2 text-left text-sm text-gray-300 hover:bg-white/5">编辑频道</button>}
               <button onClick={() => { setShowShareModal(true); setShowMobileActions(false); }} className="rounded px-3 py-2 text-left text-sm text-gray-300 hover:bg-white/5">分享频道</button>
               {installSupported && !isInstalled && <button onClick={() => { installApp(); setShowMobileActions(false); }} className="rounded px-3 py-2 text-left text-sm text-gray-300 hover:bg-white/5">安装到桌面</button>}
+              {isAdmin && <button onClick={() => { setShowMobileActions(false); useAdminStore.getState().setShowPanel(true); }} className="rounded px-3 py-2 text-left text-sm text-gray-300 hover:bg-white/5">管理面板</button>}
               <div><SettingsPanel textTrigger /></div>
               <button onClick={() => { setShowMobileActions(false); handleLeaveRoom(); }} disabled={isConnectionRestoring} className="theme-exit-action rounded px-3 py-2 text-left text-sm hover:bg-red-500/10">退出频道</button>
             </div>}
@@ -602,11 +590,11 @@ export const RoomPanel: React.FC = () => {
             <button type="button" aria-haspopup="dialog" onClick={() => setDiagnosing(true)} className="order-first sm:order-none flex min-h-6 rounded-lg hover:bg-white/5 w-full sm:w-auto items-center gap-2 px-1 text-[11px] text-gray-400 tabular-nums"
               title="查看 WebRTC 通话质量诊断">
               <span className="sr-only">通话质量诊断</span>
-              <span>质量 <span className="text-gray-300">{audioQuality.quality}</span></span>
+              <Signal size={16} className="text-primary-400" aria-hidden /><span>{audioQuality.quality}</span>
               <span>丢包 {audioQuality.quality === '检测中' ? '—' : audioQuality.loss.toFixed(1) + '%'}</span>
               <span>{audioQuality.rtt ? Math.round(audioQuality.rtt) + 'ms' : '—'}</span>
               <span>{Math.round(audioQuality.bitrate / 1000)}kbps</span>
-              <span aria-hidden="true">›</span>
+              <ChevronRight size={13} aria-hidden />
               {callSessionActive && <span className="ml-auto sm:hidden font-mono">{fmt(duration)}</span>}
             </button>
           )}
@@ -630,10 +618,9 @@ export const RoomPanel: React.FC = () => {
             </button>
           ) : isVoiceConnected ? (
             <button
-              onClick={handleVoiceDisconnect}
-              className="semantic-red-button text-sm font-medium px-5 py-2.5 rounded-xl transition-all active:scale-95"
-            >
-              断开语音
+              onClick={handleVoiceDisconnect} title="断开语音" aria-label="断开语音"
+              className="semantic-red-button inline-flex items-center justify-center gap-2 text-sm font-medium px-4 py-2.5 rounded-xl">
+              <PhoneOff size={18} aria-hidden /><span className="hidden sm:inline">断开语音</span>
             </button>
           ) : (
             <button
@@ -641,7 +628,7 @@ export const RoomPanel: React.FC = () => {
               disabled={connecting || preflightRunning}
               className="semantic-green-button disabled:from-gray-700 disabled:to-gray-700 disabled:text-gray-500 text-sm font-medium px-5 py-2.5 rounded-xl transition-all active:scale-95"
             >
-              {preflightRunning ? '正在检查' : connecting ? '正在连接' : '加入语音'}
+              <Headphones size={17} className="hidden sm:inline mr-2" aria-hidden />{preflightRunning ? '正在检查' : connecting ? '正在连接' : '加入语音'}
             </button>
           )}
         </div>
@@ -665,11 +652,11 @@ export const RoomPanel: React.FC = () => {
           </div>
         )}
 
-        <div className="glass-panel px-3 py-5 sm:px-5">
+        <div className="room-members glass-panel px-3 py-5 sm:px-5">
           <UserGrid />
           {isVoiceConnected && (
             <div className="mt-4 flex items-center justify-between gap-3 border-t border-gray-700/40 pt-3">
-              <span className="shrink-0 text-xs text-gray-500">快速互动</span>
+              <span className="text-gray-400" data-tip="发送表情"><Smile size={20} aria-hidden /></span>
               <div className="grid grid-cols-4 min-[420px]:grid-cols-8 gap-1" role="group" aria-label="发送表情">
                 {['👍', '👏', '❤️', '😂', '🎉', '🤔', '👋', '🔥'].map((emoji) => (
                   <button

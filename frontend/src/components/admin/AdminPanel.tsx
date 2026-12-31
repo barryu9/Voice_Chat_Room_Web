@@ -1,3 +1,6 @@
+import { ArrowDown, ArrowUp, Pencil, Plus, Trash2, UsersRound, Radio, Megaphone, Ban, Settings2, Clock3, Activity, Flag, ShieldCheck, X, Save } from 'lucide-react';
+import { SecurityPanel } from './SecurityPanel';
+import { ReportsPanel } from './ReportsPanel';
 import { preferences } from '../../utils/preferences';
 import React, { useState, useEffect, useRef } from 'react';
 import { useRoomStore } from '../../stores/roomStore';
@@ -85,21 +88,6 @@ const UserChannelSettingsPanel: React.FC = () => {
 
   React.useEffect(() => {
     getSocket()?.emit('admin:config-getall');
-    const handler = (data: any) => {
-      if (data.config) {
-        useAdminStore.getState().setConfig({
-          ...useAdminStore.getState().config,
-          userChannelMaxPerDevice: data.config['config:user_channel_max_per_device'] ?? 1,
-          userChannelMaxUsers: data.config['config:user_channel_max_users'] ?? 10,
-          userChannelAllowedBitrates: data.config['config:user_channel_allowed_bitrates'] ?? '48',
-          userChannelAutoDelete: data.config['config:user_channel_auto_delete'] ?? 10,
-          userChannelMaxNameLen: data.config['config:user_channel_max_name_len'] ?? 6,
-          userChannelEnabled: !!data.config['config:user_channel_enabled'],
-        });
-      }
-    };
-    getSocket()?.on('admin:config-list', handler);
-    return () => { getSocket()?.off('admin:config-list', handler); };
   }, []);
 
   const save = (key: string, value: any, msg: string) => {
@@ -107,7 +95,7 @@ const UserChannelSettingsPanel: React.FC = () => {
   };
 
   return (
-        <div className="space-y-4">
+    <div className="space-y-4">
       <div className="glass-card p-4 flex items-center justify-between">
         <div>
           <p className="text-sm text-white">临时频道功能</p>
@@ -179,27 +167,49 @@ const UserChannelSettingsPanel: React.FC = () => {
   );
 };
 
+const ChatSettings = () => {
+  const { chatEnabled, chatInterval, chatLinks } = useAdminStore(s => s.config);
+  const [closing, setClosing] = useState(false);
+  const [seconds, setSeconds] = useState(String(chatInterval));
+  useEffect(() => { setSeconds(String(chatInterval)); }, [chatInterval]);
+  const toggle = (value: boolean) => {
+    setClosing(false);
+    void saveSettingAck('config:chat_enabled', value, value ? '已开启文字聊天' : '已关闭文字聊天');
+  };
+  return <div className="glass-card p-4 space-y-3 text-sm text-white">
+    <div className="flex items-center justify-between">
+      临时文字聊天
+      <Switch label="临时文字聊天" checked={chatEnabled} onChange={v => v ? toggle(true) : setClosing(true)} />
+    </div>
+    {closing && chatEnabled && <div className="space-y-2">
+      <p className="text-yellow-400 text-xs">关闭将立即清空所有频道的消息和举报记录。</p>
+      <div className="flex gap-2">
+        <button className="ui-action" onClick={() => setClosing(false)}>取消</button>
+        <button className="ui-action primary" onClick={() => toggle(false)}>确认关闭聊天</button>
+      </div>
+    </div>}
+    {chatEnabled && <>
+      <div className="flex items-center justify-between gap-2">
+        允许聊天链接
+        <Switch label="允许聊天链接" checked={chatLinks} onChange={v => void saveSettingAck('config:chat_links', v, '聊天链接设置已更新')} />
+      </div>
+      <form className="flex items-center gap-2" onSubmit={e => {
+        e.preventDefault();
+        void saveSettingAck('config:chat_interval', Number(seconds), '发言间隔已更新');
+      }}>
+        <label className="flex-1" htmlFor="chat-interval">发言间隔（秒）</label>
+        <input id="chat-interval" className="ui-input max-w-20" value={seconds} required min={1} max={60} type="number" onChange={e => setSeconds(e.target.value)} />
+        <button className="icon-btn" type="submit" title="保存发言间隔" aria-label="保存发言间隔"><Save /></button>
+      </form>
+    </>}
+  </div>;
+};
+
 const SettingsPanel: React.FC = () => {
   const config = useAdminStore((s) => s.config);
 
   React.useEffect(() => {
     getSocket()?.emit('admin:config-getall');
-    const handler = (data: any) => {
-      if (data.config) {
-        useAdminStore.getState().setConfig({
-          ...useAdminStore.getState().config,
-          multiLogin: !!data.config['config:multi_login'],
-          banDuration: data.config['config:ban_duration'] ?? 1440,
-          muteDuration: data.config['config:mute_duration'] ?? 60,
-          kickDuration: data.config['config:kick_duration'] ?? 60,
-          pwdCooldown: data.config['config:pwd_retry_cooldown'] ?? 5,
-          randomDeviceId: !!data.config['config:random_device_id'],
-          voiceChangerEnabled: !!data.config['config:voice_changer_enabled'],
-        });
-      }
-    };
-    getSocket()?.on('admin:config-list', handler);
-    return () => { getSocket()?.off('admin:config-list', handler); };
   }, []);
 
   const save = (key: string, value: any, msg: string) => {
@@ -208,6 +218,7 @@ const SettingsPanel: React.FC = () => {
 
   return (
     <div className="space-y-4">
+      <ChatSettings />
       <div className="glass-card p-4 flex items-center justify-between">
         <div>
           <p className="text-sm text-white">同设备多开</p>
@@ -285,6 +296,11 @@ const SettingsPanel: React.FC = () => {
   );
 };
 
+const tabs = [
+  ['channels', '频道管理', Radio], ['announcement', '公告设置', Megaphone], ['bans', '封禁列表', Ban], ['reports', '举报处理', Flag],
+  ['settings', '系统设置', Settings2], ['userchannels', '临时频道', Clock3], ['diagnostics', '诊断', Activity], ['security', '账号安全', ShieldCheck],
+] as const;
+
 export const AdminPanel: React.FC = () => {
   const showPanel = useAdminStore((s) => s.showPanel);
   const setShowPanel = useAdminStore((s) => s.setShowPanel);
@@ -294,7 +310,7 @@ export const AdminPanel: React.FC = () => {
   const [reordering, setReordering] = useState(false);
   const siteName = useRoomStore((s) => s.siteName);
 
-  const [tab, setTab] = useState<'channels' | 'announcement' | 'bans' | 'settings' | 'userchannels' | 'diagnostics'>('channels');
+  const [tab, setTab] = useState<typeof tabs[number][0]>('channels');
   const [newName, setNewName] = useState('');
   const [newRoomId, setNewRoomId] = useState('');
   const [newMax, setNewMax] = useState(20);
@@ -491,25 +507,16 @@ export const AdminPanel: React.FC = () => {
           <h2 id="admin-panel-title" className="theme-admin-title text-xl font-bold">管理面板</h2>
           <button
             onClick={() => setShowPanel(false)}
-            aria-label="关闭管理面板" className="h-9 w-9 rounded-lg text-gray-400 hover:text-white text-xl leading-none transition-colors"
-          >
-            &times;
+            aria-label="关闭管理面板" title="关闭管理面板" className="icon-btn">
+            <X />
           </button>
         </div>
 
         {/* Tabs */}
-        <div role="group" aria-label="管理栏目" className="grid grid-cols-3 sm:grid-cols-6 border-b border-gray-700/50 px-2 sm:px-5 shrink-0">
-          {(['channels', 'announcement', 'bans', 'settings', 'userchannels', 'diagnostics'] as const).map((t) => (
-            <button
-              key={t} aria-pressed={tab === t}
-              onClick={() => setTab(t)}
-              className={`whitespace-nowrap px-1 py-2.5 text-sm transition-colors ${
-                tab === t
-                  ? 'text-primary-400 border-b-2 border-primary-400'
-                  : 'text-gray-500 hover:text-gray-300'
-              }`}
-            >
-              {t === 'channels' ? '频道管理' : t === 'announcement' ? '公告设置' : t === 'bans' ? '封禁列表' : t === 'settings' ? '系统设置' : t === 'userchannels' ? '临时频道' : '诊断'}
+        <div role="group" aria-label="管理栏目" className="admin-tabs grid grid-cols-4 sm:grid-cols-8 shrink-0">
+          {tabs.map(([id, name, Icon]) => (
+            <button key={id} title={name} aria-pressed={tab === id} onClick={() => setTab(id)}>
+              <Icon aria-hidden size={18} />{name}
             </button>
           ))}
         </div>
@@ -521,9 +528,9 @@ export const AdminPanel: React.FC = () => {
               {/* Create button */}
               <button
                 onClick={() => { setShowCreate(true); setCreateError(''); }}
-                className="bg-primary-600 hover:bg-primary-500 text-white text-sm px-4 py-2 rounded-lg transition-all"
+                className="ui-action primary" aria-label="+ 新建频道" title="新建频道"
               >
-                + 新建频道
+                <Plus />新建频道
               </button>
 
               {/* List */}
@@ -618,20 +625,20 @@ export const AdminPanel: React.FC = () => {
                     </div>
                   ) : (
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm text-gray-400">上限: {ch.maxUsers}</span>
+                      <span className="text-sm text-gray-400 flex gap-1 items-center" data-tip="人数上限"><UsersRound size={16} aria-hidden />{ch.maxUsers}</span>
                       <span className="text-xs text-gray-500">{getAudioQualityLabel(ch.audioBitrate ?? 32)}</span>
                       <div className="basis-full sm:basis-0 sm:flex-1" />
                       <div className="flex gap-1 mr-auto sm:mr-0">
-                        <button type="button" className="w-7 h-7 rounded text-gray-400 disabled:opacity-40"
+                        <button type="button" className="icon-btn small"
                           disabled={reordering || index === 0} aria-label={`上移${ch.name}`} title="上移"
-                          onClick={() => moveChannel(index, index - 1)}>↑</button>
-                        <button type="button" className="w-7 h-7 rounded text-gray-400 disabled:opacity-40"
+                          onClick={() => moveChannel(index, index - 1)}><ArrowUp /></button>
+                        <button type="button" className="icon-btn small"
                           disabled={reordering || index === fixedChannels.length - 1} aria-label={`下移${ch.name}`} title="下移"
-                          onClick={() => moveChannel(index, index + 1)}>↓</button>
+                          onClick={() => moveChannel(index, index + 1)}><ArrowDown /></button>
                       </div>
-                      <button onClick={() => { setEditRoomId(ch.roomId); setEditNewRoomId(ch.roomId); setEditName(ch.name); setEditMax(ch.maxUsers); setEditAudioBitrate(ch.audioBitrate ?? 32); setEditPassword(ch.hasPassword ? '••••••' : ''); editPwdTouched.current = false; setEditVoiceChangerEnabled(ch.voiceChangerEnabled ?? true); setEditError(''); }} className="min-h-7 px-1 text-sm text-primary-400 hover:text-primary-300">编辑</button>
+                      <button onClick={() => { setEditRoomId(ch.roomId); setEditNewRoomId(ch.roomId); setEditName(ch.name); setEditMax(ch.maxUsers); setEditAudioBitrate(ch.audioBitrate ?? 32); setEditPassword(ch.hasPassword ? '••••••' : ''); editPwdTouched.current = false; setEditVoiceChangerEnabled(ch.voiceChangerEnabled ?? true); setEditError(''); }} className="icon-btn small" title={'编辑 ' + ch.name} aria-label="编辑"><Pencil /></button>
                       {!ch.isDefault && (
-                        <button onClick={() => handleDelete(ch.roomId)} className="min-h-7 px-1 text-sm text-red-400 hover:text-red-300">删除</button>
+                        <button onClick={() => handleDelete(ch.roomId)} className="icon-btn small danger" title={'删除 ' + ch.name} aria-label="删除"><Trash2 /></button>
                       )}
                     </div>
                   )}
@@ -716,6 +723,8 @@ export const AdminPanel: React.FC = () => {
             </>
           )}
 
+          {tab === 'reports' && <ReportsPanel />}
+          {tab === 'security' && <SecurityPanel />}
           {tab === 'settings' && <SettingsPanel />}
 
            {tab === 'userchannels' && <UserChannelSettingsPanel />}

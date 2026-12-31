@@ -7,6 +7,7 @@ interface DiagnosticsData {
   uptimeSeconds: number;
   memory: { rss: number; heapUsed: number; heapTotal: number };
   socketCount: number;
+  limitedRequests: number;
   workerPid: number | null;
   workerResponseMs: number | null;
   protocols?: { udp: number; tcp: number; pending: number };
@@ -67,6 +68,7 @@ export const DiagnosticsPanel: React.FC = () => {
           ].map(([label, value]) => <div key={String(label)} className="glass-card p-3"><p className="text-xs text-gray-500">{label}</p><p className="text-lg text-white font-semibold mt-1">{value}</p></div>)}
         </div>
         <div className="glass-card p-4 grid grid-cols-2 gap-3 text-sm">
+          <p className="text-gray-400 col-span-2">已限流请求 <span className="text-white ml-1">{data.limitedRequests}</span></p>
           <p className="text-gray-400">运行时长 <span className="text-white ml-1">{formatDuration(data.uptimeSeconds)}</span></p>
           <p className="text-gray-400">Mediasoup Worker <span className="text-white ml-1">{data.workerPid ?? '未就绪'}</span></p>
           <p className="text-gray-400">媒体进程响应 <span className={data.workerResponseMs == null ? 'text-yellow-400' : 'text-white'}>

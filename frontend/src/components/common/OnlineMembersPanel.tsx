@@ -1,3 +1,4 @@
+import { Ban, ShieldCheck, UsersRound, X } from 'lucide-react';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRoomStore } from '../../stores/roomStore';
 import { useUserStore } from '../../stores/userStore';
@@ -21,7 +22,7 @@ export const MobileMembersButton: React.FC = () => {
   const setMobileOpen = useRoomStore(s => s.setMobileMembersOpen);
   return (
     <button type="button" aria-expanded={mobileOpen} onClick={() => setMobileOpen(true)} className="flex h-9 ml-auto shrink-0 items-center justify-center gap-1 rounded-lg bg-white/5 px-2 text-gray-400 hover:text-primary-300 lg:hidden" title="在线成员">
-      <svg className="h-[19px] w-[19px] shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="8" r="3.2" /><circle cx="5.5" cy="10" r="2.4" opacity=".7" /><circle cx="18.5" cy="10" r="2.4" opacity=".7" /><path d="M6.4 20c.35-3.35 2.55-5.45 5.6-5.45s5.25 2.1 5.6 5.45H6.4z" /><path d="M1.4 19.5c.2-2.2 1.6-3.8 3.85-3.8.8 0 1.5.2 2.1.55A7.1 7.1 0 006.2 20H1.4z" opacity=".7" /><path d="M22.6 19.5c-.2-2.2-1.6-3.8-3.85-3.8-.8 0-1.5.2-2.1.55.7.95 1.05 2.2 1.15 3.75h4.8z" opacity=".7" /></svg>
+      <UsersRound size={18} aria-hidden />
       <span className="sr-only">查看在线成员</span>
       <span className="text-xs tabular-nums">{count}</span>
     </button>
@@ -86,18 +87,18 @@ export const OnlineMembersPanel: React.FC = () => {
           const code = codes.get(user.userId);
           const label = memberLabel(user, code);
           return (
-            <div key={user.userId} className={`rounded-lg px-2 py-2 ${isSelf ? 'bg-primary-500/10' : 'hover:bg-white/5'}`}>
+            <div key={user.userId} className={`member-row rounded-lg px-2 py-2 ${isSelf ? 'bg-primary-500/10' : 'hover:bg-white/5'}`}>
               <div className="flex min-w-0 items-center gap-2">
                 <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${user.inVoice ? 'bg-green-400' : 'bg-gray-500'}`} />
-                <span className="min-w-0 flex-1 break-all text-sm lg:text-xs font-medium text-white">
+                <span className="min-w-0 flex-1 break-all text-sm font-medium text-white">
                   {user.nickname}{isSelf ? '（你）' : ''}
                   {code && <span className="ml-1 text-gray-400">#{code}</span>}
                 </span>
-                {user.isAdmin && <span className="shrink-0 rounded bg-primary-500/20 px-1 py-0.5 text-xs text-primary-300">管理员</span>}
+                {user.isAdmin && <span className="shrink-0 text-primary-300" aria-label="管理员" role="img" data-tip="管理员"><ShieldCheck size={16} /></span>}
                 {isAdmin && !isSelf && !user.isAdmin && (
                   <button type="button" onClick={() => setBanTarget(user)}
-                    className="min-h-8 shrink-0 text-xs text-red-400 transition-colors hover:text-red-300"
-                    title={'封禁 ' + label} aria-label={'封禁 ' + label}>封禁</button>
+                    className="icon-btn small danger"
+                    title={'封禁 ' + label} aria-label={'封禁 ' + label}><Ban aria-hidden /></button>
                 )}
               </div>
               <p className="ml-4 mt-1 break-all text-xs text-gray-500">{getStatus(user, channelNames)}</p>
@@ -136,7 +137,7 @@ export const OnlineMembersPanel: React.FC = () => {
       </button>
       <aside className={`fixed bottom-0 left-0 top-0 z-20 hidden w-64 flex-col border-r border-[var(--border)] bg-[var(--bg-panel)] p-4 shadow-2xl backdrop-blur-xl transition-transform duration-200 lg:flex ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}`} aria-label="在线成员" style={{ visibility: sidebarOpen ? 'visible' : 'hidden' }}>
         <div className="mb-2 flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-white">在线成员</h2>
+          <h2 className="text-sm font-semibold text-white"><UsersRound size={17} aria-hidden className="inline mr-2 text-primary-400" />在线成员</h2>
           <span className="rounded-full bg-primary-500/15 px-2 py-0.5 text-[10px] text-primary-300">{orderedUsers.length}</span>
         </div>
         <div className="min-h-0 space-y-3 overflow-y-auto pr-1">
@@ -146,7 +147,7 @@ export const OnlineMembersPanel: React.FC = () => {
 
       {mobileOpen && <div className="fixed inset-0 z-[60] bg-black/40 backdrop-blur-sm lg:hidden" onClick={() => setMobileOpen(false)}>
         <div ref={drawerRef} role="dialog" aria-modal="true" tabIndex={-1} className="absolute bottom-0 left-0 top-0 w-72 border-r border-[var(--border)] bg-[var(--bg-panel)] p-4 shadow-2xl backdrop-blur-xl animate-in slide-in-from-left-2" onClick={(event) => event.stopPropagation()} aria-label="在线成员">
-          <div className="mb-3 flex items-center justify-between"><h2 className="text-base font-semibold text-white">在线成员</h2><button type="button" aria-label="关闭在线成员" onClick={() => setMobileOpen(false)} className="p-2 text-gray-400">✕</button></div>
+          <div className="mb-3 flex items-center justify-between"><h2 className="text-base font-semibold text-white"><UsersRound size={17} aria-hidden className="inline mr-2 text-primary-400" />在线成员</h2><button type="button" aria-label="关闭在线成员" onClick={() => setMobileOpen(false)} className="p-2 text-gray-400" title="关闭在线成员"><X size={18} /></button></div>
           <div className="max-h-[calc(100dvh-5rem)] space-y-3 overflow-y-auto">
             {groups}
           </div>

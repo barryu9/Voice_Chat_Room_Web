@@ -1,3 +1,5 @@
+import { UsersRound } from 'lucide-react';
+import { useAdminStore } from '../../stores/adminStore';
 import { RoomChat } from './RoomChat';
 import React from 'react';
 import { useRoomStore } from '../../stores/roomStore';
@@ -6,6 +8,7 @@ import { memberCodes } from '../../utils/memberNames';
 import { UserCard } from './UserCard';
 
 export const UserGrid: React.FC = React.memo(() => {
+  const chatEnabled = useAdminStore(s => s.config.chatEnabled);
   const roomId = useUserStore(s => s.currentRoom);
   const roomUsers = useRoomStore((s) => s.roomUsers);
   const userCount = useRoomStore((s) => s.userCount);
@@ -22,10 +25,10 @@ export const UserGrid: React.FC = React.memo(() => {
   return (
     <div>
       <div className="flex items-center justify-between mb-3">
-        <h3 className="text-sm font-medium text-gray-400">
-          语音成员 <span className="text-primary-400">{userCount}</span>
+        <h3 className="channel-section">
+          <UsersRound aria-hidden />语音成员 <span className="text-primary-400">{userCount}</span>
         </h3>
-        {roomId && <RoomChat key={roomId} roomId={roomId} />}
+        {roomId && chatEnabled && <RoomChat key={roomId} roomId={roomId} />}
       </div>
       <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
         {users.map((u) => (

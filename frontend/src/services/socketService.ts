@@ -1,3 +1,4 @@
+import { showToast } from '../components/common/Toast';
 import { preferences } from '../utils/preferences';
 import { io, Socket } from 'socket.io-client';
 import { useRoomStore } from '../stores/roomStore';
@@ -198,7 +199,7 @@ function registerListeners() {
   socket.on(EVENTS.SERVER.LOGIN_SUCCESS, (data) => {
     recoveryToken = data.recoveryToken;
     socket?.emit('user:channel-config');
-    useAdminStore.getState().setAdmin(!!data.isAdmin);
+    useAdminStore.getState().setAdmin(!!data.isAdmin, data.adminProfile);
     useUserStore.getState().setLogin(data.userId, data.nickname, data.deviceId);
     useRoomStore.getState().setChannels(data.rooms || []);
     // Only the local session can request a microphone restart. A previous
@@ -436,7 +437,16 @@ function registerListeners() {
   });
 
   socket.on(EVENTS.SERVER.ADMIN_AUTH_RESULT, (data) => {
-    useAdminStore.getState().setAdmin(!!data.success);
+    if (data.success) useAdminStore.getState().setAdmin(true, data.profile);
+  });
+
+  socket.on('admin:report-created', () => {
+    if (useAdminStore.getState().isAdmin) showToast('有新举报，请在管理面板查看', 'info');
+  });
+
+  socket.on('admin:session-ended', () => {
+    useAdminStore.getState().setAdmin(false);
+    showToast('管理会话已结束', 'info');
   });
 
   socket.on(EVENTS.SERVER.ADMIN_BANLIST, (data) => {
@@ -509,10 +519,18 @@ function registerListeners() {
     useAdminStore.getState().setKickedList(data.kicked || []);
   });
 
+  socket.on('config:chat-updated', (policy: import('../stores/adminStore').ChatPolicy) => {
+    const admin = useAdminStore.getState();
+    admin.setConfig({ ...admin.config, ...policy });
+  });
+
   socket.on('user:channel-config', (config) => {
     const admin = useAdminStore.getState();
     admin.setConfig({
       ...admin.config,
+      chatEnabled: config.chatEnabled !== false,
+      chatLinks: config.chatLinks !== false,
+      chatInterval: config.chatInterval ?? 2,
       userChannelEnabled: config.enabled !== false,
       userChannelMaxNameLen: config.maxNameLen ?? 6,
       userChannelMaxUsers: config.maxUsers ?? 10,
@@ -526,6 +544,9 @@ function registerListeners() {
     if (data.config) {
       useAdminStore.getState().setConfig({
         ...useAdminStore.getState().config,
+        chatEnabled: data.config['config:chat_enabled'] !== false,
+        chatLinks: data.config['config:chat_links'] !== false,
+        chatInterval: data.config['config:chat_interval'] ?? 2,
         multiLogin: !!data.config['config:multi_login'],
         banDuration: data.config['config:ban_duration'] ?? 1440,
         muteDuration: data.config['config:mute_duration'] ?? 60,

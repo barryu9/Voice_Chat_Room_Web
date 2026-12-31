@@ -1,3 +1,4 @@
+import { CirclePlay } from 'lucide-react';
 import React from 'react';
 import { useVoiceChangerStore } from '../../stores/voiceChangerStore';
 import { Switch } from '../common/Switch';
@@ -26,9 +27,8 @@ export const VoiceChangerControls: React.FC<Props> = ({ onToggle, onPresetChange
           变声器
           <button
             onClick={(e) => { e.stopPropagation(); if (!transiting) onPreview(); }}
-            disabled={transiting} className="min-h-7 text-gray-500 hover:text-primary-400 transition-colors ml-0.5"
-          >
-            （预览变声效果）
+            disabled={transiting} className="icon-btn small align-middle ml-1" title="预览变声效果" aria-label="预览变声效果">
+            <CirclePlay />
           </button>
         </span>
         <Switch label="变声器" checked={enabled} disabled={transiting} onChange={onToggle} />

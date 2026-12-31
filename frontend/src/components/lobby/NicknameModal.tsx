@@ -1,3 +1,5 @@
+import { ArrowRight, LoaderCircle, Shield, SlidersHorizontal, UserRound, Wifi, WifiOff } from 'lucide-react';
+import { BrandMark, SoundContours } from '../common/BrandMark';
 import React, { useCallback, useState, useEffect } from 'react';
 import { useUserStore, ConnectionState } from '../../stores/userStore';
 import { useRoomStore } from '../../stores/roomStore';
@@ -11,12 +13,12 @@ import { containsBlockedWord } from '../../utils/blockedWords';
 import { TechBackground } from '../common/TechBackground';
 import { PreferencesModal } from '../common/SettingsPanel';
 
-const connectionStatusConfig: Record<ConnectionState, { text: string; color: string; icon: string }> = {
-  connecting:   { text: '正在连接服务器...',       color: 'text-yellow-400', icon: '⟳' },
-  connected:    { text: '服务器已连接',            color: 'text-green-400',  icon: '●' },
-  disconnected: { text: '连接已断开，等待重连...', color: 'text-orange-400', icon: '◉' },
-  reconnecting: { text: '正在重连...',             color: 'text-yellow-400', icon: '⟳' },
-  failed:       { text: '无法连接服务器，请检查网络', color: 'text-red-400',   icon: '✕' },
+const connectionStatusConfig: Record<ConnectionState, { text: string; color: string }> = {
+  connecting:   { text: '正在连接服务器...',       color: 'text-yellow-400' },
+  connected:    { text: '服务器已连接',            color: 'text-green-400' },
+  disconnected: { text: '连接已断开，等待重连...', color: 'text-orange-400' },
+  reconnecting: { text: '正在重连...',             color: 'text-yellow-400' },
+  failed:       { text: '无法连接服务器，请检查网络', color: 'text-red-400' },
 };
 
 export const NicknameModal: React.FC = () => {
@@ -39,7 +41,7 @@ export const NicknameModal: React.FC = () => {
   // Priority: login error > banned > connection failed
   const statusText = isLoginError ? error : cfg.text;
   const statusColor = isLoginError ? 'text-red-400' : cfg.color;
-  const statusIcon = isLoginError ? '✕' : cfg.icon;
+  const Status = isLoginError ? WifiOff : connectionState === 'connected' ? Wifi : connectionState === 'failed' ? WifiOff : LoaderCircle;
 
   useEffect(() => {
     removeLegacyCookie();
@@ -90,27 +92,30 @@ export const NicknameModal: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 z-[60] flex overflow-y-auto py-4">
+    <div className="welcome fixed inset-0 z-[60] flex overflow-y-auto py-4">
       <TechBackground />
+      <SoundContours />
 
       <div className="relative w-full max-w-md m-auto px-4">
-        <div className="glass-panel p-5 sm:p-8 animate-in zoom-in-95 fade-in duration-300">
-          <h1 className="theme-brand-title text-center break-words mb-2 text-2xl bg-gradient-to-r from-primary-400 to-primary-600 bg-clip-text text-transparent font-semibold">
-            {siteName}
-          </h1>
-          <label htmlFor="guest-nickname" className="block text-gray-500 text-center mb-4 text-sm">免注册，输入昵称即可进入</label>
-
+        <div className="welcome-panel glass-panel p-5 sm:p-8">
+          <div className="flex justify-between items-center text-sm mb-6">
+            <BrandMark />
+            <button type="button" title="偏好设置" aria-label="偏好设置" className="icon-btn" onClick={() => setShowPreferences(true)}><SlidersHorizontal /></button>
+          </div>
+          <h1 className="break-words mb-1 text-2xl sm:text-3xl text-white font-bold">{siteName}</h1>
+          <label htmlFor="guest-nickname" className="block text-gray-400 mb-6 text-sm">免注册，用昵称加入语音</label>
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <input
+              <div className="relative">
+                <UserRound size={19} aria-hidden className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
+                <input
                 id="guest-nickname" type="text" autoComplete={remember ? "nickname" : "off"}
                 value={nickname} disabled={loading}
                 onChange={(e) => { setNickname(e.target.value); setError(''); }}
                 placeholder="输入你的昵称..."
                 maxLength={16}
-                className="w-full bg-gray-800/60 border border-gray-600/50 rounded-xl px-4 py-3 text-white placeholder-gray-500 focus:outline-none focus:border-primary-500 focus:ring-1 focus:ring-primary-500/50 transition-all"
-                autoFocus
-              />
+                className="ui-input guest-input" autoFocus />
+              </div>
               {error && !isLoginError && (
                 <p role="alert" className="text-red-400 text-xs mt-1.5">{error}</p>
               )}
@@ -124,7 +129,7 @@ export const NicknameModal: React.FC = () => {
 
             <div role="status" className={`flex items-center gap-2 text-xs ${statusColor} justify-center`}>
               <span className={connectionState === 'reconnecting' || connectionState === 'connecting' ? 'animate-spin inline-block' : ''}>
-                {statusIcon}
+                <Status size={15} aria-hidden />
               </span>
               <span>
                 {connectionState === 'reconnecting' && reconnectAttempt > 0 && !isLoginError
@@ -148,22 +153,14 @@ export const NicknameModal: React.FC = () => {
                   : connectionState !== 'connected'
                     ? '等待连接...'
                     : isLoginError ? '重新登录' : '进入聊天室'}
+                <ArrowRight size={18} className="inline ml-2" aria-hidden />
               </button>
             )}
           </form>
-          <p className="text-xs text-gray-500 mt-4 leading-relaxed">
-            昵称可重复。进入时读取设备标识，用于限制多开和处理封禁。仅在加入语音或主动测试时使用麦克风。
-          </p>
-        </div>
-
-        <div className="mt-3 flex justify-center">
-          <button
-            type="button"
-            onClick={() => setShowPreferences(true)}
-            className="min-h-9 px-2 text-sm text-primary-400 transition-colors hover:text-primary-300"
-          >
-            偏好设置
-          </button>
+          <details className="privacy-note text-xs text-gray-400">
+            <summary><Shield size={15} aria-hidden />使用设备标识防滥用 · 隐私说明</summary>
+            <p className="mt-2 leading-5">昵称可重复。进入时读取设备标识，用于限制多开和处理封禁。仅在加入语音或主动测试时使用麦克风。举报的消息可由管理员查看。</p>
+          </details>
         </div>
 
         {(loginFooter || version) && (

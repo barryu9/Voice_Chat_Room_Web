@@ -1,3 +1,4 @@
+import { Ellipsis, MicOff, ShieldCheck, Star } from 'lucide-react';
 import React, { useState, useEffect, useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { memberLabel as labelForMember } from '../../utils/memberNames';
@@ -117,7 +118,7 @@ export const UserCard: React.FC<UserCardProps> = React.memo(({ user, code }) => 
 
   return (
     <div
-      className={`glass-card min-w-0 px-2 pt-4 pb-3 sm:px-2.5 flex flex-col items-center gap-2 relative transition-all duration-300 group/hover ${
+      className={`glass-card speaker-tile min-w-0 px-2 pt-5 pb-3 sm:px-2.5 flex flex-col items-center gap-2 relative transition-all duration-300 group/hover ${
         isSelf ? 'ring-1 ring-primary-500/30' : ''
       } ${isReconnecting ? 'opacity-75 ring-1 ring-yellow-500/30' : ''}`}
       role="group" aria-label={isSelf ? memberLabel + '（我）' : memberLabel}
@@ -127,7 +128,7 @@ export const UserCard: React.FC<UserCardProps> = React.memo(({ user, code }) => 
       {!isSelf && <button type="button" className={`absolute top-0 left-0 w-8 h-8 text-lg rounded-lg hover:bg-white/5 ${priority ? 'text-yellow-400' : 'text-gray-400 hover:text-white'}`}
         title={priority ? '取消重点收听' : '重点收听 · 对方说话时仅在本机调低其他人'}
         aria-label={'重点收听 ' + memberLabel} aria-pressed={priority} onClick={() => togglePriority(user.userId)}>
-        <span aria-hidden="true">{priority ? '★' : '☆'}</span>
+        <Star aria-hidden size={17} fill={priority ? 'currentColor' : 'none'} className="mx-auto" />
       </button>}
       {/* Avatar */}
       <div className="relative">
@@ -147,7 +148,7 @@ export const UserCard: React.FC<UserCardProps> = React.memo(({ user, code }) => 
         </div>
         <SpeakingIndicator isSpeaking={isSpeaking} level={speakingLevel} />
         {isSpeaking && (
-          <span className="theme-speaking-badge absolute -right-1 -bottom-1" role="img" aria-label="正在说话">
+          <span className="theme-speaking-badge absolute -right-1 -bottom-1" role="img" aria-label="正在说话" data-tip="正在说话">
             <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M5 9.5v5h3.5L13 18V6L8.5 9.5H5z" />
               <path strokeLinecap="round" strokeLinejoin="round" d="M16 9a4 4 0 010 6" />
@@ -163,10 +164,10 @@ export const UserCard: React.FC<UserCardProps> = React.memo(({ user, code }) => 
           {isSelf && <span className="text-gray-500 text-xs ml-1">(我)</span>}
         </p>
         {code && <p className="break-all text-xs text-gray-400">同名 · #{code}</p>}
-        {isAdminTarget && <p className="text-xs font-medium text-primary-400">管理员</p>}
+        {isAdminTarget && <span className="inline-block align-middle text-primary-400 mx-1" role="img" data-tip="管理员" aria-label="管理员"><ShieldCheck size={16} /></span>}
         {isReconnecting && <p className="text-xs text-yellow-400">正在重连</p>}
         {isMuted && <p className="text-xs text-red-400">已被你静音</p>}
-        {user.micMuted && !isServerMuted && !isReconnecting && <p className="text-xs text-gray-400">已关麦</p>}
+        {user.micMuted && !isServerMuted && !isReconnecting && <span className="inline-block align-middle text-gray-400 mx-1" role="img" data-tip="已关麦" aria-label="已关麦"><MicOff size={15} /></span>}
         {vcState?.enabled && <p className="text-xs text-green-400">变声：{vcState.presetLabel}</p>}
         {peerLatency != null && (
           <div className="mt-0.5 flex justify-center">
@@ -223,11 +224,11 @@ export const UserCard: React.FC<UserCardProps> = React.memo(({ user, code }) => 
         }}>
           <button
             ref={trigger} type="button" aria-expanded={showMenu} aria-controls={showMenu ? menuId : undefined}
-            aria-label={'管理 ' + memberLabel}
+            title={'管理 ' + memberLabel} aria-label={'管理 ' + memberLabel}
             onClick={() => setShowMenu(!showMenu)}
             className="text-gray-400 hover:text-white text-base w-8 h-8 rounded transition-colors"
           >
-            ···
+            <Ellipsis aria-hidden size={18} className="mx-auto" />
           </button>
           {showMenu && (
             <div id={menuId} role="group" aria-label={memberLabel + '的管理操作'}

@@ -1,3 +1,4 @@
+import { AudioLines, ScanLine } from 'lucide-react';
 import { usePushToTalk } from '../../hooks/usePushToTalk';
 import { currentScene, scenes, type Scene } from '../../utils/audioScenes';
 import React, { useState, useRef, useCallback, useEffect, useLayoutEffect } from 'react';
@@ -296,13 +297,13 @@ export const AudioControls: React.FC<AudioControlsProps> = ({
           <button
             type="button"
             onClick={() => { micArrowRef.current?.focus({ preventScroll: true }); close(); onMicTest(); }}
-            className="min-h-7 text-gray-500 hover:text-primary-400 transition-colors ml-0.5"
+            className="icon-btn small align-middle ml-1" aria-label="麦克风测试" title="麦克风测试"
           >
-            （测试）
+            <AudioLines />
           </button>
-          <button type="button" className="float-right min-h-7 hover:text-white text-gray-300"
+          <button type="button" className="icon-btn small float-right" title="智能校准" aria-label="智能校准"
             onClick={() => { micArrowRef.current?.focus({ preventScroll: true }); close(); onCalibrate(); }}>
-            智能校准
+            <ScanLine />
           </button>
         </div>
         <select
