@@ -12,6 +12,10 @@ A lightweight real-time voice chat room with no account registration. Users ente
 - Microphone processing: RNNoise denoise, browser echo cancellation, custom AGC, manual gain, peak limiting, voice threshold, and mute.
 - Native vocal EQ shares the microphone AudioContext. Compare standard and gentle RNNoise with suppression off using one local recording.
 - Preview 18 effects locally. Each preset uses level compensation, smooth transitions and a shared final peak limiter. Mute silences effect tails too.
+- Calibrate your mic locally, compare settings and choose among five audio scenes. Hold V or press the mic for optional push-to-talk.
+- Star speakers to lower other voices locally while they talk. Select the quality bar for per-stream diagnostics.
+- Adjust pitch, simulated formants, bass, brightness and reverb. Save up to eight custom presets on this browser.
+- Share locally generated QR codes or expiring invites with usage limits and revocation. Channel chat keeps up to 50 messages for 30 minutes in server memory. New members can see recent messages.
 - Sound effects: preference modal supports toggling and previewing notification sounds.
 - Playback includes automatic speaker balancing, master volume and individual volume controls.
 - Speaking state: server-side AudioLevelObserver drives speaking status for every user, including yourself.
@@ -169,12 +173,13 @@ npm test
 npm run build
 npm run test:browser
 npm run test:voice
+npm run test:room
 npm run test:effects
 npm run test:a11y
 npm run test:production
 ```
 
-`test:voice` checks preview, reconnection and moderation. `test:effects` measures denoising, levels and pitch. `test:a11y` checks accessibility and keyboard use. `test:production` builds an isolated preview and checks response headers and audio.
+`test:room` tests all eight additions with three guests, including independent QR decoding. `test:voice` checks preview, reconnection and moderation. `test:effects` measures denoising, levels and pitch. `test:a11y` checks accessibility and keyboard use. `test:production` builds an isolated preview and checks response headers and audio.
 
 To compare all 18 effects and both noise suppression strengths offline, supply a local WAV file. This example uses the first 5 seconds. The resulting `local-audio-review/listen.html` includes the audio and is excluded from Git. Use a recording you are allowed to store and share.
 
