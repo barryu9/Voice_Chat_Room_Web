@@ -36,7 +36,7 @@ module.exports = {
   MEDIASOUP_ANNOUNCED_IP:   process.env.MEDIASOUP_ANNOUNCED_IP || '127.0.0.1',
   MEDIASOUP_RTC_MIN_PORT:   parseInt(process.env.MEDIASOUP_RTC_MIN_PORT, 10) || 40000,
   MEDIASOUP_RTC_MAX_PORT:   parseInt(process.env.MEDIASOUP_RTC_MAX_PORT, 10) || 49999,
-  ADMIN_PASSWORD:           process.env.ADMIN_PASSWORD || 'admin123',
+  ADMIN_PASSWORD:           process.env.ADMIN_PASSWORD || '',
   CORS_ORIGIN:              parseOrigins(process.env.CORS_ORIGIN || 'http://localhost:5173', production),
   TRUSTED_PROXY_IP:         process.env.TRUSTED_PROXY_IP || '',
 };

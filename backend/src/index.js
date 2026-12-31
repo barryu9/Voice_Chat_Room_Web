@@ -32,8 +32,11 @@ async function startServer(port = config.PORT) {
 
   try {
     await initGuestIdentity();
+    await require('./services/adminCredentials').initCredentials();
+    await require('./models/AdminAudit').init();
     await createWorker();
     await initChannels(io);
+    await require('./socket/handlers/chat').loadChatPolicy();
     await new Promise((resolve, reject) => {
       server.once('error', reject);
       server.listen(port, config.HOST, resolve);

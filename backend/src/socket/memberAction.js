@@ -14,7 +14,9 @@ function onMemberAction(socket, event, handler) {
       return ack({ error: '请先加入该频道' });
     }
     const manager = isAdmin(socket.id) || (room.type === 'user' && room.creatorUserId === conn.userId);
-    ack(handler({ room, conn, manager, data }));
+    const result = handler({ room, conn, manager, data });
+    ack(result);
+    return !result.error;
   });
 }
 

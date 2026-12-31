@@ -19,7 +19,7 @@ function handleUserChannelEvents(socket, io) {
     }
     creatingDevices.add(conn.deviceId);
     try {
-      await createForUser(conn, data);
+      return await createForUser(conn, data);
     } finally {
       creatingDevices.delete(conn.deviceId);
     }
@@ -91,6 +91,7 @@ function handleUserChannelEvents(socket, io) {
       const allCh = await getAllChannels();
       emitToGuests(io, 'room:list', { rooms: serializeChannels(allCh) });
       socket.emit('user:channel-created', { roomId: ch.roomId });
+      return true;
     } catch (e) {
       socket.emit('user:channel-error', { message: '创建失败' });
     }
@@ -166,6 +167,7 @@ function handleUserChannelEvents(socket, io) {
     const allCh = await getAllChannels();
     emitToGuests(io, 'room:list', { rooms: serializeChannels(allCh) });
     socket.emit('user:channel-updated', { roomId: data.roomId });
+    return true;
   });
 
   onRequest(socket, 'user:channel-delete', async (data) => {
@@ -205,6 +207,7 @@ function handleUserChannelEvents(socket, io) {
     const allCh = await getAllChannels();
     emitToGuests(io, 'room:list', { rooms: serializeChannels(allCh) });
     socket.emit('user:channel-deleted', { roomId: data.roomId });
+    return true;
   });
 
 }

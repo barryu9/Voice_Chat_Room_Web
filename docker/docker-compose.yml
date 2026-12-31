@@ -21,6 +21,7 @@ services:
     restart: unless-stopped
     network_mode: "host"
     volumes:
+      - admin-keys:/app/.admin-private
       - /etc/localtime:/etc/localtime:ro
     environment:
       NODE_ENV: production
@@ -56,6 +57,7 @@ services:
 
 volumes:
   mongo-data:
+  admin-keys:
 
 networks:
   vc-network:

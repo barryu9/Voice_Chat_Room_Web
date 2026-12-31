@@ -15,6 +15,9 @@ const DEFAULTS = {
   'config:user_channel_max_name_len': isDev ? 6 : 6,
   'config:user_channel_enabled': true,
   'config:voice_changer_enabled': true,
+  'config:chat_enabled': true,
+  'config:chat_links': true,
+  'config:chat_interval': 2,
   'config:random_device_id': isDev,
 };
 
@@ -31,6 +34,7 @@ function validSetting(key, value) {
     return values.length <= 6 && values.every(n => ['24', '32', '48', '64', '96', '128'].includes(n));
   }
   if (!Number.isSafeInteger(value)) return false;
+  if (key === 'config:chat_interval') return value >= 1 && value <= 60;
   if (key === 'config:user_channel_max_per_device') return value >= 0 && value <= 20;
   if (key === 'config:user_channel_max_users') return value >= 2 && value <= 100;
   if (key === 'config:user_channel_max_name_len') return value >= 1 && value <= 20;
@@ -47,6 +51,7 @@ async function getUserChannelConfig() {
     maxPerDevice: config['config:user_channel_max_per_device'],
     enabled: config['config:user_channel_enabled'],
     voiceChangerEnabled: config['config:voice_changer_enabled'],
+    ...require('../socket/handlers/chat').chatPolicy(),
   };
 }
 

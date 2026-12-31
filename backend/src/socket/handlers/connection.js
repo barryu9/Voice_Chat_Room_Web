@@ -3,7 +3,7 @@ const { deviceAlias } = require('../../services/guestIdentity');
 const { isBanned } = require('../../services/banService');
 const { getAllChannels, serializeChannels, getAnnouncements, getSiteName, getSetting } = require('../../services/channelService');
 const { getRoom } = require('../../mediasoup/roomManager');
-const { isUserIdAdmin, removeAdmin } = require('../../services/adminService');
+const { isUserIdAdmin, removeAdmin, adminProfile } = require('../../services/adminService');
 const { containsBlockedWord } = require('../../utils/blockedWords');
 const { EVENTS } = require('../events');
 const { onRequest } = require('../request');
@@ -145,7 +145,7 @@ function handleConnection(socket, io) {
       socket.emit(EVENTS.SERVER.LOGIN_SUCCESS, {
         userId: conn.userId, nickname: trimmed, deviceId, rooms: serializeChannels(channels),
         recoveryToken: conn.recoveryToken, recoveredRoom: conn.currentRoom,
-        recoveredVoice: !!conn.recoveredVoice, isAdmin: isUserIdAdmin(conn.userId),
+        recoveredVoice: !!conn.recoveredVoice, isAdmin: isUserIdAdmin(conn.userId), adminProfile: adminProfile(conn.userId),
       });
       broadcastOnlineUsers(io);
       socket.emit(EVENTS.SERVER.ANNOUNCEMENTS_UPDATED, { announcements });

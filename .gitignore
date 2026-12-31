@@ -18,3 +18,5 @@ frontend/src/utils/blockedWords.ts
 backend/src/utils/blockedWords.js
 mediasoup_release/
 /local-audio-review/
+
+/backend/.admin-private/

@@ -1,3 +1,4 @@
+const { guardEvents, allowConnection } = require('../services/abuseService');
 const { handleChat } = require('./handlers/chat');
 const { handleInvitations } = require('./handlers/invitations');
 const config = require('../config/env');
@@ -29,9 +30,11 @@ function initSocket(server) {
     pingInterval: 1000,
   });
 
+  io.use((socket, next) => next(allowConnection(socket) ? undefined : new Error('连接过于频繁，请稍后重试')));
   io.on('connection', (socket) => {
     console.log(`[Socket] Connected: ${socket.id}`);
 
+    guardEvents(socket);
     handleConnection(socket, io);
     handleRoomEvents(socket, io);
     handleInvitations(socket);

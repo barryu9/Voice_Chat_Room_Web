@@ -19,6 +19,7 @@
     "express": "^4.22.3",
     "mediasoup": "3.40.0",
     "mongoose": "^9.14.2",
+    "otpauth": "9.4.1",
     "socket.io": "^4.7.5"
   },
   "devDependencies": {

@@ -13,7 +13,7 @@ DOMAIN_BACKEND=""
 PUBLIC_IP_FRONTEND=""
 DOMAIN_FRONTEND=""
 
-# --- 管理员，生产密码至少 15 个字符 ---
+# --- 首次激活站长的初始化口令，至少 15 个字符，升级前请更换 ---
 # Bash 会解析本文件。密码含 $ 等字符时用单引号包裹，勿将真实配置提交到 Git。
 ADMIN_PASSWORD=''
 

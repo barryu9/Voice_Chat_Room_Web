@@ -1,7 +1,7 @@
 const { onRequest } = require('../request');
 const SiteSettings = require('../../models/SiteSettings');
 const mongoose = require('mongoose');
-const { isAdmin, authenticate, isUserIdAdmin } = require('../../services/adminService');
+const { isAdmin, authenticate, isUserIdAdmin, getSession, securityAction } = require('../../services/adminService');
 const { addBan, removeBan, getBanList } = require('../../services/banService');
 const { muteUsers, unmuteUsers, getMutedList } = require('../../services/muteService');
 const { kickUser, unkickUser, getKickedList } = require('../../services/kickService');
@@ -24,8 +24,12 @@ function handleAdminEvents(socket, io) {
   }
 
 
-  onRequest(socket, EVENTS.CLIENT.ADMIN_AUTH, ({ password }) => {
-    const result = authenticate(password, socket);
+  onRequest(socket, 'admin:security', async (data, ack) => {
+    if (typeof ack === 'function') ack(await securityAction(socket, data));
+  });
+
+  onRequest(socket, EVENTS.CLIENT.ADMIN_AUTH, async data => {
+    const result = await authenticate(data, socket, io);
     socket.emit(EVENTS.SERVER.ADMIN_AUTH_RESULT, result);
     if (result.success) require('./connection').broadcastOnlineUsers(io);
   });
@@ -46,6 +50,7 @@ function handleAdminEvents(socket, io) {
       });
       socket.emit('admin:channel-created', { roomId: rid, name: channel.name });
       socket.emit(EVENTS.SERVER.ANNOUNCEMENT, { message: `频道 "${name}" 已创建`, type: 'success' });
+      return true;
     } catch (e) {
       socket.emit(EVENTS.SERVER.ERROR, { event: EVENTS.CLIENT.ADMIN_CHANNEL_CREATE, message: '频道已存在或创建失败' });
     }
@@ -96,6 +101,7 @@ function handleAdminEvents(socket, io) {
       });
       socket.emit('admin:channel-updated', { roomId, name: channel.name });
       socket.emit(EVENTS.SERVER.ANNOUNCEMENT, { message: `频道 "${name}" 已更新`, type: 'success' });
+      return true;
     } catch (e) {
       socket.emit(EVENTS.SERVER.ERROR, { event: EVENTS.CLIENT.ADMIN_CHANNEL_UPDATE, message: '频道名已存在或更新失败' });
     }
@@ -126,6 +132,7 @@ function handleAdminEvents(socket, io) {
     emitToGuests(io, EVENTS.SERVER.ROOM_INFO_UPDATED, { roomId, deleted: true });
     socket.emit('admin:channel-deleted', { roomId });
     socket.emit(EVENTS.SERVER.ANNOUNCEMENT, { message: `频道已删除`, type: 'warning' });
+    return true;
   });
 
   onRequest(socket, EVENTS.CLIENT.ADMIN_SETTINGS_UPDATE, async ({ key, value }) => {
@@ -137,7 +144,7 @@ function handleAdminEvents(socket, io) {
     }
     await SiteSettings.findOneAndUpdate(
       { key },
-      { key, value, updatedBy: getConnection(socket.id)?.deviceId || 'admin' },
+      { key, value, updatedBy: getSession(getConnection(socket.id)?.userId)?.username || 'admin' },
       { upsert: true, returnDocument: 'after' }
     );
 
@@ -145,6 +152,11 @@ function handleAdminEvents(socket, io) {
       emitToGuests(io, EVENTS.SERVER.ANNOUNCEMENT, { message: value, type: 'info' });
     }
 
+    if (key.startsWith('config:chat_')) {
+      const chat = require('./chat');
+      chat.updateChatPolicy(key, value);
+      io.emit('config:chat-updated', chat.chatPolicy());
+    }
     socket.emit(EVENTS.SERVER.SETTINGS_UPDATED, { key, value });
     if (key === 'siteName') {
       io.emit(EVENTS.SERVER.ANNOUNCEMENT, { siteName: value });
@@ -158,6 +170,7 @@ function handleAdminEvents(socket, io) {
     } else if (key.startsWith('config:user_channel_')) {
       io.emit('user:channel-config', await getUserChannelConfig());
     }
+    return true;
   });
 
   onRequest(socket, 'admin:config-getall', async () => {
@@ -193,6 +206,7 @@ function handleAdminEvents(socket, io) {
     socket.emit(EVENTS.SERVER.ADMIN_DIAGNOSTICS, {
       generatedAt: new Date().toISOString(), uptimeSeconds: Math.floor(process.uptime()),
       memory: { rss: memory.rss, heapUsed: memory.heapUsed, heapTotal: memory.heapTotal },
+      limitedRequests: require('../../services/abuseService').blockedCount(),
       socketCount: io.of('/').sockets.size, workerPid: getWorker()?.pid ?? null,
       workerResponseMs, protocols, databaseState: mongoose.connection.readyState, totals, rooms,
     });
@@ -225,6 +239,7 @@ function handleAdminEvents(socket, io) {
     const active = list.filter((a) => a.active);
     emitToGuests(io, EVENTS.SERVER.ANNOUNCEMENTS_UPDATED, { announcements: active });
     socket.emit('admin:announcement-created', { id: entry.id, message: entry.message });
+    return true;
   });
 
   onRequest(socket, EVENTS.CLIENT.ADMIN_ANNOUNCEMENT_DELETE, async ({ id }) => {
@@ -246,6 +261,7 @@ function handleAdminEvents(socket, io) {
     const active = list.filter((a) => a.active);
     emitToGuests(io, EVENTS.SERVER.ANNOUNCEMENTS_UPDATED, { announcements: active });
     socket.emit('admin:announcement-deleted', { id });
+    return true;
   });
 
   onRequest(socket, 'admin:announcements:list', async () => {
@@ -293,6 +309,7 @@ function handleAdminEvents(socket, io) {
     targetSocket.emit(EVENTS.SERVER.KICKED, { reason: '你已被踢出频道', byAdmin });
     io.to(room.roomId).emit(EVENTS.SERVER.KICKED_LIST, { kicked: getKickedList(room.roomId) });
     socket.emit(EVENTS.SERVER.ANNOUNCEMENT, { message: '已踢出用户', type: 'warning' });
+    return true;
   });
 
   onRequest(socket, EVENTS.CLIENT.ADMIN_KICKLIST, async () => {
@@ -310,6 +327,7 @@ function handleAdminEvents(socket, io) {
     unkickUser(conn.currentRoom, deviceId);
     io.to(conn.currentRoom).emit(EVENTS.SERVER.KICKED_LIST, { kicked: getKickedList(conn.currentRoom) });
     socket.emit(EVENTS.SERVER.ANNOUNCEMENT, { message: '已解除踢出', type: 'success' });
+    return true;
   });
 
   onRequest(socket, EVENTS.CLIENT.ADMIN_BAN, async ({ targetUserId, targetDeviceId: alias, reason }) => {
@@ -339,6 +357,7 @@ function handleAdminEvents(socket, io) {
     }
     require('./connection').broadcastOnlineUsers(io);
     socket.emit(EVENTS.SERVER.ADMIN_BANNED, { userId: targetUserId, deviceId: targetDeviceId });
+    return true;
   });
 
   onRequest(socket, EVENTS.CLIENT.ADMIN_UNBAN, async ({ deviceId }) => {
@@ -346,6 +365,7 @@ function handleAdminEvents(socket, io) {
     if (typeof deviceId !== 'string' || !deviceId) throw new Error('设备标识无效');
     await removeBan(deviceId);
     socket.emit(EVENTS.SERVER.ADMIN_UNBANNED, { deviceId });
+    return true;
   });
 
   onRequest(socket, EVENTS.CLIENT.ADMIN_BANLIST, async () => {
@@ -378,16 +398,19 @@ function handleAdminEvents(socket, io) {
   onRequest(socket, EVENTS.CLIENT.ADMIN_MUTE_TARGET, async data => {
     const target = await moderationTarget(EVENTS.CLIENT.ADMIN_MUTE_TARGET, data, 'config:mute_duration');
     if (target) await silenceMember(target, true);
+    return !!target;
   });
 
   onRequest(socket, EVENTS.CLIENT.ADMIN_UNMUTE_TARGET, async data => {
     const target = await moderationTarget(EVENTS.CLIENT.ADMIN_UNMUTE_TARGET, data);
     if (target) unmuteUsers(target.room.roomId, [target.user.userId]);
+    return !!target;
   });
 
   onRequest(socket, EVENTS.CLIENT.ADMIN_TEMP_MUTE, async data => {
     const target = await moderationTarget(EVENTS.CLIENT.ADMIN_TEMP_MUTE, data);
     if (target) await silenceMember(target, false);
+    return !!target;
   });
 
   onRequest(socket, EVENTS.CLIENT.ADMIN_CHANNELS_REORDER, async ({ channels }) => {
@@ -411,6 +434,7 @@ function handleAdminEvents(socket, io) {
       };
     });
     emitToGuests(io, EVENTS.SERVER.ROOM_LIST, { rooms: serializeChannels(enriched) });
+    return true;
   });
 
 }

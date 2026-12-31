@@ -58,7 +58,7 @@ test('isolated MongoDB, Socket.IO and real mediasoup worker', async t => {
 
   await t.test('health and login, with the admin role bound to the logged-in session', async () => {
     assert.equal((await (await fetch(fixture.origin + '/health')).json()).status, 'ok');
-    const credentials = { password: fixture.adminPassword };
+    const credentials = fixture.credentials();
     assert.equal((await send(admin, 'admin:auth', credentials, 'admin:auth-result')).success, false);
     adminLogin = await login(admin, 'admin');
     assert.ok(!adminLogin.isAdmin);
@@ -255,10 +255,17 @@ test('isolated MongoDB, Socket.IO and real mediasoup worker', async t => {
     const id = 'music';
     await join(alone, id);
     const room = getRoom(id);
-    for (let i = 0; i < 51; i++) {
-      getConnection(alone.id).lastChatAt = 0;
-      assert.ok((await action(alone, 'chat:send', { roomId: id, text: String(i) })).id);
-    }
+    // Seed older rows without sending a burst through the live slow-mode limit.
+    const first = await action(alone, 'chat:send', { roomId: id, text: '50' });
+    assert.ok(first.id);
+    const latest = room.messages[0];
+    room.messages = Array.from({ length: 50 }, (_, i) => ({ ...latest, id: 'row' + i, text: String(i) }));
+    const extra = await client();
+    await login(extra, 'reader2');
+    await join(extra, id);
+    assert.ok((await action(extra, 'chat:send', { roomId: id, text: '51' })).id);
+    await join(extra, 'lobby');
+    extra.disconnect();
     assert.equal(room.messages.length, 50);
     assert.equal(room.messages[0].text, '1');
     room.messages[0].expiresAt = Date.now() - 1;

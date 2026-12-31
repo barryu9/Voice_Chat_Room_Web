@@ -87,7 +87,7 @@ function handleProducerEvents(socket, io) {
     const emoji = data?.emoji;
     const conn = getConnection(socket.id);
     const allowed = new Set(['👍', '👏', '❤️', '😂', '🎉', '🤔', '👋', '🔥']);
-    if (!conn?.currentRoom || !allowed.has(emoji) || Date.now() - lastEmojiAt < 700) return;
+    if (!conn?.currentRoom || isUserMuted(conn.currentRoom, conn.userId) || !allowed.has(emoji) || Date.now() - lastEmojiAt < 700) return;
     const room = memberRoom(socket.id);
     if (!room || room.getProducersForUser(socket.id).length === 0) return;
     lastEmojiAt = Date.now();

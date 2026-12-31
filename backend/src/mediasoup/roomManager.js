@@ -28,6 +28,8 @@ class Room {
     // Room-scoped restrictions follow renames and are released on deletion.
     this.invites = new Map();
     this.messages = [];
+    this.reports = new Map();
+    this.messageDevices = new Map();
     this.messageTimer = null;
     this.mutes = new Map();
     this.kicks = new Map();
@@ -211,6 +213,8 @@ class Room {
     clearTimeout(this.messageTimer);
     this.messageTimer = null;
     this.messages = [];
+    this.reports.clear();
+    this.messageDevices.clear();
   }
 
   async close() {

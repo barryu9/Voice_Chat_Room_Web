@@ -30,7 +30,11 @@ for value in "$ADMIN_PASSWORD" 'synthetic $$ \\ # test \n \$HOME \' "test 'singl
         EXPECTED="$value" node --input-type=module -e '
             import assert from "node:assert/strict";
             import { readFileSync } from "node:fs";
-            const env = JSON.parse(readFileSync(0, "utf8")).services.backend.environment;
+            const config = JSON.parse(readFileSync(0, "utf8"));
+            const service = config.services.backend;
+            assert.ok(config.volumes["admin-keys"]);
+            assert.ok(service.volumes.some(v => v.source === "admin-keys" && v.target === "/app/.admin-private"));
+            const env = service.environment;
             assert.ok([process.env.EXPECTED, process.env.EXPECTED.replaceAll("$", x => x + x)].includes(env.ADMIN_PASSWORD));
             assert.equal(env.CORS_ORIGIN, "https://chat.example.org,https://demo.example.org");
             assert.equal(env.TRUSTED_PROXY_IP, "127.0.0.1");'
