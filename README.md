@@ -188,6 +188,7 @@ WebRTC client <-> Mediasoup RTP UDP/TCP 40000-49999
 npm test
 npm run build
 npm run test:browser
+npm run test:mic
 npm run test:voice
 npm run test:room
 npm run test:security
@@ -195,6 +196,8 @@ npm run test:effects
 npm run test:a11y
 npm run test:production
 ```
+
+`test:mic` 检查复麦延迟、丢失回执、快速静音、按住说话、旧会话和入会中断。详见[复麦故障定位与多人语音压测](docs/MIC_RECOVERY.md)。
 
 `test:security` 验证双因素认证、角色、审计和访客举报。`test:room` 用三名访客联调八项新功能，并独立解码二维码。`test:voice` 检查试听、断线和变声权限，`test:effects` 检查降噪、音量和音高，`test:a11y` 检查界面与键盘操作。`test:production` 会单独构建隔离的生产包并检查安全头和通话。
 
