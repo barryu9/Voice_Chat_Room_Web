@@ -14,6 +14,7 @@
     "test:browser": "node tests/audio.browser.mjs && node tests/call.browser.mjs && node tests/management.browser.mjs",
     "test:security": "node tests/security.browser.mjs",
     "test:production": "node tests/production.browser.mjs",
+    "test:mic": "node tests/microphone.browser.mjs",
     "test:room": "node tests/room-features.browser.mjs",
     "test:voice": "node tests/voice-features.browser.mjs",
     "test:effects": "node tests/noise.browser.mjs && node tests/effects.browser.mjs && node tests/effects.browser.mjs --pitch",

@@ -1,10 +1,16 @@
+import { traceMicrophone } from './micTrace.mjs';
 import assert from 'node:assert/strict';
 import { readFile, realpath } from 'node:fs/promises';
+import { cpus, freemem } from 'node:os';
 import { monitorEventLoopDelay } from 'node:perf_hooks';
 import { setTimeout as delay } from 'node:timers/promises';
 import { openBrowser } from './browser.mjs';
 import { backend, startTestServer } from './server.mjs';
 
+const rounds = Number(process.env.CALL_MUTE_ROUNDS ?? 3);
+assert.ok(Number.isInteger(rounds) && rounds >= 1 && rounds <= 24);
+const groupRounds = Number(process.env.CALL_GROUP_ROUNDS ?? 1);
+assert.ok(Number.isInteger(groupRounds) && groupRounds >= 0 && groupRounds <= 24);
 const protocol = process.env.CALL_PROTOCOL;
 if (protocol) assert.ok(['tcp', 'udp'].includes(protocol));
 const test = await startTestServer();
@@ -14,6 +20,7 @@ const pages = [];
 const errors = [];
 let fixture;
 const trace = !!process.env.CALL_TRACE;
+let dumpMic;
 if (protocol) {
   const create = room.router.createWebRtcTransport.bind(room.router);
   room.router.createWebRtcTransport = options => create({
@@ -28,6 +35,11 @@ function monitorCall() {
   loop.enable();
   let busy = false;
   let cpu = 0;
+  const usage = () => cpus().reduce((sum, { times }) => ({
+    idle: sum.idle + times.idle,
+    total: sum.total + Object.values(times).reduce((a, b) => a + b, 0),
+  }), { idle: 0, total: 0 });
+  let host = usage();
   let previous = performance.now();
   const timer = setInterval(async () => {
     if (busy) {
@@ -39,14 +51,19 @@ function monitorCall() {
     const elapsed = start - previous;
     previous = start;
     try {
-      const usage = await getWorker().getResourceUsage();
-      const total = usage.ru_utime + usage.ru_stime;
+      const worker = await getWorker().getResourceUsage();
+      const responseMs = performance.now() - start;
+      const next = usage();
+      const hostCpuPct = Math.round(100 * (1 - (next.idle - host.idle) / (next.total - host.total)));
+      host = next;
+      const total = worker.ru_utime + worker.ru_stime;
       const transports = [...room.transports.values()];
       console.log('Call sample', {
         sec: Math.round(start / 1000), tracks: room.producers.size, receivers: room.consumers.size,
         udp: transports.filter(t => t.iceSelectedTuple?.protocol === 'udp').length,
         tcp: transports.filter(t => t.iceSelectedTuple?.protocol === 'tcp').length,
-        nodeLagMs: Math.round(loop.max / 1e6), workerResponseMs: Math.round(performance.now() - start),
+        nodeLagMs: Math.round(loop.max / 1e6), workerResponseMs: Math.round(responseMs),
+        hostCpuPct, freeMB: Math.round(freemem() / 1048576),
         workerCpuPct: Math.round(100 * (total - cpu) / elapsed),
       });
       cpu = total;
@@ -60,6 +77,14 @@ function monitorCall() {
   return () => { clearInterval(timer); loop.disable(); };
 }
 const stopMonitor = trace ? monitorCall() : undefined;
+if (trace) test.io.on('connection', socket => {
+  socket.on('disconnect', reason => console.log('Signal closed', socket.id, reason, Math.round(performance.now())));
+  socket.onAny(event => {
+    if (['rtp:getCapabilities', 'room:join', 'user:login'].includes(event)) {
+      console.log('Signal', socket.id, event, Math.round(performance.now()));
+    }
+  });
+});
 
 // Label transient transport failures separately from the two socket closures
 // deliberately triggered below. Do not silently pass if a call restarted.
@@ -173,13 +198,39 @@ async function checkCall(count) {
 
 // waitForFunction evaluates the predicate's truthiness synchronously. A Promise
 // is truthy even when it resolves to false. Await and retry async checks here.
-async function waitForValue(page, predicate, arg) {
-  const deadline = Date.now() + 20000;
+async function waitForValue(page, predicate, arg, timeout = 20000) {
+  const deadline = Date.now() + timeout;
   do {
     if (await page.evaluate(predicate, arg) === true) return;
     await delay(100);
   } while (Date.now() < deadline);
   throw new Error('Async condition not met: ' + predicate.toString().slice(-220));
+}
+
+async function verifyGroupToggle(muted) {
+  const start = performance.now();
+  await Promise.all(pages.map(page => page.evaluate(() => {
+    document.querySelector('[data-mic-toggle]').click();
+  })));
+  await Promise.all(pages.map(page => waitForValue(page, async ({ muted, count }) => {
+    const state = (await import('/src/stores/mediaStore.ts')).useMediaStore.getState();
+    const peers = (await import('/src/stores/roomStore.ts')).useRoomStore.getState().roomUsers;
+    if (state.micOpening || state.isMicMuted !== muted || state.producer?.track?.enabled !== !muted ||
+        peers.size !== count || [...peers.values()].some(user => user.micMuted !== muted)) return false;
+    if (muted) return true;
+    const read = async () => [...(await state.consumerTransport.getStats()).values()]
+      .filter(report => report.type === 'inbound-rtp' && report.kind === 'audio');
+    const before = new Map((await read()).map(report => [report.ssrc, report.packetsReceived]));
+    await new Promise(resolve => setTimeout(resolve, 150));
+    const after = await read();
+    return after.length === count - 1 && after.every(report => report.packetsReceived > before.get(report.ssrc));
+  }, { muted, count: pages.length }, 2000)));
+  assert.equal(room.producers.size, pages.length);
+  for (const p of room.producers.values()) {
+    assert.equal(p.instance.paused, muted);
+    assert.equal(p.selfMuted, muted);
+  }
+  return Math.ceil(performance.now() - start);
 }
 
 async function waitForStreams(page, count) {
@@ -573,15 +624,16 @@ try {
   const moderated = [...room.producers.values()].find(p => p.userId === target.targetUserId);
   assert.ok(moderated && !moderated.instance.paused, 'target mic must be active before moderation');
   assert.equal(await micId(), original, 'uninterrupted call before moderation');
+  if (trace) dumpMic = await traceMicrophone(phone, test.io.sockets.sockets.get(moderated.socketId), moderated);
   const moderate = event => desktop.evaluate(async ([event, data]) => {
     (await import('/src/services/socketService.ts')).getSocket().emit(event, data);
   }, [event, target]);
   const verifyMute = async (restricted, muted) => {
     await waitForValue(phone, async ([restricted, muted]) => {
       const state = (await import('/src/stores/mediaStore.ts')).useMediaStore.getState();
-      return state.amIServerMuted === restricted && state.isMicMuted === muted &&
+      return !state.micOpening && state.amIServerMuted === restricted && state.isMicMuted === muted &&
         state.producer?.track?.enabled === !muted;
-    }, [restricted, muted]);
+    }, [restricted, muted], 2000);
     for (let i = 0; i < 40 && moderated.instance.paused !== muted; i++) await delay(50);
     assert.equal(moderated.instance.paused, muted, 'SFU pause state ' + JSON.stringify({
       restricted, muted, closed: moderated.instance.closed, forwardingPaused: moderated.instance.paused,
@@ -591,18 +643,50 @@ try {
     assert.equal(moderated.selfMuted, muted);
   };
   // Exercise the same producer through repeated moderator and user actions.
-  for (let round = 0; round < 3; round++) {
+  const recoveries = [];
+  const reopen = async () => {
+    await phone.getByTitle('取消静音', { exact: true }).first().click();
+    const start = performance.now();
+    await verifyMute(false, false);
+    // Use the exact remote consumer. Packets from another speaker or cached
+    // pre-mute counters must not count as recovery.
+    await desktop.evaluate(async id => {
+      const { useMediaStore } = await import('/src/stores/mediaStore.ts');
+      const receiver = useMediaStore.getState().consumers.get(id);
+      const read = async () => [...(await receiver.getStats()).values()]
+        .find(item => item.type === 'inbound-rtp' && item.kind === 'audio')?.packetsReceived ?? 0;
+      const before = await read();
+      const end = performance.now() + 2000;
+      while (performance.now() < end) {
+        await new Promise(resolve => setTimeout(resolve, 40));
+        if (await read() >= before + 4) return;
+      }
+      throw new Error('No new peer RTP after unmute');
+    }, moderated.instance.id);
+    recoveries.push(Math.ceil(performance.now() - start));
+  };
+  for (let round = 0; round < rounds; round++) {
+    if (trace) console.log('mute round', round + 1);
     await moderate('admin:mute-target');
     await verifyMute(true, true);
     await moderate('admin:unmute-target');
     await verifyMute(false, true);
-    await phone.getByTitle('取消静音', { exact: true }).first().click();
-    await verifyMute(false, false);
+    await reopen();
     await moderate('admin:temp-mute');
     await verifyMute(false, true);
-    await phone.getByTitle('取消静音', { exact: true }).first().click();
-    await verifyMute(false, false);
+    await reopen();
   }
+  console.log('RTP resumed', JSON.stringify({ count: recoveries.length, maxCheckMs: Math.max(...recoveries) }));
+  await dumpMic?.();
+  dumpMic = undefined;
+  const groups = [];
+  for (let i = 0; i < groupRounds; i++) {
+    await verifyGroupToggle(true);
+    groups.push(await verifyGroupToggle(false));
+  }
+  if (groups.length) console.log('Group RTP resumed', JSON.stringify({
+    count: groupRounds * participants, streams: participants * (participants - 1), maxCheckMs: Math.max(...groups),
+  }));
   const diagnostics = await desktop.evaluate(async () => {
     const { submitAction } = await import('/src/services/actionService.ts');
     return submitAction('admin:diagnostics-get', {}, 'admin:diagnostics');
@@ -704,6 +788,7 @@ try {
   console.log('PASS: concurrent joins, RTP, switches, volume, mute, rejoin, network recovery and cleanup');
 } catch (error) {
   console.error(error.message.slice(0, 460));
+  await dumpMic?.().catch(() => {});
   for (const page of pages.slice(0, 1)) {
     console.error((await page.locator('body').innerText()).slice(-390));
     console.error(await page.evaluate(async () => {
