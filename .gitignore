@@ -8,6 +8,8 @@ dist/
 .DS_Store
 mongo-data/
 docker/.env
+docker/.env.*
+!docker/.env.example
 docker/nginx/ssl/
 frontend.log
 backend.log

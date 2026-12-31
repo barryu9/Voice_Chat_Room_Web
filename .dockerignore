@@ -8,6 +8,7 @@
 **/.env.*.local
 **/.env.local
 backend/.env.*
+docker/.env.*
 deploy.conf
 docker/nginx/ssl/
 mongo-data/
