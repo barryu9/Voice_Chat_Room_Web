@@ -27,6 +27,8 @@ export const UserCard: React.FC<UserCardProps> = React.memo(({ user, code }) => 
   const channels = useRoomStore((s) => s.channels);
   const currentChannel = channels.find(c => c.roomId === currentRoom);
   const isCreator = currentChannel?.type === 'user' && currentChannel?.creatorUserId === currentUserId;
+  const priority = useRoomStore(s => s.priorityUsers.has(user.userId));
+  const togglePriority = useRoomStore(s => s.togglePriority);
   const isMuted = useMediaStore((s) => s.mutedUsers.has(user.userId));
   const toggleMuteUser = useMediaStore((s) => s.toggleMuteUser);
   const peerLatency = useRoomStore((s) => s.peerLatencies.get(user.userId));
@@ -122,6 +124,11 @@ export const UserCard: React.FC<UserCardProps> = React.memo(({ user, code }) => 
       style={showMenu ? { zIndex: 20 } : undefined}
     >
       {emojiBubbles.map((bubble, index) => <span key={bubble.id} onAnimationEnd={() => setEmojiBubbles(items => items.filter(item => item.id !== bubble.id))} className="theme-emoji-bubble absolute top-2 z-10 px-2 py-1 text-lg" style={{ left: `${bubble.x}%`, animationDelay: `${index * 70}ms` }} aria-label="表情">{bubble.emoji}</span>)}
+      {!isSelf && <button type="button" className={`absolute top-0 left-0 w-8 h-8 text-lg rounded-lg hover:bg-white/5 ${priority ? 'text-yellow-400' : 'text-gray-400 hover:text-white'}`}
+        title={priority ? '取消重点收听' : '重点收听 · 对方说话时仅在本机调低其他人'}
+        aria-label={'重点收听 ' + memberLabel} aria-pressed={priority} onClick={() => togglePriority(user.userId)}>
+        <span aria-hidden="true">{priority ? '★' : '☆'}</span>
+      </button>}
       {/* Avatar */}
       <div className="relative">
         <div

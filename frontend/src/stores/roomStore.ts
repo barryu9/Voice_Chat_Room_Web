@@ -12,6 +12,8 @@ interface RoomState {
   activityLogs: { id: string; message: string; time: number }[];
   emojis: Map<string, { value: string; sentAt: number }>;
   userCount: number;
+  priorityUsers: Set<string>;
+  togglePriority: (userId: string) => void;
   activeSpeakers: Map<string, { level: number; isSpeaking: boolean }>;
   peerLatencies: Map<string, number>;
   vcStates: Map<string, { enabled: boolean; presetLabel: string }>;
@@ -58,6 +60,13 @@ export const useRoomStore = create<RoomState>((set) => ({
   activityLogs: [],
   emojis: new Map(),
   userCount: 0,
+  priorityUsers: new Set(),
+  togglePriority: userId => set(s => {
+    const priorityUsers = new Set(s.priorityUsers);
+    if (priorityUsers.has(userId)) priorityUsers.delete(userId);
+    else if (s.roomUsers.has(userId)) priorityUsers.add(userId);
+    return { priorityUsers };
+  }),
   activeSpeakers: new Map(),
   peerLatencies: new Map(),
   vcStates: new Map(),
@@ -83,7 +92,7 @@ export const useRoomStore = create<RoomState>((set) => ({
 
   setRoomUsers: (users) =>
     set({ roomUsers: new Map(users.map((u) => [u.userId, u])), userCount: users.length,
-      activeSpeakers: new Map(), peerLatencies: new Map() }),
+      priorityUsers: new Set(), activeSpeakers: new Map(), peerLatencies: new Map() }),
   setOnlineUsers: (users) => set({ onlineUsers: users }),
   setMobileMembersOpen: (mobileMembersOpen) => set({ mobileMembersOpen }),
   setOnlineSidebarOpen: (onlineSidebarOpen) => set({ onlineSidebarOpen }),
@@ -102,11 +111,13 @@ export const useRoomStore = create<RoomState>((set) => ({
       m.delete(userId);
       const activeSpeakers = new Map(s.activeSpeakers);
       activeSpeakers.delete(userId);
+      const priorityUsers = new Set(s.priorityUsers);
+      priorityUsers.delete(userId);
       const emojis = new Map(s.emojis);
       const peerLatencies = new Map(s.peerLatencies);
       emojis.delete(userId);
       peerLatencies.delete(userId);
-      return { roomUsers: m, userCount: m.size, activeSpeakers, emojis, peerLatencies };
+      return { roomUsers: m, userCount: m.size, activeSpeakers, priorityUsers, emojis, peerLatencies };
     }),
   updateUserNickname: (userId, nickname) =>
     set((s) => {

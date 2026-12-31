@@ -1,3 +1,4 @@
+import { useRoomStore } from '../stores/roomStore';
 import { preferences } from '../utils/preferences';
 import type { types } from 'mediasoup-client';
 import { useMediaStore } from '../stores/mediaStore';
@@ -15,6 +16,30 @@ interface Remote {
 const remotes = new Map<string, Remote>();
 let timer = 0;
 let unsubscribe: (() => void) | undefined;
+let unsubscribeRoom: (() => void) | undefined;
+let fadeTimer = 0;
+let duck = 1;
+let target = 1;
+
+function updatePriority() {
+  const { activeSpeakers, priorityUsers, roomUsers } = useRoomStore.getState();
+  const media = useMediaStore.getState();
+  const active = priorityUsers.size > 0 && [...remotes.values()].some(({ userId, deviceId }) =>
+    priorityUsers.has(userId) && activeSpeakers.get(userId)?.isSpeaking &&
+    !roomUsers.get(userId)?.micMuted && !media.mutedUsers.has(userId) &&
+    !media.serverMutedUsers.has(userId) && (media.memberGains.get(userId) ?? media.remoteAudioGains.get(deviceId) ?? 1) > 0);
+  target = active ? 0.5 : 1;
+  if (fadeTimer || duck === target) return;
+  fadeTimer = window.setInterval(() => {
+    duck = target < duck ? Math.max(target, duck - 0.1) : Math.min(target, duck + 0.04);
+    for (const remote of remotes.values()) applyVolume(remote);
+    if (duck === target) {
+      window.clearInterval(fadeTimer);
+      fadeTimer = 0;
+    }
+  }, 25);
+}
+
 let monitoring: types.Transport | undefined;
 
 function applyVolume(remote: Remote) {
@@ -22,7 +47,7 @@ function applyVolume(remote: Remote) {
   const { audio, deviceId, userId, balance } = remote;
   const muted = state.isAllMuted || state.mutedUsers.has(userId);
   const volume = playbackVolume(state.masterVolume, state.memberGains.get(userId) ?? state.remoteAudioGains.get(deviceId) ?? 1,
-    state.playbackBalanceEnabled ? balance.attenuationDb : 0);
+    state.playbackBalanceEnabled ? balance.attenuationDb : 0) * (useRoomStore.getState().priorityUsers.has(userId) ? 1 : duck);
   audio.muted = muted || volume === 0;
   // Some mobile WebViews delegate volume exclusively to the OS.
   try { audio.volume = muted ? 0 : volume; } catch { /* HTML mute still works. */ }
@@ -84,17 +109,27 @@ export async function setupRemoteAudio(consumer: types.Consumer, producerId: str
   const remote = { audio, consumer, deviceId: peer.deviceId, userId: peer.userId, balance: createPlaybackState(), dispose: removeRetry };
   remotes.set(producerId, remote);
   if (!unsubscribe) {
+    unsubscribeRoom = useRoomStore.subscribe((state, prev) => {
+      if (state.priorityUsers !== prev.priorityUsers) {
+        for (const item of remotes.values()) applyVolume(item);
+      }
+      if (state.priorityUsers !== prev.priorityUsers || state.activeSpeakers !== prev.activeSpeakers ||
+          state.roomUsers !== prev.roomUsers) updatePriority();
+    });
     unsubscribe = useMediaStore.subscribe((state, prev) => {
       if (state.playbackBalanceEnabled !== prev.playbackBalanceEnabled) {
         for (const item of remotes.values()) item.balance = createPlaybackState();
         syncMonitoring();
       } else if (state.masterVolume === prev.masterVolume && state.remoteAudioGains === prev.remoteAudioGains &&
         state.memberGains === prev.memberGains &&
-        state.isAllMuted === prev.isAllMuted && state.mutedUsers === prev.mutedUsers) return;
+        state.isAllMuted === prev.isAllMuted && state.mutedUsers === prev.mutedUsers &&
+        state.serverMutedUsers === prev.serverMutedUsers) return;
+      updatePriority();
       for (const item of remotes.values()) applyVolume(item);
     });
     syncMonitoring();
   }
+  updatePriority();
   // Apply all user choices before the first frame can be heard.
   applyVolume(remote);
   audio.srcObject = new MediaStream([consumer.track]);
@@ -124,10 +159,15 @@ export function cleanupRemoteAudio(producerId: string) {
   remote.audio.srcObject = null;
   remote.audio.remove();
   if (!remotes.size) {
+    unsubscribeRoom?.();
+    unsubscribeRoom = undefined;
+    window.clearInterval(fadeTimer);
+    fadeTimer = 0;
+    duck = target = 1;
     unsubscribe?.();
     unsubscribe = undefined;
     syncMonitoring();
-  }
+  } else updatePriority();
 }
 
 export function cleanupAllRemoteAudio() {
