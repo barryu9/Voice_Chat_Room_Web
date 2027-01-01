@@ -1,8 +1,10 @@
 const { encodePassword } = require('./channelPassword');
 const Channel = require('../models/Channel');
+const { capacityFor, games } = require('../games/catalog');
 const { createRoom, getRoom, removeRoom, setGlobalEffects } = require('../mediasoup/roomManager');
 
 function validateChannel(data) {
+  if (data.gameKind !== undefined) capacityFor(data.gameKind, data.maxUsers ?? 12);
   if (typeof data.roomId !== 'string' || !data.roomId.trim() || data.roomId.length > 64 ||
       (data.name !== undefined && (typeof data.name !== 'string' || !data.name.trim() || data.name.length > 64)) ||
       (data.audioBitrate !== undefined && ![24, 32, 48, 64, 96, 128].includes(data.audioBitrate)) ||
@@ -13,15 +15,24 @@ function validateChannel(data) {
   }
 }
 
-// A new channel is only usable when its SFU router has been created too.
-async function openNewRoom(channel, io) {
-  const room = createRoom(channel.roomId, channel.name, channel.maxUsers, channel.audioBitrate, io);
+async function initRoom(room, channel) {
   room.type = channel.type;
   room.creatorUserId = channel.creatorUserId;
   room.hasPassword = !!channel.password;
   room.setChannelEffects(channel.voiceChangerEnabled);
+  if (channel.gameKind) {
+    const { Table } = require('../games/table');
+    room.table = new Table(room, channel);
+    await room.table.restore();
+  }
+  await room.init();
+}
+
+// A new channel is only usable when its SFU router has been created too.
+async function openNewRoom(channel, io) {
+  const room = createRoom(channel.roomId, channel.name, channel.maxUsers, channel.audioBitrate, io);
   try {
-    await room.init();
+    await initRoom(room, channel);
     return room;
   } catch (error) {
     if (getRoom(room.roomId) === room) removeRoom(room.roomId);
@@ -40,17 +51,19 @@ async function initChannels(io) {
     await Channel.create({ roomId: 'lobby', name: '大厅', maxUsers: 50, isDefault: true, sortOrder: 0, audioBitrate: 48 });
     await Channel.create({ roomId: 'music', name: '音乐频道', maxUsers: 20, sortOrder: 1, audioBitrate: 128 });
     await Channel.create({ roomId: 'gaming', name: '游戏频道', maxUsers: 20, sortOrder: 2, audioBitrate: 96 });
+    // Seed new installations only. Existing sites decide which tables to
+    // offer from the admin panel, without creating public rooms on upgrade.
+    for (const [i, pack] of games.entries()) {
+      await Channel.create({ roomId: 'table-' + pack.id, name: pack.title,
+        gameKind: pack.id, maxUsers: pack.max, sortOrder: 3 + i, audioBitrate: 48 });
+    }
   }
 
   const allChannels = await Channel.find({}).lean();
 
   for (const ch of allChannels) {
     const room = createRoom(ch.roomId, ch.name, ch.maxUsers, ch.audioBitrate, io);
-    room.type = ch.type;
-    room.creatorUserId = ch.creatorUserId;
-    room.hasPassword = !!ch.password;
-    room.setChannelEffects(ch.voiceChangerEnabled);
-    await room.init();
+    await initRoom(room, ch);
     if (ch.type === 'user') await require('../socket/handlers/roomHandler').startAutoDelete(ch.roomId, io);
   }
 
@@ -70,7 +83,8 @@ function serializeChannel(channel) {
   delete plain.passwordText;
   delete plain.creatorDeviceId;
   const room = getRoom(plain.roomId);
-  return { ...plain, hasPassword, onlineCount: room?.users.size ?? 0, voiceCount: room?.getVoiceUserCount() ?? 0 };
+  return { ...plain, hasPassword, onlineCount: room?.users.size ?? 0, voiceCount: room?.getVoiceUserCount() ?? 0,
+    ...(room?.table && { table: room.table.summary() }) };
 }
 
 function serializeChannels(channels) {
@@ -91,7 +105,8 @@ async function createChannel(data) {
   const channel = await Channel.create({
     roomId: data.roomId || data.name.toLowerCase().replace(/\s+/g, '-'),
     name: data.name,
-    maxUsers: data.maxUsers || 20,
+    maxUsers: data.gameKind ? capacityFor(data.gameKind, data.maxUsers ?? 12) : data.maxUsers || 20,
+    gameKind: data.gameKind,
     sortOrder,
     audioBitrate: data.audioBitrate ?? 48,
     password: await encodePassword(data.password),
@@ -102,6 +117,11 @@ async function createChannel(data) {
 
 async function updateChannel(roomId, updates) {
   if (typeof roomId !== 'string') throw new Error('频道 ID 无效');
+  const table = getRoom(roomId)?.table;
+  if (table && ((updates.maxUsers !== undefined && updates.maxUsers !== table.state.capacity) ||
+      (updates.newRoomId && updates.newRoomId !== roomId && table.state.seats.length))) {
+    throw new Error('桌游人数请在桌内设置，有人入座时不能修改桌号');
+  }
   validateChannel({ ...updates, roomId: updates.newRoomId ?? roomId });
   const setFields = Object.fromEntries(Object.entries(updates).filter(([, value]) => value !== undefined));
   if (updates.password !== undefined) {
@@ -184,7 +204,8 @@ async function createUserChannel(data) {
   const ch = await Channel.create({
     roomId: rid,
     name: data.name,
-    maxUsers: data.maxUsers || 10,
+    maxUsers: data.gameKind ? capacityFor(data.gameKind, data.maxUsers ?? 10) : data.maxUsers || 10,
+    gameKind: data.gameKind,
     sortOrder: 99999,
     audioBitrate: data.audioBitrate || 48,
     password: await encodePassword(data.password),
@@ -213,6 +234,9 @@ async function updateUserChannel(roomId, userId, updates) {
     : { roomId, type: 'user' };
   const ch = await Channel.findOne(query);
   if (!ch) return null;
+  if (ch.gameKind && updates.maxUsers !== undefined && updates.maxUsers !== ch.maxUsers) {
+    throw new Error('桌游人数请在桌内设置');
+  }
   const setFields = {};
   if (updates.name !== undefined) {
     if (await Channel.exists({ name: updates.name, roomId: { $ne: roomId } })) throw new Error('频道名已存在');

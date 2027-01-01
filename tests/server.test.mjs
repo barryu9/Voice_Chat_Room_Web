@@ -77,7 +77,9 @@ test('isolated MongoDB, Socket.IO and real mediasoup worker', async t => {
     const config = await send(admin, 'admin:config-getall', {}, 'admin:config-list');
     assert.ok(!Object.keys(config.config).some(key => key.includes('private:')));
     const diagnostics = await send(admin, 'admin:diagnostics-get', {}, 'admin:diagnostics');
-    assert.equal(diagnostics.totals.rooms, 3);
+    assert.deepEqual(memberLogin.rooms.filter(r => !r.gameKind).map(r => r.roomId), ['lobby', 'music', 'gaming']);
+    assert.deepEqual(memberLogin.rooms.filter(r => r.gameKind).map(r => r.gameKind), ['moon', 'harbor']);
+    assert.equal(diagnostics.totals.rooms, memberLogin.rooms.length);
     assert.ok(Number.isFinite(diagnostics.workerResponseMs));
     assert.deepEqual(diagnostics.protocols, { udp: 0, tcp: 0, pending: 0 });
   });

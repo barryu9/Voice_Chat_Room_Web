@@ -9,6 +9,9 @@ import { submitAction } from '../../services/actionService';
 import { getSocket } from '../../services/socketService';
 import { Switch } from '../common/Switch';
 import { StepperInput } from '../common/StepperInput';
+import { RoomKindSelector } from '../lobby/RoomKindSelector';
+import { gameCatalog } from '../../utils/gameCatalog';
+import type { GameKind } from '../../types/game';
 import { showToast } from '../common/Toast';
 import { BanList } from './BanList';
 import { ConfirmModal } from '../common/ConfirmModal';
@@ -314,6 +317,7 @@ export const AdminPanel: React.FC = () => {
   const [newName, setNewName] = useState('');
   const [newRoomId, setNewRoomId] = useState('');
   const [newMax, setNewMax] = useState(20);
+  const [newKind, setNewKind] = useState<GameKind | ''>('');
   const [newAudioBitrate, setNewAudioBitrate] = useState(48);
   const [newPassword, setNewPassword] = useState('');
   const [newVoiceChangerEnabled, setNewVoiceChangerEnabled] = useState(voiceChangerGlobalEnabled);
@@ -373,12 +377,15 @@ export const AdminPanel: React.FC = () => {
     setCreateError('');
     try {
       await submitAction(EVENTS.CLIENT.ADMIN_CHANNEL_CREATE, {
+        gameKind: newKind || undefined,
         name, maxUsers: newMax, roomId: newRoomId.trim() || undefined, audioBitrate: newAudioBitrate,
         password, voiceChangerEnabled: newVoiceChangerEnabled,
       }, 'admin:channel-created');
       setShowCreate(false);
       setNewName('');
       setNewRoomId('');
+      setNewKind('');
+      setNewMax(20);
       setNewPassword('');
       showToast(`频道 "${name}" 已创建`, 'success');
     } catch (error) {
@@ -572,6 +579,7 @@ export const AdminPanel: React.FC = () => {
                           </svg>
                         )}
                         {ch.name}
+                        {ch.gameKind && <span className="ml-2 text-xs text-gray-400">桌游 · {gameCatalog[ch.gameKind].name}</span>}
                       </span>
                     </div>
                     <span className="text-xs text-gray-500 break-all">{ch.roomId}</span>
@@ -589,7 +597,8 @@ export const AdminPanel: React.FC = () => {
                         </div>
                         <div className="w-28">
                           <span className="block text-xs text-gray-400 mb-1">人数上限</span>
-                          <StepperInput value={editMax} onChange={setEditMax} min={2} max={100} />
+                          {ch.gameKind ? <p className="text-sm">{editMax} 人 · 桌内配局</p>
+                            : <StepperInput value={editMax} onChange={setEditMax} min={2} max={100} />}
                         </div>
                         <div>
                           <label htmlFor="editAudioBitrate" className="block text-xs text-gray-400 mb-1">音质</label>
@@ -735,13 +744,17 @@ export const AdminPanel: React.FC = () => {
 
       {showCreate && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 backdrop-blur-sm">
-          <div ref={createDialogRef} role="dialog" aria-modal="true" aria-labelledby="admin-create-channel-title" tabIndex={-1} className="glass-panel p-5 w-full max-w-lg mx-4 animate-in zoom-in-95 fade-in duration-200">
+          <div ref={createDialogRef} role="dialog" aria-modal="true" aria-labelledby="admin-create-channel-title" tabIndex={-1} className="glass-panel max-h-[calc(100dvh-1.5rem)] overflow-y-auto p-5 w-full max-w-lg mx-4 animate-in zoom-in-95 fade-in duration-200">
             <h3 id="admin-create-channel-title" className="text-lg font-semibold text-white mb-4">新建频道</h3>
             <div className="space-y-3">
               <label className="block">
                 <span className="text-xs text-gray-400">频道名称</span>
                 <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="如：大厅" maxLength={20} className="w-full bg-gray-800/60 border border-gray-600/50 rounded-lg px-3 py-2 mt-1 text-sm text-white placeholder-gray-600 focus:outline-none focus:border-primary-500/50 h-8" />
               </label>
+              <RoomKindSelector kind={newKind} limit={100} onChange={kind => {
+                setNewKind(kind);
+                setNewMax(kind ? gameCatalog[kind].max : 20);
+              }} />
               <div className="flex gap-2">
                 <label className="min-w-0 flex-1">
                   <span className="text-xs text-gray-400">简称（可选）</span>
@@ -750,7 +763,8 @@ export const AdminPanel: React.FC = () => {
                 <div className="min-w-0 w-32">
                   <span className="text-xs text-gray-400">人数上限</span>
                   <div className="mt-1">
-                    <StepperInput value={newMax} onChange={setNewMax} min={2} max={100} />
+                    <StepperInput value={newMax} onChange={setNewMax} min={newKind ? gameCatalog[newKind].min : 2}
+                      max={newKind ? gameCatalog[newKind].max : 100} />
                   </div>
                 </div>
               </div>

@@ -7,7 +7,7 @@ import { showToast } from '../common/Toast';
 import { useModalDialog } from '../../hooks/useModalDialog';
 
 interface Props {
-  channel: { roomId: string; name: string; maxUsers: number; audioBitrate?: number; password?: string; hasPassword?: boolean; voiceChangerEnabled?: boolean };
+  channel: import('../../utils/constants').Channel;
   maxNameLen: number;
   maxUsers: number;
   allowedBitrates: number[];
@@ -44,7 +44,7 @@ export const EditUserChannelModal: React.FC<Props> = ({ channel, maxNameLen, max
     setError('');
     try {
       await submitAction('user:channel-update', {
-        roomId: channel.roomId, name: trimmed, maxUsers: Math.min(max, maxUsers), audioBitrate: bitrate,
+        roomId: channel.roomId, name: trimmed, maxUsers: channel.gameKind ? undefined : Math.min(max, maxUsers), audioBitrate: bitrate,
         password, voiceChangerEnabled: vcEnabled,
       }, 'user:channel-updated', data => data.roomId === channel.roomId);
       showToast('频道已更新', 'success');
@@ -58,7 +58,7 @@ export const EditUserChannelModal: React.FC<Props> = ({ channel, maxNameLen, max
 
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 backdrop-blur-sm">
-      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="edit-channel-title" tabIndex={-1} className="glass-panel p-5 w-full max-w-sm mx-4 animate-in zoom-in-95 fade-in duration-200">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="edit-channel-title" tabIndex={-1} className="glass-panel max-h-[calc(100dvh-1.5rem)] overflow-y-auto p-5 w-full max-w-sm mx-4 animate-in zoom-in-95 fade-in duration-200">
         <h3 id="edit-channel-title" className="text-lg font-semibold text-white mb-5">编辑频道</h3>
         <div className="space-y-4">
           <label className="block space-y-1.5">
@@ -68,7 +68,8 @@ export const EditUserChannelModal: React.FC<Props> = ({ channel, maxNameLen, max
           <div className="grid grid-cols-2 gap-3">
             <div className="min-w-0 space-y-1.5">
               <span className="text-xs text-gray-400">人数上限</span>
-              <StepperInput value={max} onChange={setMax} min={2} max={maxUsers} />
+              {channel.gameKind ? <p className="text-sm py-1">{max} 人 · 桌内配局</p>
+                : <StepperInput value={max} onChange={setMax} min={2} max={maxUsers} />}
             </div>
             <label className="block space-y-1.5">
               <span className="text-xs text-gray-400">音质</span>

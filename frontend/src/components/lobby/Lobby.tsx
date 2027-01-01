@@ -11,6 +11,8 @@ import { EVENTS } from '../../utils/constants';
 import { getSavedNickname, saveNickname } from '../../utils/cookies';
 import { containsBlockedWord } from '../../utils/blockedWords';
 import { ChannelCard } from './ChannelCard';
+import { GameTables } from './GameTables';
+import { joinPayload } from '../../services/gameService';
 import { NicknameModal } from './NicknameModal';
 import { AdminLogin } from '../admin/AdminLogin';
 import { Announcement } from '../common/Announcement';
@@ -27,6 +29,8 @@ import { useModalDialog } from '../../hooks/useModalDialog';
 
 export const Lobby: React.FC = () => {
   const channels = useRoomStore((s) => s.channels);
+  const fixed = channels.filter(c => !c.gameKind && c.type !== 'user');
+  const temporary = channels.filter(c => !c.gameKind && c.type === 'user');
   const isLoggedIn = useUserStore((s) => s.isLoggedIn);
   const currentRoom = useUserStore((s) => s.currentRoom);
   const userId = useUserStore((s) => s.userId);
@@ -89,13 +93,13 @@ export const Lobby: React.FC = () => {
       setPwdRoomId(pendingChannelId);
       setPwdError('');
     } else {
-      getSocket()?.emit(EVENTS.CLIENT.ROOM_JOIN, { roomId: pendingChannelId });
+      getSocket()?.emit(EVENTS.CLIENT.ROOM_JOIN, joinPayload(pendingChannelId));
     }
     setPendingChannelId('');
   }, [pendingChannelId, channels, showAdmin]);
 
   const handleJoin = (roomId: string) => {
-    getSocket()?.emit(EVENTS.CLIENT.ROOM_JOIN, { roomId });
+    getSocket()?.emit(EVENTS.CLIENT.ROOM_JOIN, joinPayload(roomId));
   };
 
   const handleJoinWithPwd = (roomId: string) => {
@@ -108,7 +112,7 @@ export const Lobby: React.FC = () => {
   };
 
   const handlePwdSubmit = async (password: string) => {
-    getSocket()?.emit(EVENTS.CLIENT.ROOM_JOIN, { roomId: pwdRoomId, password });
+    getSocket()?.emit(EVENTS.CLIENT.ROOM_JOIN, joinPayload(pwdRoomId, { password }));
   };
 
   const handlePwdClose = () => {
@@ -234,24 +238,28 @@ export const Lobby: React.FC = () => {
           </div>
         ) : (
           <>
-            <h2 className="channel-section"><Radio aria-hidden />固定频道 <span>{channels.filter(c => c.type !== 'user').length}</span></h2>
+            <h2 className="channel-section"><Radio aria-hidden />固定频道 <span>{fixed.length}</span></h2>
             <div className="channel-grid">
-              {channels.filter(c => c.type !== 'user').map((ch) => (
+              {fixed.map((ch) => (
                 <ChannelCard key={ch.roomId} channel={ch} onJoin={handleJoin} onJoinWithPwd={handleJoinWithPwd} disabled={currentRoom === ch.roomId} currentUserId={userId} />
               ))}
             </div>
 
+            <GameTables rooms={channels.filter(c => c.gameKind && (c.type !== 'user' || adminConfig.userChannelEnabled))}
+              userId={userId} admin={showAdmin} onJoin={handleJoin} onPassword={handleJoinWithPwd}
+              onEdit={handleEditChannel} onDelete={handleDeleteChannel} />
+
             {adminConfig.userChannelEnabled && (
             <>
             <div className="flex items-center justify-between gap-2 mt-9 mb-4">
-              <h2 className="channel-section" data-tip="无人时自动删除" title="无人时自动删除"><Clock3 aria-hidden />临时频道 <span>{channels.filter(c => c.type === 'user').length}</span></h2>
+              <h2 className="channel-section" data-tip="无人时自动删除" title="无人时自动删除"><Clock3 aria-hidden />临时频道 <span>{temporary.length}</span></h2>
               <button onClick={() => setShowCreateModal(true)} className="ui-action primary" aria-label="+ 创建频道" title="创建临时频道"><Plus />创建频道</button>
             </div>
-            {!channels.some(c => c.type === 'user') && <div className="channel-empty text-gray-400">
+            {!temporary.length && <div className="channel-empty text-gray-400">
               <Clock3 aria-hidden size={22} />暂无临时频道，空闲后自动删除
             </div>}
             <div className="channel-grid">
-              {(channels.filter(c => c.type === 'user') as any[]).sort((a, b) => {
+              {temporary.sort((a, b) => {
                 const aOwn = a.creatorUserId === userId;
                 const bOwn = b.creatorUserId === userId;
                 if (aOwn && !bOwn) return -1;

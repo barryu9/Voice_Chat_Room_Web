@@ -8,6 +8,7 @@
 
 [八项新功能的入口、默认值和验收步骤](docs/ROOM_FEATURES.md)
 
+- [无人主持的桌游房](docs/TABLETOP.md)提供像素风《月隐村》和漫画风《雾港议会》。可免注册组桌、编辑职业和房规、单人练习。服务器负责发牌、切换语音、计票和判胜。桌内可读故事、玩法、职业图鉴与 Wiki，也能给其他席位做私人标注。
 - 免注册进入。输入昵称即可加入，勾选后 30 天内可自动进入。设备标识仅用于访客管理，其他成员看到的是站内代号。同名成员用短号区分。
 - 频道大厅：支持系统频道和用户自建频道，可设置人数上限、密码、公告和管理配置。
 - 实时语音：基于 Mediasoup SFU，语音成员只在真正加入语音后显示。
@@ -191,6 +192,8 @@ npm run test:browser
 npm run test:mic
 npm run test:voice
 npm run test:room
+npm run test:tabletop
+npm run test:tabletop:full
 npm run test:security
 npm run test:effects
 npm run test:a11y

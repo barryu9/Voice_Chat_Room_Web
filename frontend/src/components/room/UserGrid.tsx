@@ -7,7 +7,7 @@ import { useUserStore } from '../../stores/userStore';
 import { memberCodes } from '../../utils/memberNames';
 import { UserCard } from './UserCard';
 
-export const UserGrid: React.FC = React.memo(() => {
+export const UserGrid: React.FC<{ hideChat?: boolean }> = React.memo(({ hideChat }) => {
   const chatEnabled = useAdminStore(s => s.config.chatEnabled);
   const roomId = useUserStore(s => s.currentRoom);
   const roomUsers = useRoomStore((s) => s.roomUsers);
@@ -28,7 +28,7 @@ export const UserGrid: React.FC = React.memo(() => {
         <h3 className="channel-section">
           <UsersRound aria-hidden />语音成员 <span className="text-primary-400">{userCount}</span>
         </h3>
-        {roomId && chatEnabled && <RoomChat key={roomId} roomId={roomId} />}
+        {!hideChat && roomId && chatEnabled && <RoomChat key={roomId} roomId={roomId} />}
       </div>
       <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
         {users.map((u) => (

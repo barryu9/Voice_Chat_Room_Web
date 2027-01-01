@@ -959,7 +959,9 @@ body {
   border-color: var(--border) !important;
 }
 
-[data-theme-mode="light"] button {
+/* The game table and lobby covers have their own dark palettes. Keep the
+   ordinary theme on the member dialog embedded inside a game. */
+[data-theme-mode="light"] button:not(:where(.gt :not(.gt-members *), .table-tile *)) {
   color: var(--text) !important;
 }
 
@@ -1148,12 +1150,12 @@ body {
     linear-gradient(135deg, var(--swatch), rgb(var(--color-primary-200))) !important;
 }
 
-[data-theme-mode="light"] button:disabled {
+[data-theme-mode="light"] button:disabled:not(:where(.gt :not(.gt-members *), .table-tile *)) {
   color: #6b7280 !important;
   opacity: 0.6;
 }
 
-[data-theme-mode="light"] svg {
+[data-theme-mode="light"] svg:not(:where(.gt :not(.gt-members *), .table-tile *)) {
   color: var(--text) !important;
 }
 

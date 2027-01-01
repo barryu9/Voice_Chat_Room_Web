@@ -4,6 +4,8 @@ import type { VoiceSettings } from '../../utils/customVoice';
 import type { Scene } from '../../utils/audioScenes';
 import type { MicAdvice } from '../../utils/micCalibration';
 import React, { lazy, Suspense, useCallback, useState, useEffect, useRef } from 'react';
+import { useGameStore } from '../../stores/gameStore';
+import { saveSeatKey } from '../../services/gameService';
 import { useUserStore } from '../../stores/userStore';
 import { useRoomStore } from '../../stores/roomStore';
 import { useMediaStore } from '../../stores/mediaStore';
@@ -35,12 +37,14 @@ import { EVENTS, getAudioQualityLabel } from '../../utils/constants';
 import { clearChannelUrlParam } from '../../utils/helpers';
 import { useInstallPrompt } from '../../hooks/useInstallPrompt';
 
+const GameRoom = lazy(() => import('../games/GameRoom'));
 const InviteModal = lazy(() => import('./InviteModal').then(m => ({ default: m.InviteModal })));
 const CallDiagnostics = lazy(() => import('../audio/CallDiagnostics').then(m => ({ default: m.CallDiagnostics })));
 const VoicePreviewModal = lazy(() => import('../audio/VoicePreviewModal').then((module) => ({ default: module.VoicePreviewModal })));
 const VoicePreflightModal = lazy(() => import('../audio/VoicePreflightModal').then((module) => ({ default: module.VoicePreflightModal })));
 
 export const RoomPanel: React.FC = () => {
+  const game = useGameStore(s => s.view);
   const currentRoom = useUserStore((s) => s.currentRoom);
   const setCurrentRoom = useUserStore((s) => s.setCurrentRoom);
   const connectionState = useUserStore((s) => s.connectionState);
@@ -289,6 +293,11 @@ export const RoomPanel: React.FC = () => {
     stopProduce();
     if (isVoiceConnected) playSound('disconnected');
     getSocket()?.emit(EVENTS.CLIENT.ROOM_LEAVE);
+    const table = useGameStore.getState();
+    if (table.view) {
+      if (['lobby', 'end'].includes(table.view.phase)) saveSeatKey(table.view.roomId);
+      table.clear();
+    }
     useMediaStore.getState().reset();
     setCurrentRoom(null);
     clearChannelUrlParam();
@@ -473,10 +482,67 @@ export const RoomPanel: React.FC = () => {
 
   if (!currentRoom) return null;
 
+  const controls = (
+    <AudioControls
+      micLock={game ? !isVoiceConnected ? '请先加入语音' : !game.audio.grant ? '当前阶段由系统闭麦' : undefined : undefined}
+      gain={gain}
+      muted={muted}
+      threshold={threshold}
+      audioLevel={audioLevel}
+      noiseSuppressionEnabled={noiseSuppressionEnabled}
+      noiseStrength={noiseStrength}
+      deviceNoise={noiseStatus === 'device'}
+      onNoiseStrengthChange={setNoiseStrength}
+      echoCancellationEnabled={echoCancellationEnabled}
+      autoGainControlEnabled={autoGainControlEnabled}
+      vocalEnhancerEnabled={vocalEnhancerEnabled}
+      onToggleMute={handleMicToggle}
+      onGainChange={updateGain}
+      onThresholdChange={updateThreshold}
+      onNoiseSuppressionToggle={handleNoiseSuppressionToggle}
+      onEchoCancellationToggle={handleEchoCancellationToggle}
+      onAutoGainControlToggle={handleAutoGainControlToggle}
+      onVocalEnhancerToggle={handleVocalEnhancerToggle}
+      noiseTransiting={noiseTransiting}
+      echoTransiting={echoTransiting}
+      agcTransiting={agcTransiting}
+      vocalEnhancerTransiting={vocalEnhancerTransiting}
+      inputs={audioInputs}
+      outputs={audioOutputs}
+      selectedInput={selectedInput}
+      selectedOutput={selectedOutput}
+      onInputChange={handleDeviceChange}
+      onOutputChange={handleOutputChange}
+      isAllMuted={isAllMuted}
+      masterVolume={masterVolume}
+      onToggleMuteAll={handleToggleMuteAll}
+      onMasterVolumeChange={setMasterVolume}
+      playbackBalanceEnabled={playbackBalanceEnabled}
+      onPlaybackBalanceToggle={handlePlaybackBalanceToggle}
+      amIServerMuted={amIServerMuted}
+      voiceChangerEnabled={voiceChangerAllowed}
+      onVoiceChangerToggle={handleVoiceChangerToggle}
+      onVoiceChangerPresetChange={handleVoiceChangerPresetChange}
+      onVoiceChangerPreview={() => setPreview('voice')}
+      onScene={applyScene}
+      onCalibrate={() => setPreview('calibrate')}
+      onMicTest={() => setPreview('mic')}
+      vcTransiting={vcTransiting}
+    />
+  );
   const activeKicked = kickedList.filter(k => k.expiresAt > Date.now());
 
   return (
     <div className="min-h-[100dvh] relative">
+      {game && game.roomId === currentRoom ? (
+        <Suspense fallback={<p role="status" className="p-8 text-center">正在入座…</p>}>
+          <GameRoom key={game.id} game={game} channel={currentChannel}
+            voice={{ controls, connected: isVoiceConnected, connecting: connecting || preflightRunning,
+              reconnecting: voiceReconnectPending, join: handleVoiceJoinRequest, leave: handleVoiceDisconnect,
+              diagnose: () => setDiagnosing(true) }}
+            onShare={() => setShowShareModal(true)} onLeave={handleLeaveRoom} />
+        </Suspense>
+      ) : <>
       <TechBackground />
       <div className="room-shell max-w-6xl mx-auto px-4 pt-6 pb-[calc(7.5rem+env(safe-area-inset-bottom))] sm:pb-6 relative z-10">
         <header className="relative flex items-center gap-3 mb-6">
@@ -545,51 +611,7 @@ export const RoomPanel: React.FC = () => {
         )}
 
         <div className="room-mobile-audio-bar glass-panel px-3 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:p-4 sm:mb-6 flex flex-wrap items-center gap-x-2 gap-y-1.5 sm:gap-4 overflow-visible sm:static fixed bottom-0 left-0 right-0 z-40 rounded-none sm:rounded-2xl">
-          <AudioControls
-            gain={gain}
-            muted={muted}
-            threshold={threshold}
-            audioLevel={audioLevel}
-            noiseSuppressionEnabled={noiseSuppressionEnabled}
-            noiseStrength={noiseStrength}
-            deviceNoise={noiseStatus === 'device'}
-            onNoiseStrengthChange={setNoiseStrength}
-            echoCancellationEnabled={echoCancellationEnabled}
-            autoGainControlEnabled={autoGainControlEnabled}
-            vocalEnhancerEnabled={vocalEnhancerEnabled}
-            onToggleMute={handleMicToggle}
-            onGainChange={updateGain}
-            onThresholdChange={updateThreshold}
-            onNoiseSuppressionToggle={handleNoiseSuppressionToggle}
-            onEchoCancellationToggle={handleEchoCancellationToggle}
-            onAutoGainControlToggle={handleAutoGainControlToggle}
-            onVocalEnhancerToggle={handleVocalEnhancerToggle}
-            noiseTransiting={noiseTransiting}
-            echoTransiting={echoTransiting}
-            agcTransiting={agcTransiting}
-            vocalEnhancerTransiting={vocalEnhancerTransiting}
-            inputs={audioInputs}
-            outputs={audioOutputs}
-            selectedInput={selectedInput}
-            selectedOutput={selectedOutput}
-            onInputChange={handleDeviceChange}
-            onOutputChange={handleOutputChange}
-            isAllMuted={isAllMuted}
-            masterVolume={masterVolume}
-            onToggleMuteAll={handleToggleMuteAll}
-            onMasterVolumeChange={setMasterVolume}
-            playbackBalanceEnabled={playbackBalanceEnabled}
-            onPlaybackBalanceToggle={handlePlaybackBalanceToggle}
-            amIServerMuted={amIServerMuted}
-            voiceChangerEnabled={voiceChangerAllowed}
-            onVoiceChangerToggle={handleVoiceChangerToggle}
-            onVoiceChangerPresetChange={handleVoiceChangerPresetChange}
-            onVoiceChangerPreview={() => setPreview('voice')}
-            onScene={applyScene}
-            onCalibrate={() => setPreview('calibrate')}
-            onMicTest={() => setPreview('mic')}
-            vcTransiting={vcTransiting}
-          />
+          {controls}
 
           {isVoiceConnected && (
             <button type="button" aria-haspopup="dialog" onClick={() => setDiagnosing(true)} className="order-first sm:order-none flex min-h-6 rounded-lg hover:bg-white/5 w-full sm:w-auto items-center gap-2 px-1 text-[11px] text-gray-400 tabular-nums"
@@ -679,6 +701,8 @@ export const RoomPanel: React.FC = () => {
           )}
         </div>
       </div>
+
+      </>}
 
       {showShareModal && (
         <Suspense fallback={null}>

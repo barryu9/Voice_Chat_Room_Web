@@ -5,6 +5,9 @@ import { useRoomStore } from '../stores/roomStore';
 import { useUserStore } from '../stores/userStore';
 import { useAdminStore } from '../stores/adminStore';
 import { useMediaStore } from '../stores/mediaStore';
+import { useGameStore } from '../stores/gameStore';
+import type { GameView, TableSummary } from '../types/game';
+import { forgetSeatKeys, joinPayload, saveSeatKey } from './gameService';
 import { playSound } from './soundService';
 import { EVENTS } from '../utils/constants';
 import { clearChannelUrlParam } from '../utils/helpers';
@@ -22,8 +25,33 @@ let socket: Socket | null = null;
 // Session proof is never placed in localStorage, room lists or broadcasts.
 let recoveryToken: string | undefined;
 let restoringRoom = false;
+let incomingTable: GameView | undefined;
+
+function applyTable(view: GameView) {
+  const game = useGameStore.getState();
+  const previous = game.view;
+  if (!previous || previous.id !== view.id || previous.epoch !== view.epoch ||
+      previous.audio.grant !== view.audio.grant) {
+    // Cancel the old microphone ACK before React can render an open mic
+    // in the new audience. The server has already paused the old routes.
+    silenceLocalMic(true);
+    useRoomStore.setState({ activeSpeakers: new Map() });
+  }
+  game.accept(view);
+  if (previous?.id !== view.id || useMediaStore.getState().isAllMuted ||
+      useUserStore.getState().connectionState !== 'connected') return;
+  const invitation = view.me.request;
+  if ((view.speaker === view.me.no && view.epoch !== previous.epoch) ||
+      (invitation?.to === view.me.no && invitation.expires !== previous.me.request?.expires)) {
+    playSound('tableAlert');
+  } else if (view.phase !== previous.phase && !['lobby', 'countdown'].includes(view.phase)) {
+    playSound('tablePhase');
+  }
+}
 
 function clearSession() {
+  incomingTable = undefined;
+  useGameStore.getState().clear();
   recoveryToken = undefined;
   restoringRoom = false;
   useAdminStore.getState().setAdmin(false);
@@ -32,6 +60,8 @@ function clearSession() {
 
 function exitRoom() {
   restoringRoom = false;
+  incomingTable = undefined;
+  useGameStore.getState().clear();
   releaseVoice(false);
   useUserStore.getState().setCurrentRoom(null);
   useMediaStore.getState().reset();
@@ -107,6 +137,7 @@ function resetSocketLifecycleState() {
 }
 
 export function endCurrentSession(options: { disconnect?: boolean } = {}) {
+  forgetSeatKeys();
   clearSession();
   if (!socket) return;
   if (socket.connected) socket.emit(EVENTS.CLIENT.USER_LOGOUT);
@@ -126,8 +157,20 @@ export function disconnectSocket() {
   resetSocketLifecycleState();
 }
 
+function dropExpiredRoomRequests(connection: Socket) {
+  // On wake, a heartbeat can expire during emit(), before "disconnect".
+  // Socket.IO would replay these packets before the next "connect"/login.
+  // Remove them here so Socket.IO also rejects their outstanding ACKs.
+  connection.sendBuffer = connection.sendBuffer.filter(({ data }) => {
+    const event: unknown = Array.isArray(data) ? data[0] : undefined;
+    return typeof event !== 'string' ||
+      (event !== EVENTS.CLIENT.USER_MUTE_SELF && !/^(?:rtp|transport|producer|consumer|game):/.test(event));
+  });
+}
+
 function registerConnectionListeners() {
   if (!socket) return;
+  const connection = socket;
 
   const emitCurrentLogin = (recoverSession = false) => {
     const { isLoggedIn, nickname, loginDeviceId: deviceId } = useUserStore.getState();
@@ -151,9 +194,16 @@ function registerConnectionListeners() {
   });
 
   socket.on('disconnect', (reason) => {
+    dropExpiredRoomRequests(connection);
     clearSocketDisconnectTimer();
+    incomingTable = undefined;
     const media = useMediaStore.getState();
-    if (media.micOpening || (media.pushToTalk && !media.isMicMuted)) silenceLocalMic();
+    const game = useGameStore.getState();
+    if (game.view) {
+      game.setAutomatic(false);
+      silenceLocalMic(true);
+      useGameStore.setState({ view: { ...game.view, audio: { mode: 'locked' } } });
+    } else if (media.micOpening || (media.pushToTalk && !media.isMicMuted)) silenceLocalMic();
     if (reason === 'io client disconnect') return;
     if (reason === 'io server disconnect') {
       exitRoom();
@@ -214,7 +264,7 @@ function registerListeners() {
       // Keep join controls gated through login and the new room snapshot.
       useUserStore.getState().setConnectionState('reconnecting');
       restoringRoom = true;
-      socket?.emit(EVENTS.CLIENT.ROOM_JOIN, { roomId: roomToRestore });
+      socket?.emit(EVENTS.CLIENT.ROOM_JOIN, joinPayload(roomToRestore));
     }
     if (socketReconnectWarningShown && roomToRestore) {
       useRoomStore.getState().setNotification(media.voiceReconnectPending ? '网络已恢复，正在恢复语音...' : '网络连接已恢复');
@@ -238,6 +288,12 @@ function registerListeners() {
     useRoomStore.getState().setChannels(data.rooms || []);
   });
 
+  socket.on('game:seat', ({ roomId, key }: { roomId: string; key: string }) => saveSeatKey(roomId, key));
+  socket.on('game:state', (view: GameView) => {
+    if (useUserStore.getState().currentRoom === view.roomId) applyTable(view);
+    else incomingTable = view;
+  });
+
   socket.on(EVENTS.SERVER.ROOM_USERS, (data) => {
     const previous = useUserStore.getState().currentRoom;
     if (previous && previous !== data.roomId && !restoringRoom) {
@@ -250,6 +306,15 @@ function registerListeners() {
     speakerExpiryTimers.clear();
     if (!useMediaStore.getState().isVoiceConnected) useMediaStore.getState().clearRemoteProducers();
     useUserStore.getState().setCurrentRoom(data.roomId);
+    if (incomingTable && incomingTable.roomId === data.roomId) applyTable(incomingTable);
+    incomingTable = undefined;
+    const game = useGameStore.getState();
+    if (game.view?.roomId !== data.roomId) game.clear();
+    else {
+      const url = new URL(window.location.href);
+      url.searchParams.set('channel', data.roomId);
+      window.history.replaceState(window.history.state, '', url);
+    }
     useRoomStore.getState().setRoomUsers(data.users || []);
     useRoomStore.getState().clearActivityLogs();
     useRoomStore.getState().addActivityLog('已进入频道，开始记录本频道动态');
@@ -392,11 +457,12 @@ function registerListeners() {
     }
   });
 
-  socket.on(EVENTS.SERVER.ROOM_ONLINE_UPDATED, (data: { counts: Array<{ roomId: string; onlineCount: number; voiceCount: number }> }) => {
+  socket.on(EVENTS.SERVER.ROOM_ONLINE_UPDATED, (data: { counts: Array<{ roomId: string; onlineCount: number; voiceCount: number; table?: TableSummary }> }) => {
     for (const c of data.counts) {
       useRoomStore.getState().updateChannel(c.roomId, {
         onlineCount: c.onlineCount,
         voiceCount: c.voiceCount,
+          ...(c.table && { table: c.table }),
       });
     }
   });
@@ -503,6 +569,7 @@ function registerListeners() {
   });
 
   const moderatorMute = () => {
+    useGameStore.getState().setAutomatic(false);
     // An open may still be in transit in the other direction, particularly
     // for a one-shot mute. Supersede it on the same socket as well.
     if (useMediaStore.getState().micOpening) void requestMicrophone(true);

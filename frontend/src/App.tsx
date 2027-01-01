@@ -3,6 +3,8 @@ import React, { lazy, Suspense, useEffect, useRef } from 'react';
 import { useAdminStore } from './stores/adminStore';
 import { useUserStore } from './stores/userStore';
 import { useRoomStore } from './stores/roomStore';
+import { useGameStore } from './stores/gameStore';
+import { joinPayload } from './services/gameService';
 import { useSocket } from './hooks/useSocket';
 import { useDeviceId } from './hooks/useDeviceId';
 import { useLatency } from './hooks/useLatency';
@@ -25,6 +27,8 @@ const App: React.FC = () => {
   const currentRoom = useUserStore((s) => s.currentRoom);
   const isLoggedIn = useUserStore((s) => s.isLoggedIn);
   const channels = useRoomStore((s) => s.channels);
+  const table = useGameStore(s => s.view?.roomId);
+  const inGame = !!currentRoom && (currentRoom === table || channels.some(c => c.roomId === currentRoom && c.gameKind));
   const siteName = useRoomStore((s) => s.siteName);
   const onlineSidebarOpen = useRoomStore((s) => s.onlineSidebarOpen);
   const appLoading = useUserStore((s) => s.appLoading);
@@ -171,7 +175,7 @@ const App: React.FC = () => {
     invitation.current = undefined;
     if (invite !== undefined) {
       clearChannelUrlParam();
-      getSocket()?.emit(EVENTS.CLIENT.ROOM_JOIN, { roomId: targetChannelId, invite });
+      getSocket()?.emit(EVENTS.CLIENT.ROOM_JOIN, joinPayload(targetChannelId, { invite }));
       return;
     }
 
@@ -180,7 +184,7 @@ const App: React.FC = () => {
       return;
     }
 
-    getSocket()?.emit(EVENTS.CLIENT.ROOM_JOIN, { roomId: targetChannelId });
+    getSocket()?.emit(EVENTS.CLIENT.ROOM_JOIN, joinPayload(targetChannelId));
   }, [appLoading, isLoggedIn, currentRoom, channels]);
 
   if (appLoading) {
@@ -206,8 +210,8 @@ const App: React.FC = () => {
 
   return (
     <>
-      {isLoggedIn && <OnlineMembersPanel />}
-      <div className={`transition-[padding] duration-200 ${isLoggedIn && onlineSidebarOpen ? 'lg:pl-64' : ''}`}>
+      {isLoggedIn && !inGame && <OnlineMembersPanel />}
+      <div className={`transition-[padding] duration-200 ${!inGame && isLoggedIn && onlineSidebarOpen ? 'lg:pl-64' : ''}`}>
         {currentRoom ? <RoomPanel /> : <Lobby />}
       </div>
       {showAdminPanel && <Suspense fallback={null}><AdminPanel /></Suspense>}

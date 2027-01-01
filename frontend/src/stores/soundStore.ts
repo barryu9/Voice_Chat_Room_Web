@@ -2,6 +2,8 @@ import { preferences } from '../utils/preferences';
 import { create } from 'zustand';
 
 export type SoundKey =
+  | 'tablePhase'
+  | 'tableAlert'
   | 'connected'
   | 'connectionLost'
   | 'disconnected'
@@ -14,6 +16,8 @@ export type SoundKey =
   | 'soundResumed';
 
 export const SOUND_LABELS: Record<SoundKey, string> = {
+  tablePhase:          '桌游阶段变化',
+  tableAlert:          '轮到发言或收到密谈',
   connected:           '自己进入频道',
   connectionLost:      '连接断开',
   disconnected:        '离开频道',
@@ -27,6 +31,8 @@ export const SOUND_LABELS: Record<SoundKey, string> = {
 };
 
 export const SOUND_FILES: Record<SoundKey, string> = {
+  tablePhase:          '/sounds/table-phase.wav',
+  tableAlert:          '/sounds/table-alert.wav',
   connected:           '/sounds/connected.wav',
   connectionLost:      '/sounds/connection_lost.wav',
   disconnected:        '/sounds/disconnected.wav',
@@ -44,9 +50,11 @@ const STORAGE_KEY = 'vc_sound_settings';
 function loadSettings(): Record<SoundKey, boolean> {
   try {
     const raw = preferences.getItem(STORAGE_KEY);
-    if (raw) return JSON.parse(raw);
+    if (raw) return { tablePhase: true, tableAlert: true, ...JSON.parse(raw) };
   } catch {}
   return {
+    tablePhase: true,
+    tableAlert: true,
     connected: true,
     connectionLost: true,
     disconnected: true,

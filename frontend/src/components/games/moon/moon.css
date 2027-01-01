@@ -1,0 +1,213 @@
+main.gt.gt-moon { --radius: 8px; --display: "Microsoft YaHei UI", "PingFang SC", sans-serif; }
+.gt-moon .gt-scene {
+  background-image: linear-gradient(#0f1b4322 0%,#09153324 46%,#080f2099 100%),url('../assets/village-night.webp');
+  image-rendering: pixelated;
+}
+.gt-moon[data-dark="false"] .gt-scene {
+  background-image: linear-gradient(#13245212 0%,#10204736 45%,#0a111b7a 100%),url('../assets/village-day.webp');
+}
+.gt-moon .gt-emblem { background-image: url('../assets/moon-roles.webp'); image-rendering: pixelated; }
+.gt-moon .gt-brand strong { text-shadow: 2px 2px #834426; }
+.gt-moon .gt-primary { border-radius: 6px; box-shadow: inset 0 -4px #d09755,0 3px #291e27; }
+.gt .moon-board {
+  margin: auto;
+  height: 100%;
+  width: min(100%, 185cqh, 1450px);
+  position: relative;
+}
+.gt .moon-orbit {
+  position: absolute;
+  inset: 13% 8%;
+  border-radius: 50%;
+  border: 2px dashed #ffe6a059;
+  background: radial-gradient(ellipse,#070f2d38,transparent 67%);
+  box-shadow: inset 0 0 56px #ffdf8821,0 0 26px #ffe2a520;
+  pointer-events: none;
+}
+.gt .moon-center {
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%,-50%);
+  width: min(43cqw,80cqh,398px);
+  padding: clamp(18px,4.4cqh,38px) clamp(12px,2cqw,24px) clamp(14px,2.8cqh,24px);
+  border: 2px solid #bd935f;
+  border-radius: 14px;
+  background: radial-gradient(ellipse at top,#25335cdd 0%,#111d39ec 65%,#0c142bf5);
+  box-shadow: 0 0 0 4px #201a27, 0 12px 30px #0b0a1769, inset 0 0 0 4px #151832,inset 0 0 0 5px #c7a87470;
+}
+.moon-center::after,.moon-center::before {
+  position: absolute;
+  content: '';
+  top: 50%;
+  width: 14px;
+  height: 14px;
+  background: #ffda87;
+  border: 3px solid #705138;
+  box-shadow: 0 0 0 3px #201a27;
+  transform: translateY(-50%) rotate(45deg);
+}
+.moon-center::before { left: -8px; }
+.moon-center::after { right: -8px; }
+.gt .moon-center > .gt-emblem {
+  width: min(8cqh, 64px);
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translate(-50%,-62%);
+  filter: drop-shadow(0 3px 3px #100d22);
+}
+.gt-moon .gt-turn { gap: clamp(6px,1.6cqh,15px); }
+.gt .moon-board .gt-seat {
+  width: min(13.6%, 23cqh, 151px);
+  position: absolute;
+  transform: translate(-50%,-50%);
+}
+.gt .moon-board .gt-portrait {
+  width: min(14cqh,11cqw,124px);
+  margin-bottom: -1px;
+  filter: drop-shadow(0 4px 5px #0408158c);
+}
+.moon-board .gt-person {
+  image-rendering: pixelated;
+  background-image: url('../assets/villagers.webp');
+  transform-origin: bottom;
+  filter: drop-shadow(0 2px 0 #0609189c);
+}
+.moon-board .gt-seat[data-state="free"] .gt-portrait {
+  width: min(8.2cqh,6cqw,64px);
+  border: 2px dashed #fff1c680;
+  border-radius: 50%;
+  background-color: var(--shade);
+  color: var(--paper);
+  margin-bottom: 6px;
+}
+.moon-board .gt-seat[data-state="free"] .gt-portrait > svg { height: 50%; width: 50%; }
+.gt .moon-board .gt-nameplate {
+  padding: 4px 10px;
+  border: 1px solid #a3875e;
+  border-radius: 7px;
+  background: #101833f2;
+  box-shadow: 0 2px 0 2px #101226a1;
+}
+.gt .moon-board .gt-seat[data-state="free"] .gt-nameplate {
+  background: #0e162dde;
+  border: 1px solid #ffe6b262;
+  color: #e3e4ef;
+  font-weight: 500;
+  font-size: 13px;
+}
+.gt .moon-board .gt-seat:is([data-selected="true"],[data-self="true"]) .gt-nameplate {
+  color: #ffedb7;
+  background: #3f2a22;
+  border-color: var(--gold);
+}
+.gt .moon-board .gt-seat[data-selected="true"] .gt-portrait {
+  filter: drop-shadow(0 0 9px #ffea89) drop-shadow(0 0 8px #ffa125);
+}
+.gt .moon-board .gt-seat:is([data-turn="true"],[data-speaking="true"]) .gt-nameplate {
+  box-shadow: 0 0 0 2px var(--green),0 0 16px #56e898ae;
+  border-color: transparent;
+}
+.moon-board .gt-seat[data-speaking="true"] .gt-person { animation: gt-talk .36s steps(2,end) alternate infinite; }
+@keyframes gt-talk { 100% { transform: translateY(-3px); } }
+.gt .moon-board .gt-badge { top: 56%; left: 4%; border: 1px solid #0004; }
+.gt-moon[data-phase="end"] .gt-badge { top: 0; }
+@container (max-width: 890px) or (max-height: 535px) {
+  .gt .moon-board .gt-seat { width: min(13.6%,124px); }
+  .gt .moon-board .gt-nameplate { padding: 3px 6px; font-size: 12px; gap: 4px; }
+  .gt .moon-board .gt-crown { width: 16px; }
+  .gt .moon-center { width: min(49cqw, 92cqh, 370px); padding: 18px 10px 13px; }
+  .gt .moon-center > .gt-emblem { width: 38px; }
+  .gt .moon-center .gt-turn { gap: 5px; }
+  .gt .moon-center .gt-btn { min-height: 34px; padding: 0 10px; font-size: 13px; }
+  .gt .moon-center .gt-tool { min-height: 34px; min-width: 34px; padding: 0 7px; }
+  .gt .moon-center .gt-turn-title h1 { font-size: 21px; }
+  .gt .moon-board .gt-seat[data-state="free"] .gt-nameplate { font-size: 12px; }
+}
+@container (max-height: 400px) {
+  .gt .moon-board { width: min(100%, 265cqh); }
+  .gt .moon-board .gt-portrait { width: min(16cqh,9cqw); }
+  .gt .moon-board .gt-seat { width: min(14cqw,28cqh); }
+  .gt .moon-board .gt-seat[data-state="free"] .gt-portrait { width: 9cqh; margin-bottom: 3px; }
+  .gt .moon-board .gt-nameplate { font-size: 11px; padding: 1px 4px; gap: 3px; }
+  .gt .moon-board .gt-no { font-size: 11px; }
+  .gt .moon-board .gt-seat-sign svg { width: 11px; height: 11px; }
+  .gt .moon-center { width: min(46cqw, 128cqh, 350px); padding: 9px 8px; }
+  .gt .moon-center > .gt-emblem { display: none; }
+  .gt .moon-center .gt-turn-title h1 { font-size: 17px; }
+  .gt .moon-center .gt-turn { gap: 3px; }
+  .gt .moon-center .gt-rule-link { display: none; }
+  .gt .moon-center .gt-turn p { font-size: 12px; line-height: 1.35; }
+  .gt .moon-board .gt-badge { top: 0; left: 0; font-size: 10px; padding: 1px 3px; }
+  .gt .moon-board .gt-seat .gt-crown { display: none; }
+}
+@container (max-width: 725px) {
+  .gt .moon-center { width: min(48cqw, 330px); }
+  .gt .moon-center .gt-btn { padding: 0 8px; }
+  .gt .moon-center .gt-actions { gap: 4px; }
+}
+@container (max-width: 625px) {
+  .gt .moon-center .gt-actions > .gt-tool, .gt .moon-center .gt-actions > .gt-btn svg { display: none; }
+}
+@container (max-height: 270px) {
+  .gt .moon-board .gt-portrait { width: min(14cqh,9cqw); }
+  .gt .moon-center .gt-turn { gap: 2px; }
+  .gt .moon-center .gt-btn { min-height: 29px; }
+  .gt .moon-center .gt-turn p { font-size: 11px; }
+  .gt .moon-center .gt-fast { position: absolute; right: 2px; top: 0; font-size: 10px; }
+  .gt .moon-center .gt-fast svg { display: none; }
+}
+/* Keep each touch target in its own cell on shallow landscape screens.
+   Empty seats and a full twelve-seat table have the same hit areas. */
+@container (max-height: 456px) {
+  .gt .moon-board {
+    display: grid;
+    grid-template-columns: 1fr 1fr min(40%,340px) 1fr 1fr;
+    grid-template-rows: repeat(3,minmax(0,1fr));
+    align-items: center;
+    justify-items: center;
+    width: min(100%,1110px);
+    padding: 4px;
+    gap: 2px;
+  }
+  .gt .moon-board:is([data-size="6"],[data-size="7"],[data-size="8"]) {
+    grid-template-rows: repeat(2,minmax(0,1fr));
+  }
+  .gt .moon-orbit { display: none; }
+  .gt .moon-center {
+    grid-column: 3;
+    grid-row: 1/-1;
+    position: relative;
+    top: auto;
+    left: auto;
+    transform: none;
+    width: calc(100% - 18px);
+    padding: 15px 10px;
+  }
+  .gt .moon-center .gt-btn { font-size: 12px; padding: 0 8px; }
+  .gt .moon-center .gt-turn { gap: 7px; }
+  .gt .moon-center .gt-fast { position: static; font-size: 12px; }
+  .gt .moon-board .gt-seat {
+    position: relative;
+    inset: auto !important;
+    transform: none;
+    width: 97%;
+    max-width: 122px;
+  }
+  .gt .moon-board .gt-portrait { width: min(20cqh,10cqw); }
+  .gt .moon-board:is([data-size="6"],[data-size="7"],[data-size="8"]) .gt-portrait { width: min(29cqh,11cqw); }
+  .gt .moon-board .gt-seat[data-state="free"] .gt-portrait { width: min(13cqh,6.7cqw); }
+  .gt .moon-board .gt-seat[data-bot="true"]:not([data-turn="true"]):not([data-state="out"]) .gt-badge { display: none; }
+  .gt .moon-board .gt-pin[data-marked="true"] { top: 12%; min-height: 22px; padding: 1px 5px; }
+  .gt .moon-board .gt-pin[data-marked="true"] svg { display: none; }
+  .gt .moon-board .gt-seat .gt-badge { top: auto; bottom: 27%; }
+}
+@container (max-width: 790px) and (max-height: 456px) {
+  .gt .moon-center .gt-actions > .gt-tool[aria-label="邀请朋友"], .gt .moon-center .gt-actions > .gt-btn svg { display: none; }
+}
+@container (max-height: 276px) {
+  .gt .moon-board .gt-portrait { width: 18cqh; }
+  .gt .moon-board .gt-nameplate { max-width: 94%; }
+}

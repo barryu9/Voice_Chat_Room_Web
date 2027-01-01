@@ -9,6 +9,7 @@ import { Switch } from '../common/Switch';
 import { VoiceChangerControls } from './VoiceChangerControls';
 
 interface AudioControlsProps {
+  micLock?: string;
   gain: number; muted: boolean; threshold: number; audioLevel: number;
   noiseSuppressionEnabled: boolean;
   echoCancellationEnabled: boolean;
@@ -139,7 +140,7 @@ const Popover: React.FC<{
 export const AudioControls: React.FC<AudioControlsProps> = ({
   gain, muted, threshold, audioLevel,
   noiseSuppressionEnabled, echoCancellationEnabled, autoGainControlEnabled, vocalEnhancerEnabled,
-  onToggleMute, onGainChange, onThresholdChange,
+  onToggleMute, onGainChange, onThresholdChange, micLock,
   onNoiseSuppressionToggle, onEchoCancellationToggle, onAutoGainControlToggle, onVocalEnhancerToggle, noiseTransiting, echoTransiting, agcTransiting, vocalEnhancerTransiting,
   inputs, outputs, selectedInput, selectedOutput,
   onInputChange, onOutputChange,
@@ -151,7 +152,7 @@ export const AudioControls: React.FC<AudioControlsProps> = ({
   const timer = useRef(0);
   const ptt = usePushToTalk();
   const micOpening = useMediaStore(s => s.micOpening);
-  const micTitle = amIServerMuted ? '已被禁言'
+  const micTitle = micLock ? micLock : amIServerMuted ? '已被禁言'
     : micOpening ? (ptt.enabled ? '正在开麦，松开取消' : '正在开麦，点击取消')
     : ptt.enabled ? '按住说话 (V)' : muted ? '取消静音' : '静音';
   const micBtnRef = useRef<HTMLButtonElement>(null);
@@ -254,6 +255,7 @@ export const AudioControls: React.FC<AudioControlsProps> = ({
           ref={micBtnRef}
           data-mic-toggle
           aria-busy={micOpening}
+          disabled={!!micLock}
           data-ptt={ptt.enabled ? 'true' : undefined}
           aria-pressed={ptt.enabled ? !muted : undefined}
           aria-keyshortcuts={ptt.enabled ? 'V' : undefined}

@@ -1,0 +1,88 @@
+.table-tiles {
+  margin-top: 16px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr));
+  gap: 16px;
+}
+.table-tile {
+  position: relative;
+  isolation: isolate;
+  border-radius: 18px;
+  overflow: hidden;
+  background: #101a37;
+  box-shadow: 0 6px 20px #080f2118;
+}
+.table-tile::before, .table-tile::after {
+  position: absolute;
+  content: '';
+  inset: 0;
+  z-index: -1;
+}
+.table-tile::before {
+  background-size: cover;
+  background-position: center 58%;
+  transition: transform .4s ease;
+}
+.table-tile.moon::before { background-image: url('../games/assets/village-night.webp'); }
+.table-tile.harbor::before { background-image: url('../games/assets/harbor.webp'); background-position: center 33%; }
+.table-tile::after {
+  border: 1px solid #fff3;
+  border-radius: inherit;
+  background: linear-gradient(95deg,#080d20ed,#080d208c 52%,transparent 90%),linear-gradient(0deg,#080d2070,transparent 60%);
+}
+.table-tile:has(.tile-enter:enabled:hover)::before { transform: scale(1.04); }
+.table-tile .tile-info {
+  color: #fff6df !important;
+  width: 100%;
+  min-height: 154px;
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  justify-content: center;
+  padding: 19px 22px;
+  text-align: start;
+}
+.table-tile .tile-enter { position: absolute; inset: 0; width: 100%; height: 100%; }
+.tile-enter:focus-visible { outline: solid 3px #ffe895; outline-offset: -4px; border-radius: inherit; }
+.tile-count, .tile-play, .tile-tools, .tile-tools button { display:flex; align-items:center; gap:6px; }
+.tile-count {
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: #ffe598;
+}
+.harbor .tile-count { color: #abffeb; }
+.tile-title {
+  font-size: clamp(23px,2vw,32px);
+  font-weight: 800;
+  letter-spacing: .06em;
+  margin: 12px 0 3px;
+  max-width: 89%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.tile-detail { max-width: calc(100% - 76px); font-size: 12px; line-height: 1.6; text-shadow: 0 2px 4px #000b; }
+.tile-play {
+  position: absolute;
+  right: 16px;
+  bottom: 18px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: #ffe69c;
+  color: #161c31;
+  font-weight: 700;
+  font-size: 14px;
+}
+.harbor .tile-play { background: #a2efde; color: #112c34; }
+.tile-enter:disabled .tile-play { color: #f2f2fc; background: #162236dc; }
+.tile-tools { position: absolute; top: 10px; right: 10px; }
+.table-tile .tile-tools button { padding: 9px; border-radius: 9px; background: #0b111dc9; color: white !important; }
+.tile-tools button:hover { background: #182740; }
+@media (max-width: 420px) {
+  .table-tile .tile-info { min-height: 134px; padding: 15px; }
+  .tile-play { right: 12px; bottom: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .table-tile::before { transition: none; }
+}

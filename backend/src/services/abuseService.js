@@ -8,6 +8,7 @@ const windowFor = (limit, ms = 60000) => createAttemptWindow(limit, ms);
 const operations = {
   login: [windowFor(15), windowFor(120)],
   room: [windowFor(45), windowFor(450)],
+  game: [windowFor(35, 10000), windowFor(500, 10000)],
   nickname: [windowFor(6), windowFor(90)],
   create: [windowFor(10), windowFor(100)],
   invite: [windowFor(15), windowFor(200)],
@@ -54,6 +55,7 @@ function guardEvents(socket) {
   socket.use(([event, data, ...rest], next) => {
     const conn = require('../socket/handlers/connection').getConnection(socket.id);
     const kind = event === 'user:login' ? 'login'
+      : event === 'game:act' || event === 'game:sync' ? 'game'
       : event === 'room:join' ? 'room'
       : event === 'user:updateNickname' ? 'nickname'
       : event === 'user:channel-create' ? 'create'

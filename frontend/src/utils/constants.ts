@@ -89,6 +89,8 @@ export const EVENTS = {
 } as const;
 
 export type Channel = {
+  gameKind?: import('../types/game').GameKind;
+  table?: import('../types/game').TableSummary;
   roomId: string;
   name: string;
   maxUsers: number;

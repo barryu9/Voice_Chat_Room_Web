@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useRef } from 'react';
 import type { PointerEvent } from 'react';
 import { useMediaStore } from '../stores/mediaStore';
+import { useGameStore } from '../stores/gameStore';
 import { getSocket } from '../services/socketService';
 import { requestMicrophone } from '../services/microphoneService';
 import { preferences } from '../utils/preferences';
 
 export function usePushToTalk() {
   const enabled = useMediaStore(s => s.pushToTalk);
-  const available = useMediaStore(s => s.isVoiceConnected && !s.amIServerMuted);
+  const permitted = useGameStore(s => !s.view || !!s.view.audio.grant);
+  const available = useMediaStore(s => s.isVoiceConnected && !s.amIServerMuted) && permitted;
   const held = useRef<string | number | null>(null);
   const release = useCallback(() => {
     if (held.current === null) return;
@@ -16,7 +18,7 @@ export function usePushToTalk() {
   }, []);
   const toggle = useCallback((value: boolean) => {
     held.current = null;
-    preferences.setItem('vc_muted', 'true');
+    if (!useGameStore.getState().view || value) preferences.setItem('vc_muted', 'true');
     preferences.setItem('vc_ptt', String(value));
     void requestMicrophone(true);
     useMediaStore.setState({ pushToTalk: value });

@@ -3,6 +3,9 @@ import { submitAction } from '../../services/actionService';
 import { AUDIO_QUALITY_TIERS } from '../../utils/constants';
 import { Switch } from '../common/Switch';
 import { StepperInput } from '../common/StepperInput';
+import { RoomKindSelector } from './RoomKindSelector';
+import type { GameKind } from '../../types/game';
+import { gameCatalog } from '../../utils/gameCatalog';
 import { showToast } from '../common/Toast';
 import { useModalDialog } from '../../hooks/useModalDialog';
 
@@ -18,6 +21,7 @@ export const CreateUserChannelModal: React.FC<Props> = ({ onClose, maxNameLen, m
   const dialogRef = useModalDialog(onClose);
   const [name, setName] = useState('');
   const [max, setMax] = useState(Math.min(10, maxUsers));
+  const [kind, setKind] = useState<GameKind | ''>('');
   const [bitrate, setBitrate] = useState(allowedBitrates[0] || 48);
   const [pwd, setPwd] = useState('');
   const [voiceChangerEnabled, setVoiceChangerEnabled] = useState(voiceChangerGlobalEnabled);
@@ -41,6 +45,7 @@ export const CreateUserChannelModal: React.FC<Props> = ({ onClose, maxNameLen, m
     setError('');
     try {
       await submitAction('user:channel-create', {
+        gameKind: kind || undefined,
         name: trimmed, maxUsers: Math.min(max, maxUsers), audioBitrate: bitrate, password, voiceChangerEnabled,
       }, 'user:channel-created');
       showToast('频道已创建', 'success');
@@ -54,17 +59,22 @@ export const CreateUserChannelModal: React.FC<Props> = ({ onClose, maxNameLen, m
 
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 backdrop-blur-sm">
-      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="create-channel-title" tabIndex={-1} className="glass-panel p-5 w-full max-w-sm mx-4 animate-in zoom-in-95 fade-in duration-200">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="create-channel-title" tabIndex={-1} className="glass-panel max-h-[calc(100dvh-1.5rem)] overflow-y-auto p-5 w-full max-w-sm mx-4 animate-in zoom-in-95 fade-in duration-200">
         <h3 id="create-channel-title" className="text-lg font-semibold text-white mb-5">创建频道</h3>
         <div className="space-y-4">
           <label className="block space-y-1.5">
             <span className="text-xs text-gray-400">频道名 (≤{maxNameLen}字)</span>
             <input ref={inputRef} value={name} onChange={(e) => { setName(e.target.value); setError(''); }} maxLength={maxNameLen} placeholder="输入频道名" className="w-full bg-gray-800/60 border border-gray-600/50 rounded-lg px-3 py-2 text-sm text-white placeholder-gray-600 focus:outline-none focus:border-primary-500/50 h-8" />
           </label>
+          <RoomKindSelector kind={kind} limit={maxUsers} onChange={next => {
+            setKind(next);
+            setMax(Math.min(next ? gameCatalog[next].max : 10, maxUsers));
+          }} />
           <div className="grid grid-cols-2 gap-3">
             <div className="min-w-0 space-y-1.5">
               <span className="text-xs text-gray-400">人数上限</span>
-              <StepperInput value={max} onChange={setMax} min={2} max={maxUsers} />
+              <StepperInput value={max} onChange={setMax} min={kind ? gameCatalog[kind].min : 2}
+                max={kind ? Math.min(maxUsers, gameCatalog[kind].max) : maxUsers} />
             </div>
             <label className="block space-y-1.5">
               <span className="text-xs text-gray-400">音质</span>

@@ -6,6 +6,7 @@ A lightweight real-time voice chat room with no account registration. Users ente
 
 ## Features
 
+- [Host-free voice games](docs/TABLETOP.md) include two original deduction games with automatic turns, private audio, custom setups, in-game field guides, local notes, a solo practice mode and server-side victory checks. The games and guide are in Chinese.
 - Join by nickname. Guests can opt in to 30 days of automatic entry. The server uses site-specific aliases for device preferences and moderation. Duplicate names get a short session label.
 - Channel lobby: supports system channels and user-created channels with capacity limits, passwords, announcements, and admin configuration.
 - Real-time voice: Mediasoup SFU transport; users appear in the room grid only after joining voice.

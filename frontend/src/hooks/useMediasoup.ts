@@ -5,7 +5,8 @@ import { useUserStore } from '../stores/userStore';
 import { useMediaStore } from '../stores/mediaStore';
 import { useRoomStore } from '../stores/roomStore';
 import { getSocket } from '../services/socketService';
-import { requestMicrophone } from '../services/microphoneService';
+import { requestMicrophone, silenceLocalMic } from '../services/microphoneService';
+import { useGameStore } from '../stores/gameStore';
 import { createTransport, consumeProducer, getRtpCapabilities } from '../services/mediasoupService';
 import { setupLocalAudioGraph, getProcessedStream } from '../services/audioService';
 import { setupRemoteAudio, cleanupRemoteAudio } from '../services/remoteAudioService';
@@ -23,6 +24,7 @@ async function listenToProducers(device: Device, transport: types.Transport) {
   const socket = getSocket();
   const myUserId = useUserStore.getState().userId;
   const isCurrent = () => !transport.closed && useMediaStore.getState().consumerTransport === transport;
+  const repairAfterSetup = new Set<string>();
   const subscribe = async ({ producerId }: { producerId: string }) => {
     const media = useMediaStore.getState();
     const info = media.remoteProducers.get(producerId);
@@ -54,13 +56,36 @@ async function listenToProducers(device: Device, transport: types.Transport) {
         useRoomStore.getState().setNotification('部分成员的语音连接失败，请重新加入语音');
       }
     } finally {
-      if (isCurrent()) media.unmarkConsuming(producerId);
+      if (isCurrent()) {
+        media.unmarkConsuming(producerId);
+        if (repairAfterSetup.delete(producerId)) void subscribe({ producerId });
+      }
     }
   };
 
+  // Only replace a failed table route, never an intentional close. A delayed
+  // event for an older subscription cannot tear down the replacement.
+  function repairRoute({ producerId, consumerId, reason }: { producerId: string; consumerId: string; reason?: string }) {
+    if (reason !== 'table-route' || !isCurrent() || !useGameStore.getState().view) return;
+    const media = useMediaStore.getState();
+    const consumer = media.consumers.get(producerId);
+    if (!consumer || consumer.id !== consumerId || !media.remoteProducers.has(producerId)) return;
+    const settingUp = media.isConsuming(producerId);
+    consumer.close();
+    cleanupRemoteAudio(producerId);
+    media.removeConsumer(producerId);
+    if (settingUp) repairAfterSetup.add(producerId);
+    else void subscribe({ producerId });
+  }
+
   // Subscribe before taking the snapshot, including while earlier calls await ACKs.
   socket?.on(EVENTS.SERVER.NEW_PRODUCER, subscribe);
-  transport.observer.once('close', () => socket?.off(EVENTS.SERVER.NEW_PRODUCER, subscribe));
+  socket?.on(EVENTS.SERVER.CONSUMER_CLOSED, repairRoute);
+  transport.observer.once('close', () => {
+    repairAfterSetup.clear();
+    socket?.off(EVENTS.SERVER.NEW_PRODUCER, subscribe);
+    socket?.off(EVENTS.SERVER.CONSUMER_CLOSED, repairRoute);
+  });
   await Promise.all(Array.from(useMediaStore.getState().remoteProducers.values(), subscribe));
 }
 
@@ -82,6 +107,7 @@ export function useMediasoup() {
       check();
       stream ??= await getUserAudioStream(preferences.getItem('vc_selected_input') || undefined);
       check();
+      if (useGameStore.getState().view) silenceLocalMic(true);
       await setupLocalAudioGraph(stream);
       check();
       const send = await createTransport(device, 'producer', isCurrent);

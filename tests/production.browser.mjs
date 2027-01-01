@@ -21,7 +21,7 @@ async function member(index) {
   });
   page.on('response', res => {
     const { pathname } = new URL(res.url());
-    if (res.ok() && /\.wasm|worklet/.test(pathname)) assets.add(pathname);
+    if (res.ok() && /\.wasm|worklet|\.webp$|table-\w+\.wav$/.test(pathname)) assets.add(pathname);
   });
   await page.addInitScript(() => {
     localStorage.setItem('vc_random_device_id', 'true');
@@ -132,6 +132,30 @@ try {
   assert.equal(room.producers.size, 2);
   await Promise.all(pages.map(p => p.getByRole('button', { name: '断开语音', exact: true }).click()));
   await Promise.all(pages.map(p => p.waitForFunction(() => window.mics.every(t => t.readyState === 'ended'))));
+  await first.setViewportSize({ width: 844, height: 390 });
+  await Promise.all(pages.map(async (page, index) => {
+    const click = name => page.getByRole('button', { name, exact: true }).click();
+    const previous = await page.evaluate(() => window.mics.length);
+    await page.getByTitle('离开频道').click();
+    await click('入座 · ' + (index ? '雾港议会' : '月隐村'));
+    await click('单人练习');
+    await click('开始练习');
+    await click('快进');
+    await click('查看身份');
+    await page.locator('.gt-objective').waitFor();
+    await click('确认身份');
+    await click('游戏手册');
+    await click('图鉴');
+    await page.locator('.gt-almanac .gt-goals').waitFor();
+    await click('收起手册');
+    assert.equal(await page.evaluate(() => window.mics.length), previous, 'practice requested a microphone');
+    await click('离开游戏桌');
+    await click('确认离桌');
+  }));
+  for (const asset of ['villagers', 'crew', 'moon-roles', 'harbor-roles', 'table-phase.wav']) {
+    assert.ok([...assets].some(url => url.includes('/' + asset)), 'missing game asset ' + asset);
+  }
+  console.log('PASS: production game chunks, both decks, phase audio, handbook and microphone-free practice');
   for (const page of pages) assert.deepEqual(await page.evaluate(() => window.policyViolations), []);
   assert.deepEqual(errors, []);
   console.log('PASS: production build, two-way audio, worklets, delayed permission, recording preview and effects');

@@ -175,6 +175,10 @@ function handleConnection(socket, io) {
   onRequest(socket, 'user:updateNickname', ({ nickname }) => {
     const trimmed = typeof nickname === 'string' ? nickname.trim() : '';
     const conn = connections.get(socket.id);
+    if (getRoom(conn?.currentRoom)?.table) {
+      socket.emit('error', { event: 'user:updateNickname', message: '离开游戏桌后再修改昵称' });
+      return;
+    }
     if (!conn || !trimmed || trimmed.length > 16 || containsBlockedWord(trimmed)) {
       return socket.emit(EVENTS.SERVER.ERROR, { event: 'user:updateNickname', message: '昵称无效或包含违规词汇' });
     }
@@ -206,6 +210,11 @@ function handleConnection(socket, io) {
       return;
     }
     conn.disconnected = true;
+    const tableRoom = getRoom(conn.currentRoom);
+    if (tableRoom?.table) {
+      conn.recoveredVoice = tableRoom.closeVoice(socket.id, 'disconnect') || conn.recoveredVoice;
+      tableRoom.table.lost(conn.userId, 'offline');
+    }
     broadcastOnlineUsers(io);
     clearReconnectTimers(conn);
     conn.reconnectNotifyTimer = setTimeout(() => {

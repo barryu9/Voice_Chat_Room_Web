@@ -1,0 +1,68 @@
+.gt .gt-book:not([hidden]) {
+  position: relative;
+  display: grid;
+  grid-template-rows: auto auto minmax(0,1fr) auto;
+  z-index: 6;
+  width: clamp(330px,29vw,470px);
+  flex: none;
+  text-align: left;
+  background: var(--base);
+  color: var(--paper);
+  border-left: 1px solid var(--rim);
+  box-shadow: -14px 0 60px #0003;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) 0;
+}
+.gt .gt-book header,.gt .gt-book h2,.gt .gt-book nav,.gt .gt-book nav button,.gt .gt-now,.gt .gt-book summary,.gt .gt-wiki label {
+  display: flex; align-items: center; gap: 6px;
+}
+.gt .gt-book header { margin: 13px 14px 12px 18px; justify-content: space-between; }
+.gt .gt-book h2 { color: var(--gold); font-size: 17px; font-weight: 700; gap: 9px; }
+.gt .gt-book nav { border-bottom: 1px solid var(--line); padding: 0 10px; }
+.gt .gt-book nav button { color: var(--dim); padding: 9px 0 12px; font-size: 13px; justify-content: center; flex: 1; border-bottom: 2px solid transparent; }
+.gt .gt-book nav button[aria-pressed="true"] { color: var(--gold); border-color: currentColor; }
+.gt .gt-pages { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding: 18px; scrollbar-color: var(--rim) var(--base); }
+.gt .gt-pages h3 { font-weight: 700; font-size: 16px; }
+.gt .gt-pages h4 { color: var(--gold); font-size: 15px; margin: 16px 0 0; font-weight: 700; }
+.gt .gt-pages p { font-size: 14px; line-height: 1.85; margin-top: 6px; color: var(--dim); white-space: pre-line; }
+.gt .gt-chapter {
+  background: linear-gradient(#07102566,#071025ed),url('../assets/village-night.webp') center/cover;
+  padding: 16px;
+  border-radius: 10px;
+  border: 1px solid var(--rim);
+}
+.gt.gt-harbor .gt-chapter { background-image: linear-gradient(#0a202766,#0a2027ee),url('../assets/harbor.webp'); }
+.gt .gt-chapter small { color: var(--gold); letter-spacing: .08em; }
+.gt .gt-chapter p { color: var(--paper); }
+.gt .gt-goals { margin-bottom: 16px; background-position: 35% 70%; }
+.gt .gt-goals h3, .gt .gt-goals b, .gt .gt-role-card .gt-objective { color: var(--gold); }
+.gt .gt-goals b { margin-right: 8px; font-weight: 700; }
+.gt .gt-goals p { font-size: 13px; line-height: 1.65; text-shadow: 0 1px 4px #000; }
+.gt .gt-step { margin: 20px 0; }
+.gt .gt-step b { font: 600 14px monospace; color: var(--gold); margin-right: 8px; }
+.gt .gt-story .gt-chapter { padding-top: 90px; }
+.gt .gt-story .gt-chapter h3 { font: 800 22px/1.5 var(--display); margin-top: 4px; }
+.gt .gt-story section { padding: 4px 0 8px; }
+.gt .gt-story p { color: var(--paper); }
+.gt .gt-book summary { font-weight: 600; cursor: pointer; gap: 12px; }
+.gt .gt-book summary::after { content: '+'; font: 20px/1 monospace; color: var(--gold); margin-left: auto; }
+.gt .gt-book details[open] summary::after { content: '−'; }
+.gt .gt-book summary small { display: block; font-weight: 400; font-size: 13px; color: var(--dim); margin-top: 4px; }
+.gt .gt-entry { font-size: 14px; margin-top: 10px; padding: 13px; border-radius: 10px; border: 1px solid var(--line); background: #fff04e05; }
+.gt .gt-entry[open] { border-color: var(--rim); }
+.gt .gt-entry .gt-quote { margin: 15px 0; padding-left: 12px; border-left: 2px solid var(--gold); color: var(--gold); }
+.gt .gt-wiki label { position: sticky; top: -18px; padding: 6px 0; background: var(--base); }
+.gt .gt-wiki input { flex: 1; }
+.gt .gt-now { padding: 13px 16px; justify-content: space-between; font-size: 14px; border-top: 1px solid var(--rim); background: #fff2; }
+.gt .gt-now b { color: var(--gold); }
+.gt .gt-now[data-active="true"] { color: var(--green); background: #48e2af22; }
+@media (max-width: 1150px) {
+  .gt .gt-book:not([hidden]) { position: absolute; top: 0; bottom: 0; right: 0; width: clamp(316px,40vw,410px); }
+}
+@media (max-height: 550px) {
+  .gt .gt-book header { margin: 6px 12px 0; }
+  .gt .gt-book h2 { font-size: 15px; }
+  .gt .gt-book nav button { padding: 5px 0; }
+  .gt .gt-now { padding: 9px 12px; }
+  .gt .gt-pages { padding: 12px; }
+  .gt .gt-wiki label { top: -12px; }
+}

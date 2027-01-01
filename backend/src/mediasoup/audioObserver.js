@@ -22,6 +22,16 @@ async function createAudioLevelObserver(router, roomId, io) {
       speakers.push({ userId: info.userId, level, isSpeaking: level > -55 });
     }
     if (!speakers.length) return;
+    if (room.table) {
+      for (const [sid, listener] of room.users) {
+        const visible = speakers.filter(s => room.table.audio.canHear(s.userId, listener.userId));
+        if (!visible.length) continue;
+        io.sockets.sockets.get(sid)?.volatile.emit(EVENTS.SERVER.ACTIVE_SPEAKER, {
+          roomId: observedRoomId, ...visible[0], speakers: visible,
+        });
+      }
+      return;
+    }
     // One expendable update per observation, even with many simultaneous
     // speakers. Retain the strongest speaker's fields for old clients.
     io.to(observedRoomId).volatile.emit(EVENTS.SERVER.ACTIVE_SPEAKER, {

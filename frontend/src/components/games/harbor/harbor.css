@@ -1,0 +1,179 @@
+main.gt.gt-harbor {
+  --paper: #fff2d5;
+  --ink: #102e33;
+  --base: #09232b;
+  --panel: #0b3037fa;
+  --shade: #092129d9;
+  --green: #9df0cd;
+  --dim: #bfdad9;
+  --gold: #f6ce81;
+  --rim: #edc38174;
+  --line: #bde6e833;
+  --radius: 8px;
+}
+.gt-harbor .gt-scene {
+  background-image: linear-gradient(115deg,#00161f82,#071e2622 60%,#040f1a33),url('../assets/harbor.webp');
+  background-position: center 30%;
+}
+.gt-harbor[data-dark="true"] .gt-scene { filter: brightness(.65) saturate(.75) hue-rotate(12deg); }
+.gt-harbor .gt-emblem { background-image: url('../assets/harbor-roles.webp'); }
+.gt .harbor-board {
+  width: min(100%, 1540px);
+  height: 100%;
+  display: grid;
+  grid-template-columns: minmax(280px, 30%) minmax(0,1fr);
+  gap: clamp(18px,3.5cqw,72px);
+  align-items: center;
+  padding: 0 clamp(24px,5cqw,84px);
+  margin: auto;
+}
+.gt .harbor-console {
+  border: 1px solid var(--gold);
+  outline: 1px solid #f6ce815c;
+  outline-offset: -7px;
+  border-radius: 22px 5px;
+  background: linear-gradient(158deg,#154350f5,#0e3139f5 60%,#09212af5);
+  box-shadow: 0 15px 60px #041c2bd4;
+  padding: clamp(22px, 5cqh, 40px) clamp(20px,2cqw,32px);
+  min-width: 0;
+}
+.gt .harbor-heading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--gold);
+  gap: 7px;
+  font: bold 16px/1.3 var(--display);
+  padding-bottom: 22px;
+  margin-bottom: 24px;
+  border-bottom: 1px solid var(--rim);
+}
+.harbor-heading > svg { width: 20px; height: 20px; }
+.harbor-route { display: flex; align-items: center; min-width: 0; gap: clamp(3px,.43cqw,7px); margin-left: 4px; }
+.harbor-heading > span { flex-shrink: 0; }
+.harbor-heading:has(.harbor-route span:nth-child(7)) > svg { display: none; }
+.harbor-route span {
+  width: 24px;
+  min-width: 14px;
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  font: 700 12px/1 ui-monospace, monospace;
+  border-radius: 50%;
+  border: 1px solid var(--rim);
+}
+.harbor-route span[data-past="true"] { background-color: var(--gold); color: var(--ink); }
+.harbor-route span[data-current="true"] { box-shadow: 0 0 0 3px #ffda8677; }
+.gt-harbor .harbor-console .gt-turn { gap: clamp(10px,2.4cqh,24px); }
+.gt-harbor .harbor-console .gt-turn-title h1 { font-size: clamp(21px,2.4cqw,34px); font-weight: 900; }
+.gt-harbor .harbor-console .gt-turn .gt-sub { font-size: 12px; }
+.gt-harbor .harbor-console .gt-actions { flex-wrap: wrap; }
+.gt .harbor-crew {
+  --cols: 4;
+  display: grid;
+  grid-template-columns: repeat(var(--cols),minmax(0,1fr));
+  grid-auto-rows: minmax(0,1fr);
+  gap: min(2.2cqh,18px) min(1.25cqw,20px);
+  height: min(88cqh, 57cqw, 760px);
+}
+.harbor-crew:is([data-size="5"],[data-size="6"],[data-size="9"]) { --cols: 3; }
+.gt .harbor-crew:is([data-size="5"],[data-size="6"],[data-size="7"],[data-size="8"]) { height: min(80cqh,41cqw,555px); }
+.gt .harbor-crew .gt-seat {
+  min-height: 0;
+  border: 1px solid var(--rim);
+  border-radius: 11px;
+  background: #103438e8;
+  box-shadow: 0 7px 20px #04232f52;
+  overflow: hidden;
+}
+.gt .harbor-crew .gt-seat[data-state="taken"] {
+  background: radial-gradient(circle at 70% 40%,#edc473cc,#9c6938f0 98%),var(--ink);
+  box-shadow: inset 0 0 0 3px #5d4a32, inset 0 0 0 4px #ffe2b8b0, 0 7px 20px #04232f52;
+}
+.gt .harbor-crew .gt-seat[data-state="free"] {
+  background: linear-gradient(#0a303aa1,#082e36dd);
+  border: 1px dashed #ade2d18c;
+  outline: 1px solid #9ec9ca40;
+  outline-offset: -5px;
+}
+.harbor-crew .gt-seat[data-state="free"] .gt-portrait svg {
+  color: var(--dim);
+  width: min(3.1cqw,5cqh);
+  height: min(3.1cqw,5cqh);
+  border: 1px solid #b4e5d59e;
+  border-radius: 50%;
+  padding: 4px;
+}
+.gt .harbor-crew .gt-seat > .gt-target {
+  padding: 7px 4px 0;
+  gap: 0;
+  overflow: hidden;
+}
+.gt .harbor-crew .gt-seat > .gt-target:focus-visible { outline-offset: -4px; }
+.gt .harbor-crew .gt-portrait { min-width: 0; min-height: 0; height: calc(100% - 35px); max-width: 100%; flex: none; }
+.gt .harbor-crew .gt-person {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  inset: auto 0 0;
+  background-image: url('../assets/crew.webp');
+  filter: drop-shadow(1px 0 0 #29192088) drop-shadow(-1px 0 0 #f3cf7b99);
+  clip-path: inset(1.5%);
+}
+.gt .harbor-crew .gt-crown { left: 4%; top: 3%; }
+.gt .harbor-crew .gt-nameplate {
+  z-index: 1;
+  height: 35px;
+  width: calc(100% + 8px);
+  margin-inline: -4px;
+  max-width: none;
+  padding-inline: 10px;
+  flex: none;
+  background: var(--base);
+  border-top: 1px solid var(--rim);
+}
+.gt .harbor-crew .gt-name { flex: 1; }
+.gt .harbor-crew .gt-no { font-family: Georgia,serif; font-size: 17px; }
+.gt .harbor-crew .gt-badge { top: auto; bottom: 39px; right: 6px; border: 1px solid var(--rim); }
+.gt .harbor-crew .gt-pin { top: 6px; right: 6px; }
+.gt .harbor-crew .gt-seat[data-self="true"] { border-color: #ffe2a2; }
+.gt .harbor-crew .gt-seat:is([data-speaking="true"],[data-turn="true"]) {
+  box-shadow: 0 0 0 3px var(--green),0 0 26px #75d5a880;
+}
+.gt .harbor-crew .gt-seat[data-selected="true"] {
+  box-shadow: 0 0 0 3px var(--gold),0 0 24px #ffe6b990;
+}
+.gt .harbor-crew .gt-seat[data-option="true"]:hover { border-color: var(--gold); }
+@container (max-width: 1080px) {
+  .gt .harbor-board { grid-template-columns: minmax(242px,33%) minmax(0,1fr); gap: 18px; padding: 0 20px; }
+  .gt .harbor-console { padding: 18px 14px; }
+  .gt .harbor-console .gt-turn { gap: 10px; }
+  .gt .harbor-console .gt-btn { padding: 0 9px; font-size: 13px; min-height: 34px; }
+  .gt .harbor-console .gt-tool { display: none; }
+  .gt .harbor-crew .gt-nameplate { font-size: 13px; padding-inline: 6px; }
+  .gt .harbor-crew .gt-no { font-size: 14px; }
+}
+@container (max-height: 480px) or (max-width: 790px) {
+  .gt .harbor-board { grid-template-columns: minmax(205px,34%) minmax(0,1fr); gap: 12px; padding: 0 12px; }
+  .gt .harbor-crew, .gt .harbor-crew:is([data-size="5"],[data-size="6"],[data-size="7"],[data-size="8"]) {
+    height: min(92cqh,53cqw); gap: 7px;
+  }
+  .gt .harbor-crew .gt-nameplate { font-size: 11px; height: 23px; padding-inline: 4px; gap: 3px; }
+  .gt .harbor-crew .gt-no { font-size: 12px; }
+  .gt .harbor-crew .gt-portrait { height: calc(100% - 23px); }
+  .gt .harbor-crew .gt-badge { font-size: 10px; bottom: 22px; right: 1px; }
+  .gt .harbor-crew .gt-pin { top: 2px; right: 2px; }
+  .gt .harbor-console { padding: 14px 10px; border-radius: 13px 5px; }
+  .gt .harbor-console .gt-turn { gap: 5px; }
+  .gt .harbor-console .gt-turn-title h1 { font-size: 17px; }
+  .gt .harbor-heading { font-size: 13px; padding-bottom: 8px; margin-bottom: 8px; gap: 5px; }
+  .gt .harbor-route { gap: 4px; }
+  .gt .harbor-route span { width: 18px; height: 18px; font-size: 11px; }
+  .gt .harbor-console .gt-turn p { font-size: 12px; line-height: 1.4; }
+  .gt .harbor-console .gt-rule-link { display: none; }
+}
+@container (max-width: 695px) or (max-height: 275px) {
+  .gt .harbor-heading, .gt .harbor-console .gt-actions .gt-btn svg, .gt .harbor-console .gt-turn .gt-sub { display: none; }
+  .gt .harbor-console .gt-btn { min-height: 31px; font-size: 12px; }
+  .gt .harbor-console .gt-turn { gap: 6px; }
+}

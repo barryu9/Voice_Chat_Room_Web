@@ -31,7 +31,8 @@ function handleProducerEvents(socket, io) {
         kind, muted: false, selfMuted: true,
       };
       room.addProducer(producer.id, info);
-      await applyMicrophone(room, info, muted === true, { publish: false });
+      // A new transport never inherits an old table's open microphone.
+      await applyMicrophone(room, info, !!room.table || muted === true, { publish: false });
       if (producer.closed || !room.getProducer(producer.id)) throw new Error('Producer closed');
     } catch (error) {
       if (producer) {
@@ -55,6 +56,7 @@ function handleProducerEvents(socket, io) {
     });
     conn.recoveredVoice = false;
     updatePresence();
+    room.table?.presence();
     return { producerId: producer.id, muted: room.getProducer(producer.id).selfMuted };
   });
 
@@ -67,15 +69,18 @@ function handleProducerEvents(socket, io) {
     if (room.closeVoice(socket.id)) updatePresence();
   });
 
-  onMediaRequest(socket, EVENTS.CLIENT.USER_MUTE_SELF, null, async (room, { producerId, muted, sequence }) => {
+  onMediaRequest(socket, EVENTS.CLIENT.USER_MUTE_SELF, null, async (room, { producerId, muted, sequence, grant }) => {
     if (typeof muted !== 'boolean') throw new Error('Invalid mute state');
+    if (room.table && !muted && (!producerId || !Number.isSafeInteger(sequence))) {
+      throw new Error('Table microphone requires a scoped request');
+    }
     // Older clients send only { muted }. Never fall back to another producer
     // for a scoped request, even after a rapid leave and rejoin.
     const id = producerId === undefined && sequence === undefined
       ? room.getProducersForUser(socket.id)[0]?.producerId : producerId;
     const info = room.getProducer(id);
     if (!info || info.socketId !== socket.id) throw new Error('Producer unavailable');
-    return applyMicrophone(room, info, muted, { sequence });
+    return applyMicrophone(room, info, muted, { sequence, grant });
   });
 
   socket.on(EVENTS.CLIENT.EMOJI_SEND, (data) => {
@@ -84,7 +89,7 @@ function handleProducerEvents(socket, io) {
     const allowed = new Set(['👍', '👏', '❤️', '😂', '🎉', '🤔', '👋', '🔥']);
     if (!conn?.currentRoom || isUserMuted(conn.currentRoom, conn.userId) || !allowed.has(emoji) || Date.now() - lastEmojiAt < 700) return;
     const room = memberRoom(socket.id);
-    if (!room || room.getProducersForUser(socket.id).length === 0) return;
+    if (!room || room.table || room.getProducersForUser(socket.id).length === 0) return;
     lastEmojiAt = Date.now();
     room.broadcast(conn.currentRoom, EVENTS.SERVER.EMOJI_RECEIVED, { userId: conn.userId, deviceId: conn.deviceId, nickname: conn.nickname, emoji });
   });

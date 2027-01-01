@@ -63,6 +63,7 @@ function handleChat(socket) {
     return { messages: room.messages, now };
   });
   onMemberAction(socket, EVENTS.CLIENT.CHAT_SEND, ({ room, conn, data }) => {
+    if (room.table) return { error: '桌游房间暂不开放公共文字聊天' };
     if (!policy.chatEnabled) return closed;
     const now = Date.now();
     if (isUserMuted(room.roomId, conn.userId)) return { error: '禁言期间无法发送消息' };

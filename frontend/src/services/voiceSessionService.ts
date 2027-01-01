@@ -1,4 +1,5 @@
 import { useMediaStore } from '../stores/mediaStore';
+import { useGameStore } from '../stores/gameStore';
 import { useRoomStore } from '../stores/roomStore';
 import { useUserStore } from '../stores/userStore';
 import { useVoiceChangerStore } from '../stores/voiceChangerStore';
@@ -24,6 +25,10 @@ export function releaseVoice(notifyServer = true, preservePreset = false) {
   }
   stopAudioQualityMonitor();
   media.resetVoice();
+  if (useGameStore.getState().view) {
+    useGameStore.getState().setAutomatic(false);
+    useMediaStore.setState({ isMicMuted: true });
+  }
   media.producerTransport?.close();
   media.consumerTransport?.close();
   destroyAudioGraph();

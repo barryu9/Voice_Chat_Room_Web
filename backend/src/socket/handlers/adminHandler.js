@@ -35,17 +35,18 @@ function handleAdminEvents(socket, io) {
     if (result.success) require('./connection').broadcastOnlineUsers(io);
   });
 
-  onRequest(socket, EVENTS.CLIENT.ADMIN_CHANNEL_CREATE, async ({ name, maxUsers, roomId, sortOrder, audioBitrate, password, voiceChangerEnabled }) => {
+  onRequest(socket, EVENTS.CLIENT.ADMIN_CHANNEL_CREATE, async ({ name, maxUsers, roomId, sortOrder, audioBitrate, password, voiceChangerEnabled, gameKind }) => {
     if (!isAdmin(socket.id)) return;
 
     const rid = (roomId && roomId.trim()) ? roomId.trim() : name.toLowerCase().replace(/\s+/g, '-');
     try {
-      const channel = await createChannel({ name, roomId: rid, maxUsers, sortOrder, audioBitrate, password, voiceChangerEnabled });
+      const channel = await createChannel({ name, roomId: rid, maxUsers, sortOrder, audioBitrate, password, voiceChangerEnabled, gameKind });
 
-      await openNewRoom(channel, io);
+      const room = await openNewRoom(channel, io);
 
       emitToGuests(io, EVENTS.SERVER.ROOM_INFO_UPDATED, {
         roomId: rid, name: channel.name, maxUsers: channel.maxUsers,
+        ...(room.table && { gameKind: channel.gameKind, table: room.table.summary() }),
         sortOrder: channel.sortOrder, audioBitrate: channel.audioBitrate,
         hasPassword: !!channel.password, voiceChangerEnabled: channel.voiceChangerEnabled,
       });
@@ -96,6 +97,7 @@ function handleAdminEvents(socket, io) {
 
       emitToGuests(io, EVENTS.SERVER.ROOM_INFO_UPDATED, {
         roomId, newRoomId: targetRoomId,
+        ...(room?.table && { gameKind: channel.gameKind, table: room.table.summary() }),
         name: channel.name, maxUsers: channel.maxUsers,
         sortOrder: channel.sortOrder, audioBitrate: channel.audioBitrate,
         hasPassword: !!channel.password, voiceChangerEnabled: channel.voiceChangerEnabled,
@@ -128,7 +130,7 @@ function handleAdminEvents(socket, io) {
     }
 
     removeRoom(roomId);
-    if (room) await room.close();
+    if (room) await room.close({ discardGame: true });
 
     emitToGuests(io, EVENTS.SERVER.ROOM_INFO_UPDATED, { roomId, deleted: true });
     socket.emit('admin:channel-deleted', { roomId });
@@ -383,6 +385,7 @@ function handleAdminEvents(socket, io) {
     const changes = room.getProducersForUser(sid).map(({ producerId }) =>
       applyMicrophone(room, room.getProducer(producerId), true));
     if (info) {
+      if (room.table) changes.push(room.table.restrict(userId));
       targetSocket.emit('user:server-muted', { userId, ...info, byAdmin });
       io.to(room.roomId).emit('user:server-muted-list', { muted: getMutedList(room.roomId) });
     } else {

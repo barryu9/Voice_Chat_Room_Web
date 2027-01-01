@@ -1,5 +1,6 @@
 import { showToast } from '../components/common/Toast';
 import { useMediaStore } from '../stores/mediaStore';
+import { useGameStore } from '../stores/gameStore';
 import { EVENTS } from '../utils/constants';
 import { preferences } from '../utils/preferences';
 import { setMicMute } from './audioService';
@@ -8,22 +9,29 @@ import { getSocket } from './socketService';
 const ACK_TIMEOUT_MS = 1600;
 let intent = 0;
 
-function applyLocal(muted: boolean) {
+function applyLocal(muted: boolean, temporary = !!useGameStore.getState().view) {
   setMicMute(muted);
   useMediaStore.setState({ isMicMuted: muted, micOpening: false });
+  if (temporary) return;
   // A held key is never permission to join the next call with an open mic.
   preferences.setItem('vc_muted', String(muted || useMediaStore.getState().pushToTalk));
 }
 
 // Server restrictions and disconnects must cancel a pending ACK synchronously,
 // even if React batches a mute and an unmute into the same render.
-export function silenceLocalMic() {
+export function silenceLocalMic(temporary?: boolean) {
   ++intent;
-  applyLocal(true);
+  applyLocal(true, temporary);
 }
 
-export async function requestMicrophone(muted: boolean): Promise<boolean> {
+export async function requestMicrophone(muted: boolean, automatic = false): Promise<boolean> {
   const { producer, producerTransport, amIServerMuted, isMicMuted } = useMediaStore.getState();
+  const game = useGameStore.getState();
+  const grant = game.view?.audio.grant;
+  if (game.view) {
+    if (!muted && (!grant || !producer || !useMediaStore.getState().isVoiceConnected)) return false;
+    if (!automatic && game.automatic) game.setAutomatic(false);
+  }
   const socket = getSocket();
   const socketId = socket?.id;
   if (!muted && amIServerMuted) return false;
@@ -44,8 +52,9 @@ export async function requestMicrophone(muted: boolean): Promise<boolean> {
   if (!muted) useMediaStore.setState({ micOpening: true });
 
   const current = () => intent === sequence && getSocket() === socket && socket.connected &&
-    socket.id === socketId && useMediaStore.getState().producer === producer && !producer.closed;
-  const data = { producerId: producer.id, sequence, muted };
+    socket.id === socketId && useMediaStore.getState().producer === producer && !producer.closed &&
+    (!game.view || useGameStore.getState().view?.audio.grant === grant);
+  const data = { producerId: producer.id, sequence, muted, ...(grant && { grant }) };
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       // A lost ACK may be retried with the same ID. Never issue a fresh

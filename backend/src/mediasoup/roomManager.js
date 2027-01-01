@@ -16,6 +16,7 @@ class Room {
     this.name = name;
     this.maxUsers = maxUsers;
     this.type = 'fixed';
+    this.table = null;
     this.hasPassword = false;
     this.audioBitrate = audioBitrate || 48;
     this.router = null;
@@ -102,6 +103,7 @@ class Room {
     }
     if (!producers.length) return false;
     const { userId, deviceId } = producers[0];
+    this.table?.lost(userId, 'voice');
     this.removeVcState(userId);
     this.broadcast(this.roomId, EVENTS.SERVER.USER_LEFT, {
       userId, deviceId, nickname: this.getUser(socketId)?.nickname, reason,
@@ -217,9 +219,10 @@ class Room {
     this.messageDevices.clear();
   }
 
-  async close() {
+  async close({ discardGame = false } = {}) {
     this.clearChat();
     this.deleting = true;
+    if (this.table) await this.table.dispose(discardGame);
     clearTimeout(this.autoDeleteTimer);
     for (const record of this.mutes.values()) clearTimeout(record.timer);
     for (const record of this.kicks.values()) clearTimeout(record.timer);
@@ -298,6 +301,7 @@ function broadcastAllRoomOnlineCounts(io) {
       roomId,
       onlineCount: room.users.size,
       voiceCount: room.getVoiceUserCount(),
+      ...(room.table && { table: room.table.summary() }),
     });
   }
   require('../socket/handlers/connection').emitToGuests(io, EVENTS.SERVER.ROOM_ONLINE_UPDATED, { counts });

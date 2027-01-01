@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useMediaStore } from '../stores/mediaStore';
 import { useUserStore } from '../stores/userStore';
 import { getMicTrack, replaceMicInput, resumeAudioContext, refreshCaptureProcessing } from '../services/audioService';
+import { useGameStore } from '../stores/gameStore';
+import { requestMicrophone } from '../services/microphoneService';
 import { setAllSinkIds } from '../services/remoteAudioService';
 import { showToast } from '../components/common/Toast';
 import { getAudioInputConstraints, getUserAudioStream } from '../services/captureService';
@@ -38,6 +40,7 @@ export function useMicInput() {
         stream.getTracks().forEach(track => track.stop());
         throw new Error('设备不支持此回声消除设置');
       }
+      if (useGameStore.getState().view) void requestMicrophone(true);
       return replaceMicInput(stream, old);
     } finally {
       busy.current = false;

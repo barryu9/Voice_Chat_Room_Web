@@ -10,6 +10,7 @@ const channelSchema = new mongoose.Schema({
   password:     { type: String, default: '' },
   passwordText:  { type: String, default: '' },
   type:          { type: String, default: 'fixed' },
+  gameKind:      { type: String, immutable: true },
   creatorUserId:   { type: String, default: '' },
   creatorNickname: { type: String, default: '' },
   creatorDeviceId: { type: String, default: '' },

@@ -57,6 +57,7 @@ function handleUserChannelEvents(socket, io) {
       if (getConnection(socket.id) !== conn || !socket.connected) return;
       const ch = await createUserChannel({
         name: data.name.trim(),
+        gameKind: data.gameKind,
         maxUsers: Math.max(2, Math.min(Math.floor(Number(data.maxUsers) || 10), maxUsers)),
         audioBitrate: data.audioBitrate || bitrates[0] || 48,
         password: data.password || '',
@@ -77,6 +78,7 @@ function handleUserChannelEvents(socket, io) {
       conn.currentRoom = ch.roomId;
       room.addUser(socket.id, { userId: conn.userId, nickname: conn.nickname, deviceId: conn.deviceId });
       socket.join(ch.roomId);
+      if (room.table) await room.table.join(conn, null, () => true);
       const { refreshActivity } = require('../../services/channelService');
       refreshActivity(ch.roomId).catch(() => {});
 
@@ -202,7 +204,7 @@ function handleUserChannelEvents(socket, io) {
     }
 
     removeRoom(data.roomId);
-    if (room) await room.close();
+    if (room) await room.close({ discardGame: true });
 
     const allCh = await getAllChannels();
     emitToGuests(io, 'room:list', { rooms: serializeChannels(allCh) });

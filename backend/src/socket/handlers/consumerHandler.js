@@ -1,5 +1,6 @@
 const { memberRoom, onMediaRequest } = require('../../mediasoup/consumerManager');
 const { EVENTS } = require('../events');
+const { reconcileConsumer } = require('../../games/tableAudio');
 
 function handleConsumerEvents(socket) {
   onMediaRequest(socket, EVENTS.CLIENT.CONSUMER_CREATE, EVENTS.SERVER.CONSUMER_CREATED, async (room, data, reply) => {
@@ -14,7 +15,7 @@ function handleConsumerEvents(socket) {
     pending.add(producerId);
     let consumer;
     try {
-      consumer = await transport.consume({ producerId, rtpCapabilities, paused: reply });
+      consumer = await transport.consume({ producerId, rtpCapabilities, paused: !!room.table || reply });
       if (memberRoom(socket.id) !== room || !room.getProducer(producerId) || consumer.closed || transport.closed) {
         consumer.close();
         throw new Error('Subscription ended');
@@ -24,12 +25,17 @@ function handleConsumerEvents(socket) {
       throw error;
     }
 
-    room.addConsumer(consumer.id, { instance: consumer, socketId: socket.id, producerId });
+    const info = { instance: consumer, socketId: socket.id, producerId, wantsAudio: !reply };
+    room.addConsumer(consumer.id, info);
     consumer.observer.once('close', () => {
       pending.delete(producerId);
       room.removeConsumer(consumer.id);
-      socket.emit(EVENTS.SERVER.CONSUMER_CLOSED, { consumerId: consumer.id, producerId });
+      socket.emit(EVENTS.SERVER.CONSUMER_CLOSED, {
+        consumerId: consumer.id, producerId, ...(info.routeFailed && { reason: 'table-route' }),
+      });
     });
+    if (room.table) await reconcileConsumer(room, info);
+    if (consumer.closed) throw new Error('Subscription ended');
     return { consumerId: consumer.id, producerId, kind: consumer.kind, rtpParameters: consumer.rtpParameters };
   });
 
@@ -43,7 +49,11 @@ function handleConsumerEvents(socket) {
   const toggle = (action) => async (room, { consumerId }) => {
     const info = room.getConsumer(consumerId);
     if (!info || info.socketId !== socket.id) throw new Error('Consumer unavailable');
-    await info.instance[action]();
+    if (room.table) {
+      info.wantsAudio = action === 'resume';
+      await reconcileConsumer(room, info);
+      if (info.instance.closed) throw new Error('Subscription ended');
+    } else await info.instance[action]();
     return { consumerId, producerId: info.producerId };
   };
   onMediaRequest(socket, EVENTS.CLIENT.CONSUMER_PAUSE, EVENTS.SERVER.CONSUMER_PAUSED, toggle('pause'));

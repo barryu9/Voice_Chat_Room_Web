@@ -24,14 +24,17 @@ async function reconcile(room, info, control, publish) {
   let failures = 0;
   let requireConfirmation = false;
   while (live(room, info)) {
-    if (isUserMuted(room.roomId, info.userId)) control.target = true;
+    if (isUserMuted(room.roomId, info.userId) ||
+        (room.table && !room.table.audio.permits(info.userId, control.grant))) control.target = true;
     const muted = control.target;
     if (!requireConfirmation && producer.paused === muted) {
       const changed = info.selfMuted !== muted;
       info.selfMuted = muted;
-      if (publish && changed) room.broadcast(room.roomId, EVENTS.SERVER.SELF_MUTED, {
-        userId: info.userId, deviceId: info.deviceId, muted,
-      });
+      if (publish && changed) {
+        const event = { userId: info.userId, deviceId: info.deviceId, muted };
+        if (room.table) room.table.audio.publish(info.userId, EVENTS.SERVER.SELF_MUTED, event);
+        else room.broadcast(room.roomId, EVENTS.SERVER.SELF_MUTED, event);
+      }
       return;
     }
 
@@ -76,8 +79,11 @@ async function reconcile(room, info, control, publish) {
   throw new Error('Voice session ended');
 }
 
-async function applyMicrophone(room, info, muted, { sequence, publish = true } = {}) {
+async function applyMicrophone(room, info, muted, { sequence, publish = true, grant } = {}) {
   if (!live(room, info)) throw new Error('Voice session ended');
+  if (room.table && !muted && !room.table.audio.permits(info.userId, grant)) {
+    return { producerId: info.instance.id, sequence, muted: true, restricted: true };
+  }
   let control = controls.get(info);
   if (!control) {
     control = { sequence: 0, target: true };
@@ -94,6 +100,7 @@ async function applyMicrophone(room, info, muted, { sequence, publish = true } =
       control.requested = muted;
     }
     info.muted = isUserMuted(room.roomId, info.userId);
+    control.grant = grant;
     control.target = muted || info.muted;
     if (!control.running) {
       control.running = Promise.resolve().then(async () => {

@@ -7,6 +7,7 @@ const socketIO = require('socket.io');
 const { EVENTS } = require('./events');
 const { handleConnection } = require('./handlers/connection');
 const { handleRoomEvents } = require('./handlers/roomHandler');
+const { handleGameEvents } = require('./handlers/gameHandler');
 const { handleTransportEvents } = require('./handlers/transportHandler');
 const { handleProducerEvents } = require('./handlers/producerHandler');
 const { handleConsumerEvents } = require('./handlers/consumerHandler');
@@ -37,6 +38,7 @@ function initSocket(server) {
     guardEvents(socket);
     handleConnection(socket, io);
     handleRoomEvents(socket, io);
+    handleGameEvents(socket);
     handleInvitations(socket);
     handleChat(socket);
     handleTransportEvents(socket, io);
