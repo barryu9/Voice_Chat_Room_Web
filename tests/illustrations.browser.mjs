@@ -29,6 +29,7 @@ async function play(book) {
   const options = getPack(book.id).defaults(book.max);
   options.interim = false;
   options.clocks.grace = 120;
+  options.clocks.explore = 900;
   await command(host,'configure',{ options });
   pages.push(...await Promise.all(['晴岚','鹿鸣','仲夏','山茶','谷雨'].slice(0, book.max - 1)
     .map(n => guest(fixture,n,id,errors,viewport))));
@@ -87,10 +88,13 @@ async function play(book) {
   try {
     await all(testSignal);
     await all(p => click(p,'加入语音'));
+    // Exercise the recipient's confirmation after using another player's clay.
+    if (book.id === 'inn' && !mobile) await command(host,'cast',{character:'fighter'});
     await all(p => click(p,'准备就绪'));
     await waitStage(pages, 'opening');
     await next('read');
     const roster = await all(snapshot);
+    if (book.id === 'inn' && !mobile) assert.equal(roster[0].me.role.skill,'fighter');
     const players = Object.fromEntries(roster.map((v,i) => [v.me.role.skill, pages[i]]));
     await all(p => command(p,'seen'));
     await waitStage(pages,'scene');
@@ -117,41 +121,70 @@ async function play(book) {
       await snap(host,'thought');
       await click(host,'返回地图');
     }
-    await all(async (p,i) => {
+    await click(host,'全局地图');
+    const plan = host.locator('.dr-atlas');
+    await plan.waitFor();
+    assert.equal(await plan.locator('.dr-mini').count(),book.maps.length);
+    assert.equal(await plan.locator('.dr-mini[data-here="true"]').count(),1);
+    assert.equal(await plan.locator('[data-lead]').count(),4);
+    assert.equal(await plan.locator('.dr-entry').count(),book.acts[0].atlas.length);
+    await snap(host,book.id+'-route');
+    await plan.locator('[data-lead]').first().click();
+    await plan.waitFor({state:'hidden'});
+    assert.equal(await host.locator('.dr-hot[data-route="true"]').count(),1);
+    await host.locator('.dr-path [aria-label="取消追踪"]').click();
+    // Players share physical targets. Finish and release each lease before the next visit.
+    for (const [i,p] of pages.entries()) {
       const profile = roster[i].me.drama.profile;
-      for (const target of [...profile.tasks, ...(profile.power ? [profile.power] : [])]) {
+      for (const target of [...profile.tasks,...profile.powers]) {
         const kind = target.name ? 'power' : 'personal';
         await visit(p,target.at);
         const action = button(p,kind);
         assert.ok((await action.getAttribute('aria-label')).includes(target.name || target.label));
-        if (target.name || target.mandatory) await snap(p,target.at + '-private');
+        if (target.name) await snap(p,target.at + '-private');
         await action.click();
         await p.waitForFunction(place => {
           const me = window.game().view.me.drama.profile;
-          return !!(me.power?.at === place ? me.power.reward : me.tasks.find(t => t.at === place)?.reward);
+          return !![...me.powers,...me.tasks].find(t => t.at === place)?.reward;
         }, target.at);
         await click(p,'收进背包');
         await click(p,'返回地图');
         await p.locator('.dr-closeup').waitFor({state:'hidden'});
       }
-    });
+    }
     console.log(book.id,'all character actions passed');
     let total = 0;
     for (const [index, act] of book.acts.entries()) {
       if (index) { await next('scene'); await next('explore'); }
+      const unconfirmed = [];
       for (const c of act.clues) {
         total++;
         if (c.id === 'bells') continue;
         const p = ['print','heel'].includes(c.id) ? players.fighter :
           ['clay','tip','plum'].includes(c.id) ? players.brother :
           ['lamp','photo'].includes(c.id) ? players.press : host;
+        if (p !== host) unconfirmed.push(c);
         await visit(p,c.at);
+        if (c.observation) {
+          const shot = p.locator('.dr-camera .dr-paint[data-study="' + c.at + '"] img');
+          await shot.evaluate(img => img.decode());
+          assert.ok(await shot.evaluate(img => img.naturalWidth > 1000));
+          await snap(p,c.id);
+        }
         const detail = (await snapshot(p)).me.drama.detail;
         assert.equal(detail.needs,undefined,c.at);
         const tool = p.locator('[data-tool]');
+        const required = [].concat(c.needs || []).find(id => act.clues.find(entry => entry.id === id).item);
+        assert.equal(detail.tool, required, c.id);
+        const expectedTools = required ? [required,...(c.alternatives || []).filter(id =>
+          act.clues.find(v => v.id === id).forRole === (roster[pages.indexOf(p)]).me.role.skill)] : [];
+        assert.equal(await tool.count(), expectedTools.length, c.id);
         if (await tool.count()) {
+          const selected = expectedTools.at(-1);
+          assert.deepEqual(detail.tools,expectedTools);
+          const pick = p.locator('[data-tool="' + selected + '"]');
           await snap(p,c.id + '-tool');
-          await tool.click();
+          await pick.click();
         }
         if (mobile) await button(p,'take').tap();
         else await button(p,'take').click();
@@ -160,15 +193,38 @@ async function play(book) {
           await click(p,'解锁');
         }
         await p.waitForFunction(id => window.game().view.me.drama.evidence.some(e => e.id === id),c.id);
-        if (c.irreversible || c.unique) assert.equal(await p.locator('.dr-arrange').count(),0);
+        if (c.observation || c.irreversible || c.unique) assert.equal(await p.locator('.dr-arrange').count(),0);
         else assert.equal(await p.getByRole('button',{ name:'保留痕迹', exact:true }).getAttribute('aria-pressed'),'true');
+        if (c.observation) {
+          await p.locator('.dr-item [data-art="' + c.id + '"]').waitFor();
+          if (index === 1) await snap(p,c.id+'-record');
+        }
+        if (c.id === 'gem') {
+          const sheet = await p.locator('.dr-item [data-art="gem"]').evaluate(el => getComputedStyle(el).backgroundSize);
+          assert.equal(sheet,'400% 400%');
+          await snap(p,'emerald');
+        }
         await click(p,'收进背包');
         assert.ok((await snapshot(p)).me.drama.detail.revisit,c.id);
         assert.equal(await button(p,'take').count(),0);
         if (['timer','hook','scrap','gem','dispatch','sword','register','photo','letter','plum','watch'].includes(c.id)) {
           await snap(p,c.id);
         }
+        if (['gem','dispatch','register','photo','letter','print','watch','scrap'].includes(c.id)) {
+          const region = p.locator('.dr-camera .dr-cleared[data-region="' + c.at + ':' + (index+1) + '"]');
+          await region.waitFor();
+          assert.match(await region.evaluate(el=>getComputedStyle(el).maskImage),/gradient/);
+        }
         if (c !== act.clues.at(-1)) await click(p,'返回地图');
+        if (c.id === 'timer') {
+          const next = pages[1];
+          await visit(next,c.at);
+          const open = (await snapshot(next)).me.drama;
+          assert.ok(open.detail.exposed && !open.detail.lock && !open.detail.needs);
+          assert.equal(await button(next,'take').getAttribute('aria-label'),'直接查阅');
+          assert.ok(open.locations.includes(c.at));
+          await click(next,'返回地图');
+        }
         if (c.id === 'clay') {
           const target = players.fighter;
           await visit(target,c.at);
@@ -182,17 +238,91 @@ async function play(book) {
       assert.equal(table.state.data.evidence.length,total);
       assert.equal(table.state.data.gather,undefined);
       assert.ok((await snapshot(host)).me.drama.call);
+      const ofInterest = book.maps.find(m => m.places.some(p => p.id === act.clues.at(-1).at));
+      const finder = pages.find((_,i)=>roster[i].me.no === table.state.data.evidence.at(-1).by);
+      if (unconfirmed.length) {
+        await click(finder,'返回地图');
+        const bagBefore = (await snapshot(host)).me.drama.evidence;
+        for (const c of unconfirmed) {
+          assert.ok(c.unique);
+          await visit(host,c.at);
+          const before = (await snapshot(host)).me.drama;
+          assert.ok(before.locations.includes(c.at));
+          const receipt = bagBefore.find(e => e.id === c.id);
+          if (receipt) {
+            assert.equal(c.id,'clay');
+            assert.ok(receipt.record && !receipt.item && !before.detail.spent);
+          } else assert.ok(before.detail.spent);
+          assert.equal(before.detail.action,'confirmSite');
+          assert.ok(!before.detail.needs && !before.detail.lock);
+          assert.equal(await button(host,'take').count(),0);
+          await button(host,'confirmSite').click();
+          await host.waitForFunction(at => window.game().view.me.drama.confirmed.includes(at), c.at);
+          assert.deepEqual((await snapshot(host)).me.drama.evidence,bagBefore);
+          await click(host,'返回地图');
+        }
+        await visit(finder,act.clues.at(-1).at);
+      }
+      const panorama = finder.locator('.dr-closeup[data-panorama="true"]');
+      await click(finder,'退出调查并查看全景');
+      await panorama.waitFor();
+      assert.equal((await snapshot(finder)).me.drama.detail,undefined);
+      assert.equal(await panorama.locator('[data-detail-action]').count(),0);
+      assert.equal(await panorama.locator('.dr-altered').evaluate(el=>el.style.visibility),'visible');
+      assert.ok(await panorama.locator('.dr-frame').evaluate(el=>{
+        const pic = el.querySelector('.dr-camera');
+        return pic.offsetWidth <= el.clientWidth+1 && pic.offsetHeight <= el.clientHeight+1;
+      }));
+      await click(finder,'放大插画');
+      assert.equal(await panorama.locator('.dr-camera').getAttribute('data-adjusted'),'true');
+      await click(finder,'还原全景');
+      assert.equal(await panorama.locator('.dr-camera').getAttribute('data-adjusted'),'false');
+      if (!index) await snap(finder,book.id+'-panorama');
       await command(host,'summon');
       assert.match(table.state.data.gather,/号.*发起/);
+      await all(async p=>{
+        const banner = p.locator('.dr-summons');
+        await banner.waitFor();
+        assert.ok((await banner.innerText()).includes(table.state.data.gather));
+      });
+      if (!index) await snap(finder,book.id+'-countdown');
       await next('gather');
       await all(p => p.locator('.dr-closeup').waitFor({state:'hidden'}));
       await next('discuss');
-      console.log(book.id,'act',index+1,total,'investigated sites');
+      const before = await snapshot(host);
+      assert.deepEqual(before.me.drama.panoramas,book.maps.map(m=>m.id));
+      await click(host,'案情地图');
+      const atlas = host.locator('.dr-atlas');
+      await atlas.waitFor();
+      assert.equal(await atlas.locator('.dr-mini').count(),book.maps.length);
+      assert.equal(await atlas.locator('.dr-routes line').count(),book.id==='inn'?5:1);
+      assert.equal(await atlas.locator('.dr-entry').count(),book.acts.slice(0,index+1).flatMap(a=>a.atlas).length);
+      if (!index) await snap(host,book.id+'-atlas');
+      for (const map of book.maps) {
+        await click(host,'查看'+map.title+'平面图');
+        assert.equal(await atlas.locator('.dr-site-list button').count(),map.places.length);
+        assert.equal(await atlas.locator('.dr-map-links button').count(),1+(map.exits?.length??0));
+        await click(host,'标记'+map.places[0].name);
+        assert.equal(await atlas.locator('.dr-pin b').innerText(),map.places[0].name);
+        if (map===ofInterest) {
+          if (!index) await snap(host,book.id+'-plan');
+          await click(host,'查看插画全景');
+          await host.locator('.dr-closeup[data-panorama="true"]').waitFor();
+          await click(host,'返回地图');
+          assert.equal(await atlas.locator('.dr-pin b').innerText(),map.places[0].name);
+        }
+        await click(host,'总览');
+      }
+      assert.deepEqual((await snapshot(host)).audio,before.audio);
+      if (index!==2) await click(host,'关闭地图');
+      console.log(book.id,'act',index+1,total,'investigated sites, countdown, atlas and panoramas');
     }
     await next('ballot');
+    assert.equal(await host.locator('.dr-atlas,.dr-summons').count(),0);
     await all(p => command(p,'choose',{target:0}));
     await waitStage(pages,'end');
     assert.equal(table.state.result.winner,'凶手');
+    for (const p of pages) assert.deepEqual((await snapshot(p)).me.drama.panoramas,book.maps.map(m=>m.id));
     assert.deepEqual(errors,[]);
   } catch (error) {
     console.error(book.id,table.state.phase,table.state.round,errors);

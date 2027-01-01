@@ -32,8 +32,22 @@
 }
 .dr-room-head .dr-time-vote > div+div { margin:0; }
 .dr-room-head .dr-time-vote + button, .dr-room-head .dr-time-result + button { display:none; }
+/* Let the vote take the heading's row instead of covering the seats below it. */
+.dr-debate .dr-extend { display:contents; }
+.dr-debate:has(.dr-time-vote,.dr-time-result) > h2 { display:none; }
 .dr-debate .dr-extend :is(.dr-time-vote,.dr-time-result) {
-  top:auto; bottom:calc(100% + 8px); left:50%; transform:translateX(-50%);
+  position:static; order:-1; width:auto; min-width:0; flex-basis:100%; padding:4px 8px; text-align:center;
+  display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:3px 12px;
+}
+.dr-debate .dr-time-vote > div+div { margin-top:0; }
+.dr-debate .dr-extend .dr-time-result { border:none; background:none; box-shadow:none; color:var(--gold); padding-block:0; }
+@container game (max-width:760px) {
+  .dr-debate .dr-extend .dr-time-vote { padding:2px 4px; gap:2px 6px; }
+  .dr-debate .dr-time-vote > div { gap:4px; }
+  .dr-debate .dr-time-vote button { padding:3px 7px; }
+  .dr-debate .dr-time-vote button svg { display:none; }
+  .dr-debate .dr-time-vote .gt-timer { font-size:12px; }
+  .dr-debate .dr-time-vote [role="status"] { word-spacing:-.25em; }
 }
 @container game (max-width:1160px) {
   .dr-room-head:has(.dr-time-vote) > span { display:none; }

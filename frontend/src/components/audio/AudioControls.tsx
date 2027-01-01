@@ -11,6 +11,8 @@ import { VoiceChangerControls } from './VoiceChangerControls';
 
 interface AudioControlsProps {
   micLock?: string;
+  headsetLock?: string;
+  onHeadsetChange: (enabled: boolean) => void;
   prepareReviewMic?: boolean;
   gain: number; muted: boolean; threshold: number; audioLevel: number;
   noiseSuppressionEnabled: boolean;
@@ -147,7 +149,7 @@ const Popover: React.FC<{
 export const AudioControls: React.FC<AudioControlsProps> = ({
   gain, muted, threshold, audioLevel,
   noiseSuppressionEnabled, echoCancellationEnabled, autoGainControlEnabled, vocalEnhancerEnabled,
-  onToggleMute, onGainChange, onThresholdChange, micLock, prepareReviewMic,
+  onToggleMute, onGainChange, onThresholdChange, micLock, prepareReviewMic, headsetLock, onHeadsetChange,
   onNoiseSuppressionToggle, onEchoCancellationToggle, onAutoGainControlToggle, onVocalEnhancerToggle, noiseTransiting, echoTransiting, agcTransiting, vocalEnhancerTransiting,
   inputs, outputs, selectedInput, selectedOutput,
   onInputChange, onOutputChange,
@@ -158,6 +160,7 @@ export const AudioControls: React.FC<AudioControlsProps> = ({
   const [popup, setPopup] = useState<Popup | null>(null);
   const timer = useRef(0);
   const ptt = usePushToTalk();
+  const native = useMediaStore(s => s.headsetCompatibility);
   const micOpening = useMediaStore(s => s.micOpening);
   const micTitle = micLock ? micLock : amIServerMuted ? '已被禁言'
     : prepareReviewMic ? (ptt.enabled ? '接入复盘麦克风' : '开启复盘麦克风')
@@ -312,17 +315,19 @@ export const AudioControls: React.FC<AudioControlsProps> = ({
         onEnter={() => enter('mic')} onLeave={leave} onClose={close}>
         <div className="text-xs text-gray-400 mb-2">
           麦克风
-          <button
-            type="button"
-            onClick={() => { micArrowRef.current?.focus({ preventScroll: true }); close(); onMicTest(); }}
-            className="icon-btn small align-middle ml-1" aria-label="麦克风测试" title="麦克风测试"
-          >
-            <AudioLines />
-          </button>
-          <button type="button" className="icon-btn small float-right" title="智能校准" aria-label="智能校准"
-            onClick={() => { micArrowRef.current?.focus({ preventScroll: true }); close(); onCalibrate(); }}>
-            <ScanLine />
-          </button>
+          {!native && <>
+            <button
+              type="button"
+              onClick={() => { micArrowRef.current?.focus({ preventScroll: true }); close(); onMicTest(); }}
+              className="icon-btn small align-middle ml-1" aria-label="麦克风测试" title="麦克风测试"
+            >
+              <AudioLines />
+            </button>
+            <button type="button" className="icon-btn small float-right" title="智能校准" aria-label="智能校准"
+              onClick={() => { micArrowRef.current?.focus({ preventScroll: true }); close(); onCalibrate(); }}>
+              <ScanLine />
+            </button>
+          </>}
         </div>
         <select
           aria-label="麦克风" value={selectedInput === 'default' ? '' : selectedInput}
@@ -339,34 +344,43 @@ export const AudioControls: React.FC<AudioControlsProps> = ({
           <Switch label="按住说话" checked={ptt.enabled} onChange={ptt.toggle} />
         </div>
         {ptt.enabled && <p className="text-xs mb-2 text-gray-400">松开即静音，关闭此模式后需手动开麦。</p>}
-        <label className="flex items-center gap-2 mb-2 text-xs text-gray-400">场景
-          <select aria-label="音频场景" className="min-w-0 flex-1 bg-gray-800/60 border border-gray-600/50 rounded-lg px-2 h-8 text-white"
-            disabled={noiseTransiting || echoTransiting || agcTransiting || vocalEnhancerTransiting}
-            value={currentScene(echoCancellationEnabled, noiseSuppressionEnabled ? noiseStrength : 'off', autoGainControlEnabled, vocalEnhancerEnabled, threshold)}
-            onChange={e => {
-              const scene = scenes.find(s => s.id === e.target.value);
-              if (scene) onScene(scene);
-            }}>
-            <option value="" disabled>自定义</option>
-            {scenes.map(scene => <option key={scene.id} value={scene.id}>{scene.name}</option>)}
-          </select>
-        </label>
-        <div className="flex items-center gap-2 mb-1.5">
-          <span className="text-xs text-gray-400 w-10 shrink-0">增益</span>
-          <input type="range" min="0" max="4" step="0.1" value={gain}
-            aria-label="麦克风增益" aria-valuetext={`${gain.toFixed(1)} 倍`}
-            onChange={(e) => onGainChange(parseFloat(e.target.value))}
-            className="flex-1 min-w-0 h-6 accent-primary-500 cursor-pointer" />
-          <span className="text-xs text-gray-400 w-10 text-right">{gain.toFixed(1)}x</span>
+        <div className="flex items-center justify-between gap-2 mb-2 text-xs text-gray-400">
+          <span>蓝牙耳机兼容{headsetLock && <small className="ml-1">· {headsetLock}</small>}</span>
+          <Switch label="蓝牙耳机兼容" checked={native} disabled={!!headsetLock} onChange={onHeadsetChange}
+            title={headsetLock ?? '耳机声音反复变调时可试用浏览器原生通话'} />
         </div>
-        <div className="flex items-center gap-2 mb-1.5">
-          <span className="text-xs text-gray-400 w-10 shrink-0">阈值</span>
-          <input type="range" min="-60" max="-30" step="1" value={threshold}
-            aria-label="噪声门阈值" aria-valuetext={`${threshold} 分贝`}
-            onChange={(e) => onThresholdChange(parseInt(e.target.value))}
-            className="flex-1 min-w-0 h-6 accent-primary-500 cursor-pointer" />
-          <span className="text-xs text-gray-400 w-10 text-right">{threshold}dB</span>
-        </div>
+        {native ? <p role="status" className="text-xs text-gray-400 max-w-[16rem] mb-2 leading-5">
+          浏览器直接发送麦克风声音，暂停网页增益、噪声门和变声。{headsetLock ? '断开语音后可调降噪和增益。' : '开启兼容后需手动开麦。'}
+        </p> : <>
+          <label className="flex items-center gap-2 mb-2 text-xs text-gray-400">场景
+            <select aria-label="音频场景" className="min-w-0 flex-1 bg-gray-800/60 border border-gray-600/50 rounded-lg px-2 h-8 text-white"
+              disabled={noiseTransiting || echoTransiting || agcTransiting || vocalEnhancerTransiting}
+              value={currentScene(echoCancellationEnabled, noiseSuppressionEnabled ? noiseStrength : 'off', autoGainControlEnabled, vocalEnhancerEnabled, threshold)}
+              onChange={e => {
+                const scene = scenes.find(s => s.id === e.target.value);
+                if (scene) onScene(scene);
+              }}>
+              <option value="" disabled>自定义</option>
+              {scenes.map(scene => <option key={scene.id} value={scene.id}>{scene.name}</option>)}
+            </select>
+          </label>
+          <div className="flex items-center gap-2 mb-1.5">
+            <span className="text-xs text-gray-400 w-10 shrink-0">增益</span>
+            <input type="range" min="0" max="4" step="0.1" value={gain}
+              aria-label="麦克风增益" aria-valuetext={`${gain.toFixed(1)} 倍`}
+              onChange={(e) => onGainChange(parseFloat(e.target.value))}
+              className="flex-1 min-w-0 h-6 accent-primary-500 cursor-pointer" />
+            <span className="text-xs text-gray-400 w-10 text-right">{gain.toFixed(1)}x</span>
+          </div>
+          <div className="flex items-center gap-2 mb-1.5">
+            <span className="text-xs text-gray-400 w-10 shrink-0">阈值</span>
+            <input type="range" min="-60" max="-30" step="1" value={threshold}
+              aria-label="噪声门阈值" aria-valuetext={`${threshold} 分贝`}
+              onChange={(e) => onThresholdChange(parseInt(e.target.value))}
+              className="flex-1 min-w-0 h-6 accent-primary-500 cursor-pointer" />
+            <span className="text-xs text-gray-400 w-10 text-right">{threshold}dB</span>
+          </div>
+        </>}
         <div className="flex items-center justify-between mb-2">
           <span className="text-xs text-gray-400">回声消除</span>
           <Switch label="回声消除" checked={echoCancellationEnabled} disabled={echoTransiting}
@@ -374,15 +388,21 @@ export const AudioControls: React.FC<AudioControlsProps> = ({
         </div>
         <div className="flex items-center justify-between mb-2">
           <span className="text-xs text-gray-400">自动增益</span>
-          <Switch label="自动增益" checked={autoGainControlEnabled} disabled={agcTransiting}
+          <Switch label="自动增益" checked={autoGainControlEnabled} disabled={agcTransiting || (native && !!headsetLock)}
             onChange={onAutoGainControlToggle} />
         </div>
-        <div className="flex items-center justify-between mb-2">
+        {!native && <div className="flex items-center justify-between mb-2">
           <span className="text-xs text-gray-400">人声清晰</span>
           <Switch label="人声清晰" checked={vocalEnhancerEnabled} disabled={vocalEnhancerTransiting}
             onChange={onVocalEnhancerToggle} />
-        </div>
-        {deviceNoise ? (
+        </div>}
+        {native ? (
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-xs text-gray-400">浏览器降噪</span>
+            <Switch label="浏览器降噪" checked={noiseSuppressionEnabled} disabled={!!headsetLock || noiseTransiting}
+              onChange={onNoiseSuppressionToggle} />
+          </div>
+        ) : deviceNoise ? (
           <p role="status" className="text-xs text-gray-400 mb-2">设备已启用降噪，不再叠加网页降噪。</p>
         ) : (
           <>

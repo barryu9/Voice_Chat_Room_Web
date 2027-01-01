@@ -255,8 +255,11 @@ try {
   await audioMatrix(switched);
   console.log('Simultaneous crossings, explicit mute, held V and hands-free mic state passed.');
   await inspect(b, 'projector', 'track');
-  await button(b, '召集讨论').waitFor();
+  assert.equal(await button(b, '召集讨论').count(), 0);
   await inspect(d, 'clock', 'watch');
+  await throughDoor(b, 'foyer');
+  await inspect(b, 'desk', 'impact');
+  await button(b, '召集讨论').waitFor();
   assert.equal(table.state.data.gather, undefined);
   await click(b, '召集讨论');
   await waitUntil(() => table.state.data.gather?.includes('号'), 'named discussion request');
@@ -272,12 +275,25 @@ try {
   await button(a,'同意加时').waitFor();
   await snap(a,'time-vote');
   await snap(a,'time-small',667,375);
+  await snap(a,'time-min',568,320);
+  assert.ok(await a.locator('.dr-debate').evaluate(box=>box.scrollHeight<=box.clientHeight+1),
+    'extension vote, seat badges and discussion controls must all fit');
   await a.setViewportSize({width:1366,height:800});
   await Promise.all(pages.filter(p => p!==b).slice(0,Math.floor(count/2)).map(p => click(p,'同意加时')));
   await waitUntil(() => table.state.until===discussionEnd+180000,'extend discussion once');
   await readyMic(() => true);
   await snap(a, 'discuss');
+  await click(b,'结束讨论');
+  await a.getByText('已确认 1/'+count,{exact:true}).waitFor();
   await snap(a, 'mobile-discuss', 844, 390);
+  await snap(a, 'small-discuss', 568, 320);
+  assert.ok(await a.locator('.dr-debate').evaluate(box=>{
+    const seats = box.querySelector('.dr-seats').getBoundingClientRect();
+    const alert = box.querySelector('.dr-time-result')?.getBoundingClientRect();
+    return (!alert || seats.bottom<=alert.top) && box.scrollWidth<=box.clientWidth+1;
+  }),'time result must not cover discussion confirmations');
+  await click(b,'撤销结束');
+  await a.getByText('已确认 0/'+count,{exact:true}).waitFor();
   await a.setViewportSize({ width: 1366, height: 800 });
   await all(p => click(p, '结束讨论'));
   await stage('ballot');

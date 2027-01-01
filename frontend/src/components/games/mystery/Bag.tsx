@@ -51,6 +51,30 @@ function Give({ table, item, close }: Props & { item: Possession; close: () => v
   </details>;
 }
 
+function Arrangement({ leaveOpen, setOpen }: { leaveOpen:boolean; setOpen:(open:boolean) => void }) {
+  return <div className="dr-arrange" role="group" aria-label="现场处理">
+    <button onClick={() => setOpen(true)} aria-pressed={leaveOpen} aria-label="保留痕迹" title="留下调查痕迹，有些物件可直接查阅">保留痕迹</button>
+    <button onClick={() => setOpen(false)} aria-pressed={!leaveOpen} aria-label="恢复原样" title="同场景的人可能会注意到你的动作">恢复原样</button>
+  </div>;
+}
+
+// A second visit has its own single-use decision. It never creates a bag entry.
+function ReviewDialog({ table, serial }: Props & { serial:number }) {
+  const { game, busy, send } = table;
+  const { at, step, revisit } = game.me.drama!.detail!;
+  const [leaveOpen,setOpen] = useState(true);
+  function finish() {
+    if (!busy) void send({ action:'arrange', at, step, serial, leaveOpen });
+  }
+  return portal(<DialogBox title="现场已确认" close={finish} variant="dr-transfer">
+    <p>{revisit}</p>
+    <Arrangement leaveOpen={leaveOpen} setOpen={setOpen} />
+    <div className="gt-actions">
+      <button className="gt-btn gt-primary" disabled={busy} onClick={finish}>完成复查</button>
+    </div>
+  </DialogBox>);
+}
+
 function ItemDialog({ table, item, close, fresh = false }: Props & {
   item: Possession; close: () => void; fresh?: boolean;
 }) {
@@ -68,22 +92,23 @@ function ItemDialog({ table, item, close, fresh = false }: Props & {
       serial:drama.receipt.serial,leaveOpen})) return;
     close();
   }
-  const title = from ? (item.unique ? '接过物件 · 来自' : '收到线索 · 来自') + who(table,from) : fresh ? item.record ? '个人发现' : item.item ? '获得道具' : '获得线索' : '我的背包';
+  const title = from ? (item.unique ? '接过物件 · 来自' : '收到线索 · 来自') + who(table,from) : fresh ? item.proof ? '选做完成 · 获得佐证' : item.record ? '个人发现' : item.item ? '获得道具' : '获得线索' : '我的背包';
   const user = game.schema?.script?.cast.find(c => c.id === item.forRole);
   return portal(<DialogBox title={title} close={arrange ? () => { if (!busy) void store(); } : close} variant={'dr-item' + (fresh ? ' dr-discovery' : '')}>
     <Card item={item} />
+    {item.proof && <p className="dr-owner">讨论时可出示上方佐证 · 下方心声仅自己可见</p>}
+    {item.key && item.round === game.round && game.phase === 'explore' &&
+      <p className="dr-owner">本幕关键证物</p>}
     <div className="dr-reflect">
       <Emblem spec={table.spec} skill={game.me.role!.skill} />
       <p><b>{game.me.role!.name} · 心声</b>{item.story}</p>
     </div>
     {user && <div className="dr-owner"><LockKeyhole />仅{user.name}可使用
       {game.me.role?.skill !== user.id && ' · 在同场景内递交'}</div>}
-    {arrange && <div className="dr-arrange" role="group" aria-label="现场处理">
-      <button onClick={() => setOpen(true)} aria-pressed={leaveOpen} aria-label="保留痕迹" title="留下调查痕迹，有些物件可直接查阅">保留痕迹</button>
-      <button onClick={() => setOpen(false)} aria-pressed={!leaveOpen} aria-label="恢复原样" title="同场景的人可能会注意到你的动作">恢复原样</button>
-    </div>}
+    {arrange && <Arrangement leaveOpen={leaveOpen} setOpen={setOpen} />}
     {fresh && drama.receipt?.irreversible && <p className="dr-owner">{drama.receipt.irreversible}</p>}
-    {fresh && item.unique && <p className="dr-owner">唯一物件 · 现场不再留有副本</p>}
+    {item.unique && <p className="dr-owner">唯一物件 · 递交后自己不留副本</p>}
+    {!item.record && !item.unique && <p className="dr-owner">现场痕迹 · 可复查，分享后双方保留</p>}
     {!fresh && active && !item.record && game.phase === 'explore' && <Give table={table} item={item} close={close} />}
     <div className="gt-actions">
       {active && game.phase === 'discuss' && <button className="gt-btn gt-primary" disabled={busy}
@@ -118,13 +143,14 @@ export function Bag({ table }: Props) {
   const list = drama.evidence || [];
   const item = list.find(e => e.id === picked);
   const displayed = drama.shown?.find(s => s.no === game.me.no);
+  const kind = (e:Possession) => e.proof ? '任务佐证' : e.record ? '个人记录' : e.unique ? '唯一原件，递交后转手' : '现场痕迹，分享后双方保留';
   if (game.me.ghost) return null;
   return <div className="dr-bag">
     <h4><Package />我的背包 · {list.length}</h4>
     <small>{game.phase === 'discuss' ? '选一件出示，或保留在包里。' :
-      onMap ? '拖到同场景的人物上 · 普通线索双方保留' : '仅你可见'}</small>
+      onMap ? '拖给同场景的人 · 原件转手，痕迹共享' : '仅你可见'}</small>
     <div className="dr-slots">
-      {[...list].reverse().map(e => <button key={e.id} data-slot={e.id} title={e.title + ' · 查看详情'}
+      {[...list].reverse().map(e => <button key={e.id} data-slot={e.id} title={e.title + ' · ' + kind(e)}
         data-shown={displayed?.id === e.id} data-kind={e.record ? 'note' : e.item ? 'tool' : 'clue'}
         data-transfer={onMap && !e.record}
         onPointerDown={event => {
@@ -153,6 +179,7 @@ export function Bag({ table }: Props) {
         onPointerCancel={finish} onLostPointerCapture={finish}
         onClick={event => { if (event.detail === 0 || !moved.current) pick(e.id); }}>
         <Sigil id={e.id} /><span>{e.title}</span>
+        {!e.record && <b className="dr-kind" data-unique={e.unique} aria-hidden>{e.unique ? '原件' : '痕迹'}</b>}
         {e.forRole && <LockKeyhole aria-label="角色专用" />}
         {displayed?.id === e.id && <Eye aria-label="正在出示" />}
       </button>)}
@@ -174,12 +201,13 @@ export function Bag({ table }: Props) {
 
 export function Deliveries({ table }: Props) {
   const { game, busy, send } = table;
-  const { evidence, receipt, offer } = game.me.drama!;
+  const { evidence, receipt, offer, detail } = game.me.drama!;
   const [read, dismiss] = useState<number>();
   const item = receipt && read !== receipt.serial && evidence?.find(e => e.id === receipt.id);
   // Finish reading the discovery before accepting a second receipt.
   if (item && receipt) return <ItemDialog key={receipt.serial} table={table} item={item} fresh
     close={() => dismiss(receipt.serial)} />;
+  if (detail?.review) return <ReviewDialog key={detail.review} table={table} serial={detail.review} />;
   if (offer) {
     const receiving = game.me.no === offer.to;
     const refuse = () => { if (!busy) void send({ action:'exchange', token:offer.token, decision:receiving ? 'decline' : 'cancel' }); };

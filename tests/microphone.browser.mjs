@@ -22,10 +22,11 @@ async function participant(name) {
   const page = await fixture.browser.newPage({ ignoreHTTPSErrors: true, serviceWorkers: 'block' });
   page.on('pageerror', e => errors.push(e.message));
   page.setDefaultTimeout(10000);
-  await page.addInitScript(() => {
+  await page.addInitScript(headset => {
+    if (headset) localStorage.setItem('vc_headset_compatibility', 'true');
     localStorage.setItem('vc_random_device_id', 'true');
     localStorage.setItem('vc_denoise_enabled', 'false');
-  });
+  }, process.argv.includes('--headset'));
   await page.goto(fixture.origin + '/?channel=lobby');
   await page.getByPlaceholder('输入你的昵称...').fill(name);
   await button(page, '进入聊天室').click();
@@ -63,6 +64,8 @@ try {
   fixture = await openBrowser(test.origin);
   const speaker = await participant('说话者');
   const listener = await participant('听众');
+  assert.equal(await speaker.evaluate(async () =>
+    (await import('/src/services/audioService.ts')).usingDirectCapture()), process.argv.includes('--headset'));
   const producerId = await speaker.evaluate(() => window.media().producer.id);
   const info = room.getProducer(producerId);
   const socket = test.io.sockets.sockets.get(info.socketId);

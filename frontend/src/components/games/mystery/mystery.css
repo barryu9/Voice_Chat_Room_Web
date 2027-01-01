@@ -3,6 +3,28 @@ main.gt.gt-mystery {
   --ink:#2a1d18; --gold:#ffd68a; --line:#bfddd42e; --rim:#efb76470; --radius:7px;
 }
 
+/* Keep the server's grace clock visible above every inspection and dialog. */
+.gt .dr-summons {
+  position:absolute; top:var(--table-top); inset-inline:0; z-index:80; pointer-events:none;
+  height:var(--notice-height); display:flex; align-items:center; justify-content:center;
+  gap:clamp(9px,1.6dvmax,24px); color:#fff9ed; font-size:clamp(14px,2dvmax,18px); font-weight:600;
+  background:linear-gradient(100deg,#391c1b,#893118 46%,#662216 64%,#361a1c);
+  box-shadow:0 3px 15px #0005; border-block:1px solid #ffbc79; animation:dr-arrive .35s ease-out;
+}
+.gt .dr-summons svg { width:21px; height:21px; color:#ffdf96; }
+.gt .dr-summons b { color:#ffdf96; letter-spacing:.1em; }
+.gt .dr-summons small { color:#ffe5cc; font-size:14px; }
+.gt .dr-summons .gt-timer {
+  display:block; color:#331d0f; font-size:clamp(18px,5dvmin,23px); padding:1px 10px; border-radius:5px; background:#ffda89;
+}
+.gt .dr-summons .gt-timer[data-urgent="true"] { color:#8f170e; background:#fff6e8; box-shadow:0 0 12px #ff9d59; }
+.gt:has(> .dr-summons) { --notice-height:clamp(34px,9dvmin,44px); }
+.gt:has(> .dr-summons) > :is(.gt-main,.dr-closeup) { padding-top:calc(var(--table-top) + var(--notice-height)); }
+.gt:has(> .dr-summons) .gt-shade { top:calc(var(--table-top) + var(--notice-height)); }
+.gt:has(> .dr-summons) .gt-shade .gt-box { max-height:calc(100dvmin - var(--notice-height) - var(--table-top) - 20px); }
+@container game (max-width:760px) { .dr-summons small { display:none; } }
+@keyframes dr-arrive { from { opacity:0; transform:translateY(-75%); } }
+
 /* Public vocabulary is reused by the private booklet. */
 .gt button.dr-term { display:inline; min-width:0; min-height:0; padding:0; border:0; border-radius:0; background:none; font:inherit; letter-spacing:inherit;
   line-height:inherit; color:#ffdc9f; text-decoration:underline dotted currentColor; text-underline-offset:.22em; cursor:help; }
@@ -180,8 +202,18 @@ main.gt.gt-mystery {
 .dr-rules .gt-primary { width:100%; margin-top:10px; }
 .dr-council, .dr-explore { height:100%; display:grid; gap:2cqw; padding:3cqh 3cqw; grid-template-columns:1.5fr 1fr; }
 .dr-council { grid-template-columns:minmax(0,670px) minmax(0,460px); justify-content:center; }
-.dr-debate { display:grid; align-content:safe center; gap:2cqh; text-align:center; }
+.dr-debate { display:grid; grid-template-columns:minmax(0,1fr); align-content:safe center; gap:2cqh; text-align:center; }
 .dr-debate .dr-stamp { justify-content:center; }
+.dr-confirmations { white-space:nowrap; font-size:14px; color:var(--green); font-variant-numeric:tabular-nums; }
+.gt.gt-mystery .dr-witness .gt-seat .gt-badge[data-concluded="true"] { color:var(--ink); background:var(--green); }
+.dr-confirmed { display:inline-flex; align-items:center; gap:1px; margin-left:4px; vertical-align:bottom; }
+.dr-confirmed svg { width:1em; height:1em; stroke-width:3; }
+@container (max-width:760px) {
+  .dr-confirmations { font-size:12px; }
+  .dr-debate .gt-actions { gap:5px; }
+  .gt.gt-mystery .dr-witness .gt-seat .gt-badge[data-concluded="true"] { padding-inline:2px; font-size:11px; max-width:100%; }
+  .dr-confirmed { margin-left:2px; }
+}
 .dr-dossier h3, .dr-inspector h3 { font:700 clamp(16px,2.8cqh,21px)/1.6 var(--display); }
 .dr-evidence > div { border-top:1px dashed var(--rim); margin-top:12px; }
 .gt.gt-mystery .dr-evidence p { color:var(--dim); font-size:14px; }
@@ -201,6 +233,12 @@ main.gt.gt-mystery {
   box-shadow:0 10px 38px #0105099e,0 0 0 2px #1d141d; overflow:hidden;
 }
 .dr-map canvas { width:100%; display:block; image-rendering:pixelated; }
+.dr-body {
+  position:absolute; transform:translate(-50%,-150%); pointer-events:none; user-select:none;
+  background:#271c1ced; color:#ffe8bc; border:1px solid #cf9b73; border-radius:4px;
+  font-size:clamp(11px,1.5cqw,14px); line-height:1.45; padding:0 5px; white-space:nowrap; font-weight:600;
+}
+.dr-blueprint .dr-body { font-size:clamp(10px,2.1cqw,13px); padding-inline:3px; transform:translate(-50%,-145%); }
 .dr-floor { position:absolute; inset:0; height:100%; cursor:crosshair; }
 .dr-person,.dr-hot,.dr-destination { position:absolute; display:grid; place-items:center; }
 .dr-person {
@@ -324,7 +362,15 @@ main.gt.gt-mystery {
   .gt-mystery .dr-debate .gt-seat .gt-portrait .gt-emblem { width:27px; }
   .gt-mystery .dr-debate .gt-seat .gt-pin { top:-5px; right:-3px; min-width:23px; min-height:23px; }
   .gt-mystery .dr-debate > h2 { display:none; }
+  .gt-mystery[data-phase="discuss"] .dr-council { padding-block:1cqh; }
+  .gt-mystery .dr-debate:has(.dr-time-vote) { gap:3px; padding-block:6px; }
   .dr-roster button small { max-width:14ch; }
+}
+@container game (max-width:640px) {
+  .gt-mystery .dr-witness .gt-seat .gt-portrait .gt-emblem { width:22px; }
+  .gt-mystery .dr-witness .gt-seat .gt-nameplate {
+    max-width:calc(100% - 45px); margin-right:18px; gap:2px; font-size:12px;
+  }
 }
 @container game (max-height:540px) {
   .gt.gt-mystery .dr-bio h3 { font-size:18px; }

@@ -122,12 +122,13 @@ export type GameAction =
   | { action:'arrange'; at:string; step:number; serial:number; leaveOpen:boolean }
   | { action: 'inspect' | 'passage'; step: number }
   | { action:'gesture'; at:string; step:number; gesture:'lens'|'tool'|'reread'|'dial'|'book'|'adjust'|'tryLock'|'putAway'|'stow' }
-  | { action: 'leaveSite' | 'uncover' | 'take' | 'personal' | 'power'; at: string; step: number }
+  | { action: 'leaveSite' | 'uncover' | 'take' | 'confirmSite' | 'personal' | 'power'; at: string; step: number; tool?: string }
   | { action: 'solve'; at: string; step: number; clue: string; answer: string }
   | { action: 'offer'; clue: string; target: number }
   | { action: 'exchange'; token: string; decision: 'accept' | 'decline' | 'cancel' }
+  | { action: 'pointMap'; at: string | null }
   | { action: 'exhibit'; clue: string | null }
-  | { action: 'summon' | 'conclude' }
+  | { action: 'summon' | 'conclude' | 'retractConclusion' }
   | { action: 'configure'; options: GameOptions }
   | { action: 'ready'; ready: boolean }
   | { action: 'move' | 'choose' | 'invite' | 'accept'; target: number }

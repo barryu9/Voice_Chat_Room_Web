@@ -1,7 +1,7 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { PointerEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowLeft, CheckCheck, Eye, Fingerprint, Hand, KeyRound, Lightbulb,
+import { ArrowLeft, CheckCheck, Eye, Fingerprint, Hand, Image as ImageIcon, KeyRound, Lightbulb,
   LockKeyhole, Mic, MicOff, MousePointer2, ScanEye, Search, WandSparkles } from 'lucide-react';
 import { gamePoint } from '../../../utils/gameViewport';
 import { useModalDialog } from '../../../hooks/useModalDialog';
@@ -13,7 +13,7 @@ import { Evidence, ScriptPages } from './Journal';
 import { sceneSite } from './inspection';
 import type { Spot } from './inspection';
 import { useInspectionView } from './useInspectionView';
-import { eyes, Painting, plate, position } from './Perspective';
+import { eyes, Painting, plate, position, sceneArt } from './Perspective';
 import { Lanterns, Sigil } from './Items';
 import { clueSound, gesture } from './effects';
 import { Extension } from './Extension';
@@ -31,40 +31,64 @@ interface Props {
   close: () => void;
 }
 
-function MicSwitch({ table }: { table: TableController }) {
+export function panoramaHint(table:TableController,room:string) {
+  const counts = table.game.me.drama?.counts?.[room];
+  const progress = counts ? '本幕已确认 ' + counts.done + '/' + counts.total + '。' : '';
+  if (table.game.me.ghost) return '本幕调查结束后，复盘可看所有场景。';
+  return progress + (table.game.phase === 'explore'
+    ? '亲自查完这里的公共调查点即可看全景。收到的线索和空位也要点一下确认。'
+    : '还没查完这里的公共调查点，复盘时可看所有全景。');
+}
+
+export function MicSwitch({ table }: { table: TableController }) {
   const muted = useMediaStore(s => s.isMicMuted);
   const restricted = useMediaStore(s => s.amIServerMuted);
   const ptt = useMediaStore(s => s.pushToTalk);
   if (!table.voice.connected) return null;
   const blocked = restricted || !table.game.audio.grant;
-  const hint = blocked ? '当前无法发言' : ptt ? '按住说话模式' : muted ? '同场景开麦' : '同场景静音';
+  const area = table.game.phase === 'discuss' ? '讨论' : '同场景';
+  const hint = blocked ? '当前无法发言' : ptt ? '按住说话模式' : area + (muted ? '开麦' : '静音');
   return <Tool title={hint} active={!muted} disabled={blocked || ptt}
     onClick={() => void requestMicrophone(!muted)}>{muted ? <MicOff /> : <Mic />}</Tool>;
 }
 
-export function SpectatorView({ table, room, title, close, focus }: Props) {
+export function SceneView({ table, room, title, close, focus }: Props) {
+  const ghost = table.game.me.ghost;
+  const panorama = !focus;
+  const art = sceneArt(table,room,focus);
+  const interactive = panorama || table.mobile;
+  const discussion = table.game.phase === 'discuss';
   const shot = focus && sceneSite(focus,table.game.round);
-  const changed = table.game.me.drama?.scenery?.some(e => e.at === focus && e.round === table.game.round);
+  const changed = table.game.me.drama?.scenery?.some(e => !e.secondary && e.at === focus && e.round === table.game.round);
   const modal = useModalDialog(close);
-  const view = useInspectionView(table.mobile,1.2,shot ? [changed ? shot.end : shot.start] : [],focus ?? 'panorama');
-  return createPortal(<div ref={modal} className="dr-closeup dr-spectate" tabIndex={-1} role="dialog"
-    aria-label={title + '旁观插画'} aria-modal="true" style={{ backgroundImage:'url("' + plate(room) + '")' }}>
+  const view = useInspectionView(interactive,1.2,shot ? [changed ? shot.end : shot.start] : [],focus ?? 'panorama',true);
+  return createPortal(<div ref={modal} className="dr-closeup dr-spectate" data-panorama={panorama} tabIndex={-1} role="dialog"
+    aria-label={title + (panorama ? '插画全景' : '旁观插画')} aria-modal="true" style={{ backgroundImage:'url("' + plate(art) + '")' }}>
     <header>
       <button className="dr-back" title="返回地图 (Esc)" aria-label="返回地图" onClick={close}><ArrowLeft />地图</button>
-      <h2>{title} · 旁观</h2>
-      {view.controls}
-      <Timer until={table.game.until} />
+      <h2>{title} · {panorama ? '插画全景' : '旁观'}</h2>
+      <div className="dr-close-tools">
+        {!ghost && <MicSwitch table={table} />}
+        {view.controls}
+        {!table.game.me.drama?.gathering && <Timer until={table.game.until} />}
+      </div>
     </header>
-    <div className="dr-viewport"><div className="dr-frame" ref={view.surface} {...(table.mobile ? view.handlers : {})}>
+    <div className="dr-viewport"><div className="dr-frame" ref={view.surface} {...(interactive ? view.handlers : {})}>
       <div className="dr-camera" data-adjusted={view.adjusted} style={view.style}>
-        <Painting room={room} table={table} pending={false} found={false} />
+        <Painting art={art} room={room} table={table} />
       </div>
     </div></div>
-    <footer><Eye />幽灵视角 · {table.mobile && '单指拖动，双指缩放 · '}{table.game.me.drama?.gathering ? '即将集合' : '同场景旁听'}</footer>
+    <footer><Eye />{ghost ? '幽灵视角' : '只读观景'}
+      {table.mobile ? ' · 单指拖动，双指缩放' : panorama && ' · 点击加减号缩放，按住拖动'}
+      {discussion && ' · 集中讨论'}
+    </footer>
   </div>, document.querySelector('main.gt') ?? document.body);
 }
 
-export function Illustration({ table, room, title, close }: Props) {
+export function Illustration({ table, room, title, close: leave }: Omit<Props,'close'> & {
+  close: (panorama?: boolean) => void;
+}) {
+  const close = () => leave();
   const modal = useModalDialog(close);
   const { game } = table;
   const drama = game.me.drama!;
@@ -72,10 +96,11 @@ export function Illustration({ table, room, title, close }: Props) {
   const eye = eyes[role.skill];
   const { at, step, open, needs, lock, exposed, quiet, revisit } = drama.detail!;
   const site = sceneSite(at, game.round);
+  const art = sceneArt(table,room,at);
   const [hints, toggle] = useState(false);
   const [lens, magnify] = useState(false);
   const [journal, read] = useState(false);
-  const [equipped, equip] = useState(false);
+  const [equipped, equip] = useState<string>();
   const [aside, show] = useState<Message>();
   const [mode, view] = useState<Action>();
   const [folded, fold] = useState(false);
@@ -86,14 +111,18 @@ export function Illustration({ table, room, title, close }: Props) {
   }
   const [hovered, hover] = useState<string>();
   const drag = useRef<{ x: number; y: number; moved: boolean }>();
-  const pending = !!drama.locations?.includes(at);
+  const pending = !!drama.detail?.action;
+  const confirm = drama.detail?.action === 'confirmSite';
+  const revisitLabel = drama.detail?.spent ? '确认空位' : drama.confirmed?.includes(at) ? '重新调查' : '确认现场';
   const found = drama.evidence?.find(c => !c.record && c.at === at && c.round === game.round);
-  const power = drama.profile?.power?.at === at ? drama.profile.power : undefined;
+  const power = drama.profile?.powers.find(p => p.at === at);
   const task = drama.profile?.tasks.find(t => t.at === at);
   const privateAction = power ? 'power' : 'personal';
   const personal = power || task;
   const extra = site.secondary ?? site.end;
-  const tool = open && pending && !exposed && !needs && site.tool ? drama.evidence?.find(c => c.id === site.tool) : undefined;
+  const tools = drama.evidence?.filter(c => c.item && drama.detail?.tools?.includes(c.id)) ?? [];
+  const selected = tools.find(t => t.id === equipped);
+  useEffect(() => { if (!selected) equip(undefined); }, [selected]);
   const primary = !open ? site.start : site.end;
   const awaiting = open && !needs && pending;
   const hasPrivate = !!personal && !personal.reward;
@@ -101,21 +130,24 @@ export function Illustration({ table, room, title, close }: Props) {
   const privateOnly = !!personal && !pending && !found && !drama.detail?.spent;
   const reviewSpot = privateOnly ? extra : site.end;
   const active = stop ? reviewSpot : open && !awaiting && hasPrivate ? extra : primary;
+  const panoramic = drama.panoramas?.includes(room);
   const shot = useInspectionView(table.mobile,eye.zoom,open && awaiting && hasPrivate ? [primary,extra] : [active],
-    at + '-' + (open ? stop ? 'review' : 'inspect' : 'start'));
+    at + '-' + (open ? stop ? 'review' : 'inspect' : 'start'), panoramic);
   const { surface, style:frame } = shot;
   const taskName = power?.name || task?.label || '';
-  const insight = !pending && !found && personal ? (power?.text ?? taskName) : site.follow;
+  const insight = !pending && !found && personal ? (power?.text ?? task?.hint ?? taskName) : site.follow;
   const voice = game.schema?.script?.cast.find(c => c.id === role.skill)?.name || role.name;
   const text = quiet ? site.thought + ' 眼下看不出别的端倪。' :
     exposed && pending ? '像是有人翻到这里便停下了。顺着痕迹直接读一读。' : !open ? site.thought : drama.detail?.spent && !hasPrivate ? '这里被人翻过，只剩下一点旧痕。' : needs || insight;
   const readingPrivate = personal?.reward && (mode === privateAction || (!pending && !found));
   const again = revisit || personal?.reward || found?.story || text;
-  const message = aside ?? (open && !mode && revisit ? { title:voice + ' · 重访' + title.split(' · ').pop(), text:revisit }
+  const message = aside ?? (confirm && !open ? { title:voice + ' · 重新查看', text:site.thought }
+    : confirm && (needs || lock) ? { title:voice + ' · 机关已复位', text:needs ?? site.follow }
+    : open && (!mode || (mode === 'take' && !pending)) && revisit ? { title:voice + ' · 重访' + title.split(' · ').pop(), text:revisit }
     : readingPrivate ? { title: '仅自己可见 · ' + taskName, text: personal.reward! }
     : found ? { title:found.title + '　·　已入背包', text:found.text }
     : { title: voice + '　·　' + eye.name, text });
-  const painting = <Painting room={room} table={table} pending={pending} found={!!found} />;
+  const painting = <Painting art={art} room={room} table={table} />;
   function aim(x: number, y: number) {
     const el = surface.current;
     if (!el) return;
@@ -130,30 +162,33 @@ export function Illustration({ table, room, title, close }: Props) {
     }
     aim(e.clientX,e.clientY);
   }
-  function action(kind: Action, dropped = false) {
+  function action(kind: Action, dropped?: string) {
     if (table.busy) return;
     show(undefined);
     hover(undefined);
-    if (kind === 'take' && tool && !equipped && !dropped) {
+    const tool = dropped ? tools.find(t => t.id === dropped) : selected;
+    if (kind === 'take' && tools.length && !tool) {
       respond(site.end,'试试手边的物件');
-      show({ title: '需要工具', text: '先选中「' + tool.title + '」，也可以把它直接拖到物件上。' });
+      show({ title: '需要工具', text: '先选中' + tools.map(t => '「' + t.title + '」').join('或') + '，也可以直接拖到物件上。' });
       return;
     }
     const spot = kind === 'uncover' ? site.start : kind === 'take' ? site.end : extra;
-    respond(spot,spot[4]);
+    respond(spot,kind === 'power' || kind === 'personal' ? taskName :
+      kind === 'take' && !lock && confirm ? '现场已确认' : kind === 'take' && exposed ? '查阅现场' : spot[4]);
     view(kind);
     if (kind === 'take') {
       fold(false);
       if (drama.challenge) { gesture('tryLock'); return; }
     }
-    void table.send({ action:kind, step, at });
+    void table.send({ action:kind === 'take' && confirm ? 'confirmSite' : kind, step, at, ...(kind === 'take' && tool && { tool:tool.id }) });
   }
   function target(kind: Action, spot: Spot) {
     const personalTarget = kind === 'power' || kind === 'personal';
-    const label = exposed && kind === 'take' ? '直接查阅' : personalTarget ? (power ? '施展' : '个人任务 · ') + taskName + ' · ' + spot[4] : spot[4];
+    const verify = confirm && kind === 'take';
+    const label = verify && !lock ? revisitLabel : exposed && kind === 'take' ? '直接查阅' : personalTarget ? (power ? '施展' : '个人任务 · ') + taskName + ' · ' + (power?.text || task?.hint) : spot[4];
     const Icon = kind === 'power' ? WandSparkles : kind === 'personal' ? KeyRound :
-      kind === 'uncover' ? Hand : lock ? LockKeyhole : Fingerprint;
-    return <button key={kind} className="dr-hit" data-detail-action={kind} data-private={personalTarget}
+      kind === 'uncover' ? Hand : lock ? LockKeyhole : verify ? Eye : Fingerprint;
+    return <button key={kind} className={'dr-hit' + (verify && !lock ? ' dr-verify' : '')} data-detail-action={verify ? 'confirmSite' : kind} data-private={personalTarget}
       aria-label={label} title={label} disabled={table.busy} style={position(spot)}
       onMouseEnter={() => hover(label)} onMouseLeave={() => hover(undefined)}
       onFocus={e => {
@@ -163,10 +198,11 @@ export function Illustration({ table, room, title, close }: Props) {
           aim(box.left + box.width / 2, box.top + box.height / 2);
         }
       }} onBlur={() => hover(undefined)}
-      onDragOver={e => { if (tool && kind === 'take') e.preventDefault(); }}
+      onDragOver={e => { if (tools.length && kind === 'take') e.preventDefault(); }}
       onDrop={e => {
         e.preventDefault();
-        if (kind === 'take' && tool && e.dataTransfer.getData('text/plain') === tool.id) action(kind, true);
+        const id = e.dataTransfer.getData('text/plain');
+        if (kind === 'take' && tools.some(t => t.id === id)) action(kind,id);
       }}
       onClick={() => action(kind)}>
       <i /><span><Icon /></span>
@@ -174,10 +210,10 @@ export function Illustration({ table, room, title, close }: Props) {
   }
   const challengeOpen = drama.challenge && !folded;
   const note = hovered || (needs && !hasPrivate ? '再想一想' : open && hasPrivate && !awaiting ? taskName :
-      hints ? active[4] : open ? '点击细节调查' : '点击画中物件');
+      awaiting && confirm && !lock ? revisitLabel : hints ? active[4] : open ? '点击细节调查' : '点击画中物件');
   return createPortal(<div ref={modal} className="dr-closeup" tabIndex={-1} role="dialog" aria-modal="true"
     aria-label={title + '近景调查'} data-hints={hints} data-role={role.skill} data-open={open}
-    style={{ backgroundImage:'url("' + plate(room) + '")' }}>
+    style={{ backgroundImage:'url("' + plate(art) + '")' }}>
     <header>
       <button className="dr-back" title="返回地图 (Esc)" aria-label="返回地图" onClick={close}>
         <ArrowLeft /><span>地图</span><kbd>Esc</kbd>
@@ -185,9 +221,10 @@ export function Illustration({ table, room, title, close }: Props) {
       <h2>{title}</h2>
       <div className="dr-close-tools">
         <Extension table={table} />
-        {drama.gathering && <strong>即将集合</strong>}<Timer until={game.until} />
+        {!drama.gathering && <Timer until={game.until} />}
         <MicSwitch table={table} />
         <Tool title={table.mobile ? '随身资料' : '查看我的背包'} onClick={() => { gesture('book'); read(true); }}><Fingerprint /></Tool>
+        {panoramic && <Tool title="退出调查并查看全景" disabled={table.busy} onClick={() => leave(true)}><ImageIcon /></Tool>}
         {table.mobile ? shot.controls : <Tool title={lens ? '收起放大镜' : '开启放大镜'} active={lens} onClick={() => { gesture(lens ? 'stow' : 'lens'); magnify(!lens); }}><Search /></Tool>}
         <button className="dr-hint-toggle" title={hints ? '收起角色视角提示' : '显示可交互位置和角色视角提示'}
           aria-pressed={hints} onClick={() => { if (!hints) { gesture('adjust'); shot.reset(); } toggle(!hints); show(undefined); }}>
@@ -244,16 +281,23 @@ export function Illustration({ table, room, title, close }: Props) {
         </div>
       </div>
       <div className="dr-detail-options">
-        {tool && <button className="dr-equipment" draggable data-tool={tool.id} aria-pressed={equipped}
+        {tools.map(tool => <button key={tool.id} className="dr-equipment" draggable data-tool={tool.id}
+          aria-pressed={equipped === tool.id} aria-label={'选择或拖动' + tool.title}
           title={'选择或拖动' + tool.title} onDragStart={e => e.dataTransfer.setData('text/plain',tool.id)}
-          onClick={() => { gesture(equipped ? 'putAway' : 'tool'); respond(site.end,equipped ? '已收起' : '已选中' + tool.title); equip(!equipped); show(undefined); }}>
-          <Sigil id={tool.id} />{tool.title}
-        </button>}
+          onClick={() => {
+            const stow = equipped === tool.id;
+            gesture(stow ? 'putAway' : 'tool');
+            respond(site.end,stow ? '已收起' : '已选中' + tool.title);
+            equip(stow ? undefined : tool.id);
+            show(undefined);
+          }}>
+          <Sigil id={tool.id} />{tools.length === 1 ? tool.title : <span className="dr-tool-caption">{tool.title}</span>}
+        </button>)}
         {aside && <button title="回到现场提示" onClick={() => show(undefined)}><ArrowLeft />继续调查</button>}
         {!aside && !!personal?.reward && found && <button title="切换现场证物和个人发现"
           onClick={() => view(readingPrivate ? 'take' : privateAction)}><Eye />{readingPrivate ? '现场证物' : '个人发现'}</button>}
         {!aside && stop && <button title="完成调查并返回地图" onClick={close}><CheckCheck />完成调查</button>}
-        {!aside && !stop && !tool && <span className="dr-focus">
+        {!aside && !stop && !tools.length && <span className="dr-focus">
           {hints ? <ScanEye /> : table.mobile ? <Hand /> : <MousePointer2 />}{note}
         </span>}
       </div>

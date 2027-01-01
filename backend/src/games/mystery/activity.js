@@ -11,6 +11,7 @@ const gestures = {
 const special = {
   scroll:'将旧军函翻到背面细读', blade:'把刀刃斜对着烛火察看', medicine:'逐格清点药屉',
   books:'拨动算盘，逐行核账', cage:'托起鸽笼查看笼底', map:'展开舆图，沿驿路逐段比对',
+  mengBody:'隔着门槛举灯查看掌柜的衣物', songBody:'俯身打着手电查看宋延身边的痕迹',
   rail:'俯身听雨廊下的回声', pillow:'掀起锦枕查看背面', privy:'沿门槛比对两侧的痕迹',
   screen:'靠近银幕检查接缝', tray:'低头翻看盆旁的即时照片', ticket:'逐张翻检售票窗的存根',
   locker:'俯身查看柜子深处', clock:'走近挂钟，查看钟壳的背面', projector:'调整放映机，侧耳听声',
@@ -20,6 +21,7 @@ const special = {
 const focus = {
   shrine:'供桌上的香炉', gong:'铜锣和悬着的木签', books:'摊开的蓝皮账簿', seal:'门缝上的封条',
   wine:'酒壶和杯沿', loom:'衣架上的锦缎', map:'桌面的驿路图', palm:'竹筹和漆匣',
+  mengBody:'孟三春身上的痕迹', songBody:'宋延身上的痕迹',
   privy:'门槛两侧的碎瓷', pit:'排水口铁格栅', rail:'雨廊的木板', tree:'滴水的枫树枝',
   stele:'石碑表面的划痕', well:'井栏旁的绳结', mud:'石灰道上的脚印', shed:'檐下的柴堆',
   bed:'床幔下的床沿', blade:'刀盒正面的搭扣', scroll:'旧军函的系带', medicine:'药箱里的小屉',
@@ -46,11 +48,12 @@ function checkAccess(g,s,site,cmd,now) {
     s.detail.gestureAt = now + 350;
   }
 }
-function record(g,s,site,cmd,now) {
+function record(g,s,site,cmd,now,{ direct = false } = {}) {
   const detail = s.detail;
   const verbs = {
     inspect:'俯身察看' + (focus[site.id] || site.name),
-    uncover:'翻开外层，检查内部', take:'仔细查验物件',
+    uncover:'翻开外层，检查内部', take:direct ? '俯下身，仔细读着已经露出的痕迹' : '仔细查验物件',
+    confirmSite:'俯身核对这里留下的痕迹',
     solve:s.challenge ? '试转锁扣，机关仍未打开' : '转动锁扣，打开了机关',
     personal:special[site.id] || '俯身检查物件背面', power:special[site.id] || '仔细比对细微痕迹',
     arrange:cmd.leaveOpen ? '收回手，向后退了半步' : '临走前又俯下身，仔细抹了抹方才碰过的地方',
@@ -59,7 +62,7 @@ function record(g,s,site,cmd,now) {
   detail.until = now + duration;
   // The client resolves public hit-area labels from the same artwork metadata
   // used by the active player. Do not echo any supplied text or puzzle input.
-  const spot = cmd.action === 'uncover' ? 'start' : cmd.action === 'take' ? 'end' : undefined;
+  const spot = cmd.action === 'uncover' ? 'start' : cmd.action === 'take' && !direct ? 'end' : undefined;
   const note = { text, when:now, spot, ...(cmd.action === 'arrange' && !cmd.leaveOpen && { emphasis:true }) };
   detail.history = [note,...(detail.history || []).filter(n => now-n.when < 6500)].slice(0,4);
 }

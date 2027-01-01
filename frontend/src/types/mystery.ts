@@ -9,6 +9,8 @@ export interface Motion {
 }
 export interface CaseMap {
   id: string;
+  chart: [number,number];
+  body?: Point & { at: string; name: string; location: string };
   title: string;
   tiles: string[];
   places: (Point & { id: string; name: string })[];
@@ -34,7 +36,8 @@ export interface Task {
   at: string;
   place: string;
   label: string;
-  mandatory: boolean;
+  hint: string;
+  title?: string;
   done: boolean;
   reward?: string;
 }
@@ -50,18 +53,25 @@ export interface Possession extends Exhibit {
   item: boolean;
   key: boolean;
   record?: boolean;
+  proof?: boolean;
   unique?: boolean;
   forRole?: string;
 }
 export interface CaseView {
   gathering?: string;
+  concluded?: number[];
   extension?: {
     seconds:number; after?:number; result?:{ text:string; until:number };
     vote?:{ token:string; from:number; until:number; total:number; need:number; yes:number; choice?:'yes'|'no' };
   };
-  detail?: { at: string; step: number; open: boolean; revisit?: string; needs?: string; spent?: boolean; quiet?: boolean; exposed?: boolean; lock: boolean };
-  emptySites?: string[];
-  scenery?: { at: string; round: number }[];
+  detail?: { at: string; step: number; open: boolean; action?: 'take' | 'confirmSite'; review?:number;
+    revisit?: string; needs?: string; tool?:string; tools?:string[]; spent?: boolean; quiet?: boolean; exposed?: boolean; lock: boolean };
+  confirmed?: string[];
+  counts?: Record<string,{ done:number; total:number }>;
+  pointers?: { no:number; at:string }[];
+  atlas?: { round: number; name: string; text: string; at?: string }[];
+  panoramas?: string[];
+  scenery?: { at: string; round: number; preview?: boolean; secondary?:boolean }[];
   receipt?: { arrange?: boolean; irreversible?: string; id: string; serial: number; from?: number };
   activities?: { no:number; at:string; text:string; when:number; current:boolean; emphasis?:boolean; spot?:'start'|'end' }[];
   offer?: { shared:boolean; title: string; token: string; from: number; to: number; until: number };
@@ -74,8 +84,9 @@ export interface CaseView {
   line?: number;
   profile?: {
     impressions:{no:number; character:string; text:string}[];
-    power?: { at: string; name: string; text: string; place: string; reward?: string };
+    powers: { at: string; name: string; text: string; place: string; done:boolean; reward?: string }[];
     story: string;
+    headings?: Record<number, string>;
     timeline: [string, string][];
     secret: string;
     question: string;
@@ -89,6 +100,6 @@ export interface CaseView {
   call?: boolean;
   resolution?: {
     title: string; story: string; truth: string[]; culprit: number;
-    required: boolean; optional: boolean; assignment: string;
+    tasks?: { label:string; done:boolean }[];
   };
 }

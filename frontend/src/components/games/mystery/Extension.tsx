@@ -16,7 +16,7 @@ export function Extension({ table }: {table:TableController}) {
     {vote ? <div className="dr-time-vote" role="group" aria-label="加时表决">
       <div role="status">{vote.from} 号申请加时 {minutes} 分钟 <Clock until={vote.until} /></div>
       <div>
-        <b title={'共 '+vote.total+' 人，过半需 '+vote.need+' 票'}>同意 {vote.yes} / {vote.need} 票</b>
+        <b title={'共 '+vote.total+' 人，过半需 '+vote.need+' 票'}>同意 {vote.yes}/{vote.need} 票</b>
         {vote.choice ? <em>{vote.choice === 'yes' ? '已同意' : '已拒绝'}</em> : <>
           <button type="button" title="同意加时" aria-label="同意加时" disabled={busy} onClick={() => decide(true)}><Check />同意</button>
           <button type="button" title="拒绝加时" aria-label="拒绝加时" disabled={busy} onClick={() => decide(false)}><X />拒绝</button>

@@ -5,9 +5,16 @@ interface StreamOptions {
 }
 
 export function getAudioInputConstraints(deviceId?: string, options: StreamOptions = {}): MediaTrackConstraints {
-  const echoCancellation = options.echoCancellation ?? useMediaStore.getState().echoCancellationEnabled;
+  const media = useMediaStore.getState();
+  const echoCancellation = options.echoCancellation ?? media.echoCancellationEnabled;
+  const input = deviceId ? { exact: deviceId } : undefined;
+  // In compatibility mode the browser owns format negotiation, AEC, NS and gain.
+  if (media.headsetCompatibility) return {
+    deviceId: input, echoCancellation, noiseSuppression: media.noiseSuppressionEnabled,
+    autoGainControl: media.autoGainControlEnabled,
+  };
   return {
-    deviceId: deviceId ? { exact: deviceId } : undefined,
+    deviceId: input,
     channelCount: { ideal: 1 },
     sampleRate: { ideal: 48000 },
     sampleSize: { ideal: 16 },

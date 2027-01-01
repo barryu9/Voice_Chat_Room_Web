@@ -33,6 +33,7 @@ export type Metrics = ReturnType<typeof snapshot>;
 export interface CallStats {
   send?: Metrics;
   transport?: string;
+  uplinkJitter?: number;
   receive: Map<string, Metrics>;
 }
 
@@ -50,6 +51,10 @@ export function createStatsReader() {
       }
       if (row.type !== 'outbound-rtp' || (row.kind ?? row.mediaType) !== 'audio') return;
       result.send = snapshot(row, previous.get(row.id));
+      const remote = row.remoteId && up.get(row.remoteId);
+      if (remote?.type === 'remote-inbound-rtp' && Number.isFinite(remote.jitter)) {
+        result.uplinkJitter = remote.jitter * 1000;
+      }
       next.set(row.id, row);
     });
     down?.forEach(row => {

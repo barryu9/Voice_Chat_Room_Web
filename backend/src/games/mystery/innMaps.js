@@ -1,6 +1,7 @@
 // Coordinates are public. The case file owns what can be found at each site.
 // Place order follows the artwork from the entrance. Each prop occupies the
 // tile directly behind its investigation square, with a clear approach.
+const chart = { yard:[50,23], lodge:[50,77], west:[16,50], east:[84,50] };
 const layout = {
   lodge: [[9,3],[4,4],[21,13],[19,3],[22,8],[25,4],[5,13],[11,9]],
   west:  [[4,8],[8,12],[13,13],[18,9],[12,3],[23,4],[5,4],[23,10]],
@@ -19,7 +20,7 @@ function zone(id, title, props, obstacles, door, exits = []) {
     rows[y - 1][x] = tile;
     return { id: key, name, x, y };
   });
-  return { id, title, tiles: rows.map(r => r.join('')), places, door, exits,
+  return { id, title, chart:chart[id], tiles: rows.map(r => r.join('')), places, door, exits,
     start: [14, 9], entries: [[13,9], [15,10], [14,10]] };
 }
 const south = { x: 14, y: 15, to: 'lodge' };
@@ -50,5 +51,8 @@ const yard = zone('yard','后庭', [
   [7,7,3,4,'w'],[18,8,3,4,'w'],[2,10,2,1,'t'],[25,6,2,1,'t'],[11,12,1,2,'t'],
   [3,5,3,1,'v'],[22,8,3,1,'c'],[23,12,3,1,'s']],
 south, [{ x: 2, y: 8, to: 'west' }, { x: 26, y: 8, to: 'east' }]);
+
+yard.body = { name: '孟三春', location: '后庭茅房内', x: 18, y: 5, at: 'mengBody' };
+yard.places.push({ id:'mengBody', name:'查看孟三春遗体', x:17, y:6 });
 
 module.exports = [lodge, west, east, yard];

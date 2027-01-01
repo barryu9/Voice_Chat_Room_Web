@@ -62,8 +62,44 @@
 .gt[data-mobile="true"] .dr-rules input[type="checkbox"] { width:20px; height:20px; accent-color:var(--gold); }
 .gt[data-mobile="true"] .dr-journal nav button { min-height:36px; font-size:14px; }
 
+/* Keep the screen, reading surface and tabs sized to the rotated game viewport. */
+.gt[data-mobile="true"] .dr-screen[data-shot] { padding:3cqh 2cqw; }
+.gt[data-mobile="true"] .dr-screen[data-shot] .dr-caption { max-width:none; width:100%; }
+.gt[data-mobile="true"] .dr-screen[data-shot] .dr-caption p {
+  min-height:0; text-wrap:wrap; font-size:clamp(16px,4.5cqh,21px); line-height:1.55; letter-spacing:.02em;
+}
+.gt[data-mobile="true"] .dr-screen[data-shot] .dr-caption h2 { margin-bottom:4px; }
+.gt[data-mobile="true"] .dr-screen[data-shot] [role="status"] { max-height:54cqh; overflow:auto; }
+.gt[data-mobile="true"] .dr-reader { grid-template:minmax(0,1fr) / minmax(0,1fr); }
+.gt[data-mobile="true"] .dr-reader > .dr-paper {
+  width:100%; height:100%; padding:8px clamp(12px,2cqw,24px); gap:4px 12px; border-radius:0;
+}
+.gt[data-mobile="true"] .dr-reader[data-open="true"] > .dr-paper {
+  display:grid; grid-template-rows:auto minmax(0,1fr); grid-template-columns:minmax(0,1fr) auto;
+}
+.gt[data-mobile="true"] .dr-reader .dr-journal { display:contents; }
+.gt[data-mobile="true"] .dr-reader .gt-actions { grid-column:2; grid-row:1; gap:6px; flex-wrap:nowrap; }
+.gt[data-mobile="true"] .dr-reader .gt-actions :is(.gt-btn,.dr-fast) { min-height:36px; padding-inline:9px; white-space:nowrap; }
+.gt[data-mobile="true"] .dr-reader .dr-pages { grid-column:1 / -1; }
+.gt.gt-mystery[data-mobile="true"] .gt-box.dr-book { width:96dvmax; height:94dvmin; padding:8px 14px; }
+.gt[data-mobile="true"] .dr-book .dr-journal { grid-template-rows:auto minmax(0,1fr); gap:4px; }
+.gt[data-mobile="true"] .dr-journal .dr-pages { overscroll-behavior:contain; padding:0 4px 12px; }
+.gt[data-mobile="true"] .dr-journal .dr-pages p {
+  font-size:clamp(16px,4dvmin,19px); line-height:1.75; padding-block:4px; text-align:left;
+}
+.gt[data-mobile="true"] .dr-journal .dr-bio { margin-block:2px; gap:8px; }
+.gt[data-mobile="true"] .dr-journal .dr-bio .gt-emblem { width:40px; }
+.gt[data-mobile="true"] .dr-journal .dr-bio > div { display:flex; align-items:baseline; gap:3px 14px; flex-wrap:wrap; }
+.gt[data-mobile="true"] .dr-journal .dr-bio h3 { margin:0; font-size:18px; }
+.gt[data-mobile="true"] .dr-journal .dr-bio p { margin:0; padding:0; font-size:14px; line-height:1.5; }
+.gt[data-mobile="true"] .dr-journal .dr-relations { padding-block:4px; font-size:14px; }
+@container game (max-width:650px) {
+  .gt[data-mobile="true"] .dr-reader .dr-journal nav svg { display:none; }
+  .gt[data-mobile="true"] .dr-reader .gt-actions :is(.gt-btn,.dr-fast) { font-size:13px; gap:3px; padding-inline:6px; }
+}
+
 /* Keep the map and dialogue clear of the inspector and the two desktop toolbars. */
-.gt[data-mobile="true"][data-phase="explore"] .gt-main { grid-template-rows:minmax(0,1fr) auto; }
+.gt[data-mobile="true"] .gt-main[data-header="false"] { grid-template-rows:minmax(0,1fr) auto; }
 .gt[data-mobile="true"] .dr-explore { display:block; height:100%; padding:0; }
 .gt[data-mobile="true"] .dr-stage { position:relative; height:100%; gap:0; grid-template-rows:auto minmax(0,1fr); }
 .gt[data-mobile="true"] .dr-room-head { font-size:14px; padding:4px 10px; gap:10px; background:var(--shade); }

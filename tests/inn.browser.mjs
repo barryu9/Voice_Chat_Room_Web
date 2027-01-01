@@ -56,7 +56,22 @@ async function checkRoute(page, who, hz, hear) {
   if (!hear) assert.equal(count, 0, 'audio crossed a closed route');
   else {
     assert.ok(count > 3);
-    await verifyDecoded(page, pid, hz);
+    try {
+      await verifyDecoded(page, pid, hz);
+    } catch (error) {
+      const sender = await who.evaluate(() => {
+        const m = window.media();
+        return { muted:m.isMicMuted, enabled:m.producer?.track?.enabled, context:window.testContext.state };
+      });
+      const receiver = await page.evaluate(async id => {
+        const c = window.media().consumers.get(id);
+        const inbound = [...(await c.getStats()).values()].find(s=>s.type==='inbound-rtp' && s.kind==='audio');
+        return { enabled:c.track.enabled, muted:c.track.muted, context:window.testContext.state,
+          level:inbound?.audioLevel, concealed:inbound?.concealedSamples, lost:inbound?.packetsLost };
+      },pid);
+      console.error('Audio sample failed',{count,sender,receiver,paused:room.getProducer(pid)?.instance.paused});
+      throw error;
+    }
   }
 }
 async function door(page, name, to) {
@@ -226,7 +241,16 @@ try {
   await checkRoute(ghost, a, tones[0], false);
   await door(c, '后庭', 'yard');
   await checkRoute(ghost, c, tones[2], true);
+  await ghost.locator('.dr-map .dr-body').waitFor();
   await snap(ghost, 'yard');
+  // The drawn figure is a shortcut to the adjacent, walkable inspection point.
+  const floor = ghost.locator('.dr-map canvas.dr-floor');
+  const box = await floor.boundingBox();
+  await floor.click({position:{x:box.width*18.5/29,y:box.height*5.5/17}});
+  await ghost.locator('.dr-spectate [data-study="mengBody"] img').waitFor();
+  assert.equal(await ghost.locator('.dr-spectate [data-detail-action]').count(),0);
+  await click(ghost,'返回地图');
+  await ghost.locator('.dr-spectate').waitFor({state:'hidden'});
   await checkRoute(ghost, a, tones[0], false);
   console.log('Full room accepts spectator. Private scripts, read-only controls, two-way isolation, local display and music passed.');
   await ghost.locator('[data-watch="privy"]').click();
@@ -277,6 +301,29 @@ try {
   await a.locator(feedActor).filter({hasText:'举起放大镜'}).waitFor();
   await a.locator(feedActor).filter({hasText:'客堂 · 封门纸'}).first().waitFor();
   await snap(a,'feed');
+  // Both close-ups combine masks from the same physical room, even
+  // though each investigator is focusing on a different object.
+  const mask = p => p.locator('.dr-camera .dr-altered').evaluate(i=>i.style.maskImage);
+  const previous = await mask(a);
+  const stableLayer = await b.locator('.dr-camera .dr-altered').elementHandle();
+  assert.equal(await mask(b),previous);
+  await a.locator('[data-detail-action="confirmSite"]').click();
+  await click(a,'恢复原样');
+  await click(a,'完成复查');
+  // The two clients render the same update on independent animation frames.
+  const bothMasks = (restored) => Promise.all([a,b].map(p=>p.waitForFunction(
+    ({before,restored}) => (document.querySelector('.dr-camera .dr-altered').style.maskImage !== before) === restored,
+    {before:previous,restored}, {timeout:5000})));
+  await bothMasks(true);
+  assert.equal(await mask(a),await mask(b));
+  await a.locator('[data-detail-action="uncover"]').click();
+  await a.locator('[data-detail-action="confirmSite"]').click();
+  await click(a,'完成复查');
+  await bothMasks(false);
+  assert.equal(await mask(b),previous);
+  assert.equal(await mask(a),previous);
+  assert.ok(await stableLayer.evaluate(el => el.isConnected), 'other regions must not remount');
+  assert.equal((await snapshot(a)).me.drama.evidence.filter(e=>e.id==='bells').length,1);
   const explorationEnd = table.state.until;
   await click(b,'申请加时');
   await button(a,'同意加时').waitFor();
@@ -326,6 +373,12 @@ try {
   await snap(a, 'box-after');
   await click(a, '返回地图');
   await a.locator('.dr-closeup').waitFor({state:'hidden'});
+  await b.locator('[data-at="palm"]').click();
+  await click(b,'直接查阅');
+  await b.locator('.dr-discovery [data-clue="timer"]').waitFor();
+  assert.equal(await b.getByLabel('机关答案').count(),0);
+  await click(b,'收进背包');
+  await click(b,'返回地图');
   await next('explore');
   await a.getByText('即将集合').waitFor();
   assert.ok(table.state.until - Date.now() > 30000);
@@ -344,12 +397,35 @@ try {
   await ghost.waitForFunction(() => document.querySelectorAll('.dr-bubble').length === 2);
   await snap(a,'bubbles');
   await snap(ghost,'bubbles-wide',844,390);
+  await click(ghost,'案情地图');
+  await ghost.locator('.dr-atlas .dr-mini').first().waitFor();
+  assert.equal(await ghost.locator('.dr-atlas .dr-mini').count(),4);
+  await click(ghost,'查看后庭平面图');
+  assert.equal(await ghost.locator('.dr-pin').count(),9);
+  await ghost.getByRole('img',{name:/孟三春的遗体/}).waitFor();
+  await click(ghost,'标记茅房门槛');
+  await snap(ghost,'yard-plan');
+  assert.ok(await ghost.locator('.dr-blueprint').evaluate(plan=>{
+    const name = plan.querySelector('.dr-body').getBoundingClientRect();
+    const marker = plan.querySelector('.dr-pin[aria-pressed="true"]');
+    const tile = plan.clientWidth/29;
+    const rightEdge = name.left + name.width/2 + tile*20/24;
+    return name.bottom < marker.querySelector('b').getBoundingClientRect().top &&
+      rightEdge < marker.getBoundingClientRect().left;
+  }),'the threshold label must leave the victim visible');
+  assert.equal(await ghost.locator('.dr-atlas [data-detail-action]').count(),0);
+  await click(ghost,'关闭地图');
   await ghost.locator('[data-display="1"]').click();
   await ghost.locator('.dr-item [data-clue="bells"]').waitFor();
   await a.locator('[data-slot="bells"]').click();
   await click(a,'收起出示');
   await ghost.locator('.dr-item').waitFor({state:'hidden'});
   assert.equal(await ghost.locator('.dr-bubble').count(),1);
+  await click(b,'结束讨论');
+  await ghost.getByText('已确认 1/4',{exact:true}).waitFor();
+  await snap(ghost,'confirmed');
+  await click(b,'撤销结束');
+  await ghost.getByText('已确认 0/4',{exact:true}).waitFor();
   await ghost.setViewportSize({width:1366,height:800});
   await music(a, false);
   assert.equal((await snapshot(ghost)).audio.mode, 'listen');
@@ -368,6 +444,15 @@ try {
   await stage('end');
   await waitStage([ghost], 'end');
   assert.ok((await snapshot(ghost)).audio.grant);
+  // Anyone, including a player who did not investigate the last act,
+  // can inspect the finished rooms without exposing another player's bag.
+  await click(b,'案情地图');
+  await click(b,'查看客堂平面图');
+  await click(b,'查看插画全景');
+  await b.locator('.dr-closeup[data-panorama="true"]').waitFor();
+  assert.equal(await b.locator('[data-detail-action]').count(),0);
+  await click(b,'返回地图');
+  await click(b,'关闭地图');
   assert.equal(await ghost.evaluate(() => window.micRequests), 0);
   await mic(ghost).click();
   await click(ghost, '取消');
@@ -379,6 +464,7 @@ try {
   await mic(ghost).click();
   await ghost.waitForFunction(() => window.media().producer && !window.media().isMicMuted);
   await checkRoute(a, ghost, ghostHz, true);
+  console.log('Verified decoded audio in both directions after microphone denial and retry.');
   await click(ghost, '复盘');
   await ghost.getByText('查看完整真相').waitFor();
   await all(p => command(p, 'again'));

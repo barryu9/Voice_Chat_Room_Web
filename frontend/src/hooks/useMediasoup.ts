@@ -8,7 +8,7 @@ import { getSocket } from '../services/socketService';
 import { requestMicrophone, silenceLocalMic } from '../services/microphoneService';
 import { useGameStore } from '../stores/gameStore';
 import { createTransport, consumeProducer, getRtpCapabilities } from '../services/mediasoupService';
-import { setupLocalAudioGraph, getProcessedStream } from '../services/audioService';
+import { setupLocalAudioGraph, getPublishTrack, usingDirectCapture } from '../services/audioService';
 import { setupRemoteAudio, cleanupRemoteAudio } from '../services/remoteAudioService';
 import { releaseVoice, voiceGeneration } from '../services/voiceSessionService';
 import { startAudioQualityMonitor } from '../services/audioQualityService';
@@ -123,11 +123,12 @@ export function useMediasoup() {
       await setupLocalAudioGraph(stream);
       check();
       const send = await createTransport(device, 'producer', isCurrent);
-      const track = getProcessedStream()?.getAudioTracks()[0];
+      const track = getPublishTrack();
       if (!track) throw new Error('未能初始化语音处理');
       const kbps = useRoomStore.getState().channels.find(ch => ch.roomId === room)?.audioBitrate ?? 48;
       const producer = await send.produce({
         track,
+        disableTrackOnPause: !usingDirectCapture(),
         encodings: [{ maxBitrate: kbps * 1000 }],
         codecOptions: { opusFec: true, opusDtx: false, opusStereo: false },
       });

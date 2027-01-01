@@ -29,6 +29,8 @@ interface MediaState {
   myAudioLevel: number;
   mutedUsers: Set<string>;
   isAllMuted: boolean;
+  headsetCompatibility: boolean;
+  setHeadsetCompatibility: (enabled: boolean) => void;
   noiseSuppressionEnabled: boolean;
   noiseStrength: NoiseStrength;
   noiseStatus: 'idle' | 'running' | 'device' | 'unavailable';
@@ -102,6 +104,11 @@ export const useMediaStore = create<MediaState>((set, get) => ({
   mutedUsers: new Set(),
   isAllMuted: false,
   noiseStatus: 'idle',
+  headsetCompatibility: preferences.getItem('vc_headset_compatibility') === 'true',
+  setHeadsetCompatibility: enabled => {
+    preferences.setItem('vc_headset_compatibility', String(enabled));
+    set({ headsetCompatibility: enabled });
+  },
   noiseStrength: preferences.getItem('vc_noise_strength') === 'gentle' ? 'gentle' : 'strong',
   noiseSuppressionEnabled: (() => {
     const saved = preferences.getItem('vc_denoise_enabled');

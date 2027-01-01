@@ -100,6 +100,7 @@ test('quality follows the latest interval and never raises a channel bitrate cei
   assert.equal(lossPercent({ packetsSent: 10100, fractionLost: 0.05 }, prev), 5);
   assert.equal(lossPercent({ packetsSent: 100, packetsLost: 10 }, prev), 0);
   assert.equal(lossPercent({ ...prev, packetsLost: -1 }, prev), 0);
+  assert.deepEqual(voiceQuality(48, 0, 50), { quality: '良好', target: 48000 });
   assert.deepEqual(voiceQuality(24, 5, 20), { quality: '一般', target: 24000 });
   assert.deepEqual(voiceQuality(48, 0, 480), { quality: '较差', target: 24000 });
   assert.deepEqual(voiceQuality(96, 0, 12), { quality: '良好', target: 96000 });

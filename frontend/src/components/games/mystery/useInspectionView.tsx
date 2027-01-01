@@ -22,7 +22,7 @@ function project(bounds:Box, width:number, left:number, top:number):Shot {
 
 // Frame all currently available actions. A manual view lasts only for this
 // step and viewport, so a second object can never open off screen.
-export function useInspectionView(mobile:boolean, zoom:number, targets:Spot[], step:string) {
+export function useInspectionView(interactive:boolean, zoom:number, targets:Spot[], step:string, allowFull = false) {
   const surface = useRef<HTMLDivElement>(null);
   const [bounds,measure] = useState<Box>({width:0,height:0});
   const [manual,move] = useState<{key:string; shot:Shot}>();
@@ -30,16 +30,16 @@ export function useInspectionView(mobile:boolean, zoom:number, targets:Spot[], s
   const origin = useRef<XY>();
   const moved = useRef(false);
   const {width,height} = bounds;
-  const key = [step,mobile,width,height,...targets.map(t=>t[4])].join('/');
+  const key = [step,interactive,allowFull,width,height,...targets.map(t=>t[4])].join('/');
   useLayoutEffect(() => {
     const el = surface.current;
-    if (!mobile || !el) return;
+    if (!interactive || !el) return;
     const update = () => measure({width:el.clientWidth,height:el.clientHeight});
     update();
     const observer = new ResizeObserver(update);
     observer.observe(el);
     return () => observer.disconnect();
-  },[mobile]);
+  },[interactive]);
   useLayoutEffect(() => {
     pointers.current.clear();
     move(undefined);
@@ -53,13 +53,17 @@ export function useInspectionView(mobile:boolean, zoom:number, targets:Spot[], s
     const span = Math.max(fit,Math.min(fit*2.28*zoom,width*79/x.size,height*ratio*79/y.size));
     return project(bounds,span,center.x-span*x.center/100,center.y-span*y.center/(100*ratio));
   }
-  const shot = manual?.key === key ? manual.shot : automatic();
+  const initial = automatic();
+  // A multi-object interaction may need a wider frame than a single clue.
+  // Never clip its targets, even before the read-only panorama is unlocked.
+  const minimum = allowFull ? fit : Math.min(initial.width,fit*1.5);
+  const shot = manual?.key === key ? manual.shot : initial;
   const current = useRef(shot);
   current.current = shot;
   function adjust(scale:number, from = center, to = center) {
     const old = current.current;
     if (!old.width) return;
-    const span = clamp(old.width*scale,fit,fit*5);
+    const span = clamp(old.width*scale,minimum,fit*5);
     // Preserve the pixel under the fingers while both pinching and dragging.
     const next = project(bounds,span,to.x-(from.x-old.left)*span/old.width,to.y-(from.y-old.top)*span/old.width);
     current.current = next;
@@ -110,11 +114,12 @@ export function useInspectionView(mobile:boolean, zoom:number, targets:Spot[], s
       onClick(e:React.MouseEvent) { if (!e.detail || !handledTouch.current) run(); },
     };
   }
-  const controls = mobile && <div className="dr-zoom" role="group" aria-label="插画视野">
-    <button type="button" title="缩小插画" aria-label="缩小插画" disabled={shot.width<=fit} {...control(() => adjust(.72))}><Minus /></button>
-    <button type="button" title="回到调查点" aria-label="回到调查点" {...control(reset)}><Focus /></button>
+  const resetName = targets.length ? '回到调查点' : '还原全景';
+  const controls = interactive && <div className="dr-zoom" role="group" aria-label="插画视野">
+    <button type="button" title="缩小插画" aria-label="缩小插画" disabled={shot.width<=minimum} {...control(() => adjust(.72))}><Minus /></button>
+    <button type="button" title={resetName} aria-label={resetName} {...control(reset)}><Focus /></button>
     <button type="button" title="放大插画" aria-label="放大插画" disabled={shot.width>=fit*5} {...control(() => adjust(1.4))}><Plus /></button>
   </div>;
-  const style = mobile && fit ? shot : targets.length ? camera(zoom,targets) : undefined;
+  const style = interactive && fit ? shot : targets.length ? camera(zoom,targets) : undefined;
   return { surface, handlers, controls, style, reset, adjusted:manual?.key===key };
 }

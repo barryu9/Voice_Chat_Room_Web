@@ -27,7 +27,8 @@ function createGraph(ctx: AudioContext, stream: MediaStream) {
   const destination = ctx.createMediaStreamDestination();
   destination.channelCount = 1;
   return {
-    ctx, stream, source: ctx.createMediaStreamSource(stream), highpass, meter, outputMeter, samples,
+    ctx, stream, source: ctx.createMediaStreamSource(stream), capture: stream.getAudioTracks()[0].getSettings(),
+    highpass, meter, outputMeter, samples,
     manual: ctx.createGain(), limiter, safety, destination,
     dynamics: null as AudioWorkletNode | null,
     enhancer: null as ReturnType<typeof createVocalEnhancer> | null,
@@ -39,6 +40,8 @@ function createGraph(ctx: AudioContext, stream: MediaStream) {
 
 type Graph = ReturnType<typeof createGraph>;
 let graph: Graph | null = null;
+// A separate, explicit mode. Never fall back to an unprocessed voice on effect failure.
+let direct: MediaStream | null = null;
 
 export function getAudioContext() { return audioContext; }
 
@@ -160,11 +163,37 @@ async function syncSuppression(g: Graph): Promise<boolean> {
   }
 }
 
-// Recheck what the driver actually applied after device and AEC changes.
-// Some devices force their own noise suppression even when asked to turn it off.
-export async function refreshCaptureProcessing() {
+// A Bluetooth profile switch can change the input behind a still-live track.
+// Rebind only the source when its format changes. Keep the sender, mute and effects intact.
+export async function refreshCaptureProcessing(onlyIfChanged = false) {
   const g = graph;
-  if (!g) return;
+  const track = getMicTrack();
+  if (!track || track.readyState !== 'live') return;
+  const settings = track.getSettings();
+  if (!g) {
+    const state = useMediaStore.getState();
+    const status = settings.noiseSuppression ? 'device' : 'idle';
+    if (direct && state.noiseStatus !== status) state.setNoiseStatus(status);
+    return;
+  }
+  const before = g.capture;
+  const formatChanged = before.deviceId !== settings.deviceId || before.groupId !== settings.groupId ||
+    before.sampleRate !== settings.sampleRate || before.channelCount !== settings.channelCount;
+  if (onlyIfChanged && !formatChanged && before.noiseSuppression === settings.noiseSuppression &&
+      before.echoCancellation === settings.echoCancellation) return;
+  if (formatChanged) {
+    try {
+      const next = g.ctx.createMediaStreamSource(g.stream);
+      const enhancer = useMediaStore.getState().vocalEnhancerEnabled ? g.enhancer : null;
+      next.connect(g.suppressor?.input ?? enhancer?.input ?? g.highpass);
+      g.source.disconnect();
+      g.source = next;
+    } catch (error) {
+      // Keep the current source and still honour changes to native processing.
+      console.warn('[Audio] Could not refresh capture source', error);
+    }
+  }
+  g.capture = settings;
   updateDynamicsSettings();
   const previous = g.suppressor;
   await syncSuppression(g);
@@ -173,8 +202,21 @@ export async function refreshCaptureProcessing() {
 
 export async function setupLocalAudioGraph(stream: MediaStream): Promise<void> {
   const session = ++generation;
+  if (useMediaStore.getState().headsetCompatibility) {
+    if (graph || direct || useVoiceChangerStore.getState().enabled) {
+      stream.getTracks().forEach(track => track.stop());
+      throw new Error('兼容模式不能与变声器同时使用，请检查麦克风设置');
+    }
+    const state = useMediaStore.getState();
+    // A previous local preview may have left an output context open.
+    closeAudioContext();
+    direct = stream;
+    setMicMute(state.pushToTalk || state.isMicMuted || state.amIServerMuted);
+    await refreshCaptureProcessing();
+    return;
+  }
   const ctx = await initAudioContext();
-  if (session !== generation || ctx !== audioContext || graph) {
+  if (session !== generation || ctx !== audioContext || graph || direct) {
     stream.getTracks().forEach(track => track.stop());
     throw new Error('语音会话已变更');
   }
@@ -193,11 +235,38 @@ export async function setupLocalAudioGraph(stream: MediaStream): Promise<void> {
 }
 
 export function getProcessedStream() { return graph?.destination.stream ?? null; }
-export function getMicTrack() { return graph?.stream.getAudioTracks()[0]; }
+export function getMicTrack() { return (direct ?? graph?.stream)?.getAudioTracks()[0]; }
+export function getPublishTrack() { return (direct ?? getProcessedStream())?.getAudioTracks()[0]; }
+export function usingDirectCapture() { return !!direct; }
+
+// A new native track must start silent. The caller disables mediasoup's track
+// toggling for this mode so only the current mic/grant state can open it.
+async function replaceDirectInput(stream: MediaStream, expected: MediaStreamTrack) {
+  const { producer } = useMediaStore.getState();
+  const track = stream.getAudioTracks()[0];
+  const previous = direct;
+  let installed = false;
+  try {
+    if (!previous || !track || !producer || producer.closed || producer.track !== expected) return false;
+    track.enabled = false;
+    await producer.replaceTrack({ track });
+    const state = useMediaStore.getState();
+    if (direct !== previous || producer !== state.producer || producer.closed) return false;
+    direct = stream;
+    installed = true;
+    setMicMute(micMuted || state.isMicMuted || state.amIServerMuted);
+    previous.getTracks().forEach(t => t.stop());
+    await refreshCaptureProcessing();
+    return true;
+  } finally {
+    if (!installed) stream.getTracks().forEach(t => t.stop());
+  }
+}
 
 // Replace only the source. The producer keeps the same processed track and
 // worklet history. On failure the last working microphone stays connected.
 export function replaceMicInput(stream: MediaStream, expected: MediaStreamTrack) {
+  if (direct && getMicTrack() === expected) return replaceDirectInput(stream, expected);
   const g = graph;
   if (!g || getMicTrack() !== expected) {
     stream.getTracks().forEach(track => track.stop());
@@ -211,6 +280,7 @@ export function replaceMicInput(stream: MediaStream, expected: MediaStreamTrack)
     previous.disconnect();
     g.stream.getTracks().forEach(track => track.stop());
     g.stream = stream;
+    g.capture = stream.getAudioTracks()[0].getSettings();
     void refreshCaptureProcessing();
     return true;
   } catch (error) {
@@ -274,6 +344,7 @@ export function setMicGain(value: number) {
 
 export function setMicMute(muted: boolean) {
   micMuted = muted;
+  if (direct) for (const track of direct.getAudioTracks()) track.enabled = !muted;
   if (graph) {
     graph.manual.gain.value = muted ? 0 : manualGain;
     // Silence any tail from the voice changer as well.
@@ -297,6 +368,11 @@ export function destroyAudioGraph() {
   ++generation;
   const g = graph;
   graph = null;
+  if (direct) {
+    direct.getTracks().forEach(t => t.stop());
+    direct = null;
+    useMediaStore.getState().setNoiseStatus('idle');
+  }
   destroyVoiceChanger();
   g?.enhancer?.dispose();
   if (g) {
@@ -308,6 +384,10 @@ export function destroyAudioGraph() {
     for (const stream of [g.stream, g.destination.stream]) stream.getTracks().forEach(track => track.stop());
   }
   cleanupAllRemoteAudio();
+  closeAudioContext();
+}
+
+function closeAudioContext() {
   if (audioContext && audioContext.state !== 'closed') void audioContext.close();
   audioContext = null;
 }

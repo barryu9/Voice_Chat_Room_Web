@@ -18,3 +18,18 @@ test('stats map only live audio to the matching participant', () => {
   const result = createStatsReader()(undefined, rows, new Map([[1, { userId: 'A', ssrc: 1 }], [2, { userId: 'B' }], ['old', { userId: 'C', ssrc: 44 }]]));
   assert.deepEqual([...result.receive.keys()], ['A']);
 });
+
+test('uplink jitter uses only the associated remote report, in ms, and clears when missing', () => {
+  const read = createStatsReader();
+  const up = new Map([
+    ['send', { type: 'outbound-rtp', kind: 'audio', id: 'send', remoteId: 'rx' }],
+    ['rx', { type: 'remote-inbound-rtp', jitter: 0.019 }],
+    ['other', { type: 'remote-inbound-rtp', jitter: 0.15 }],
+  ]);
+  const jitter = () => read(up, undefined, new Map()).uplinkJitter;
+  assert.equal(jitter(), 19);
+  up.get('rx').jitter = 0;
+  assert.equal(jitter(), 0);
+  up.delete('rx');
+  assert.equal(jitter(), undefined);
+});

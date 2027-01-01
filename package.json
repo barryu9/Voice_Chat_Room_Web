@@ -15,6 +15,7 @@
     "test:security": "node tests/security.browser.mjs",
     "test:production": "node tests/production.browser.mjs",
     "test:mic": "node tests/microphone.browser.mjs",
+    "test:headset": "node tests/capture-clock.browser.mjs && node tests/headset.browser.mjs && node tests/microphone.browser.mjs --headset",
     "test:tabletop": "node tests/tabletop.browser.mjs && node tests/tabletop-voice.browser.mjs 6",
     "test:tabletop:full": "node tests/tabletop-voice.browser.mjs 12",
     "test:mystery": "node tests/mystery.browser.mjs",

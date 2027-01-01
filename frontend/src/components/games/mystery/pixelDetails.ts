@@ -258,6 +258,22 @@ export function details(canvas:HTMLCanvasElement, room:CaseMap) {
           block(-3,-32,2,30,gold);
         } else block(9,-5,14,15,green);
         break;
+      case 'privy':
+        // The eaves run along the back wall. Leave the open threshold and approach visible.
+        block(-70,-62,60,72,'#322720');
+        for (let i=0;i<9;i++) {
+          block(-69,-61+i*8,58,7,i%2 ? '#604035' : '#54362f');
+          block(-67,-60+i*8,53,1,'#86513d');
+        }
+        block(-77,-68,90,10,ink);
+        for (let x=-76;x<12;x+=8) {
+          block(x,-68,7,8,'#305155');
+          block(x,-68,2,8,'#689297');
+        }
+        block(-70,10,82,3,ink);
+        block(-68,10,77,1,gold);
+        glow(-40,-29,43,'#e18e49');
+        break;
       case 'pit': case 'mud':
         block(-13,-9,28,18,p.id==='pit' ? ink : '#b9b592');
         if (p.id==='pit') for(let i=-11;i<14;i+=5) block(i,-9,2,18,'#78858a');
@@ -288,6 +304,35 @@ export function details(canvas:HTMLCanvasElement, room:CaseMap) {
         break;
     }
     c.restore();
+  }
+  if (room.body) {
+    // Clothed figure on the floor. This is scenery, never an obstacle or a search slot.
+    c.translate((room.body.x+.5)*unit,(room.body.y+.5)*unit);
+    c.scale(unit/24,unit/24);
+    const coat = night ? '#668798' : '#977969';
+    glow(0,0,33,'#efb877');
+    oval(0,3,22,7,'#100f1ec7');
+    block(-11,-6,14,12,ink);
+    block(3,-4,15,8,ink);
+    block(5,-3,14,2,'#565563');
+    block(5,2,12,2,'#48475c');
+    block(16,-6,4,5,ink);
+    block(15,2,4,5,ink);
+    block(-10,-5,14,10,coat);
+    block(-8,-4,9,2,'#e8cfa4');
+    block(-10,2,12,3,'#44505a');
+    block(1,-5,2,10,ink);
+    block(1,-1,2,2,gold);
+    block(-10,5,6,3,coat);
+    block(-4,6,4,3,'#d6ae84');
+    block(-9,-8,9,3,coat);
+    block(0,-8,3,3,'#d6ae84');
+    block(-19,-4,9,9,ink);
+    block(-18,-6,6,3,ink);
+    block(-17,-3,6,6,'#ddb68f');
+    block(-18,2,5,2,ink);
+    block(-15,-2,1,3,'#714740');
+    if (night) block(-20,3,4,4,ink);
   }
   c.restore();
 }

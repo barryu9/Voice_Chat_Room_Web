@@ -58,40 +58,74 @@ export function camera(zoom: number, targets: Spot[]) {
 function paint([x,y,w,h]: Patch) {
   return 'radial-gradient(ellipse ' + w + '% ' + h + '% at ' + x + '% ' + y + '%, black 69%, transparent 100%)';
 }
-export function Painting({ room, table, pending, found }: {
-  room: string; table: TableController; pending: boolean; found: boolean;
-}) {
+// The main artwork is always a before/after pair. Only objects with a
+// separate, empty third state use tiles from this shared four-column sheet.
+const clearedTiles: Record<string,[number,Patch]> = {
+  'clock:1':[0,[40.5,89,14,24]],
+  'screen:3':[1,[52,92,18,14.5]],
+  'tray:3':[2,[84,84,19,15]],
+  'cabinet:2':[3,[42,29,15,33]],
+  'kitchen:3':[4,[34,65,9,10]],
+  'drawer:3':[5,[56,71,14,12]],
+  'laundry:2':[6,[83,78,9,9]],
+  'cage':[7,[76,31,8,8]],
+  'scroll:2':[8,[45,86,10,11]],
+  'wardrobe:3':[9,[78,25,11,29]],
+  'pillow:2':[10,[18.5,38,14,11]],
+  'mud:3':[11,[48,82,9,12]],
+  'shed:3':[12,[90,72,6,6]],
+  'pit:1':[13,[80,92,10,10]],
+};
+function Cutout({ name }: { name:string }) {
+  const [slot,[x,y,rx,ry]] = clearedTiles[name];
+  return <span className="dr-cleared" data-region={name} style={{
+    left:(x-rx)+'%', top:(y-ry)+'%', width:2*rx+'%', height:2*ry+'%',
+    backgroundPosition:(slot%4*100/3)+'% '+(Math.floor(slot/4)*100/3)+'%',
+  }} />;
+}
+
+export function sceneArt(table: TableController, room: string, focus?: string) {
+  const body = table.game.schema?.script?.maps.find(m => m.id === room)?.body;
+  return body && body.at === focus ? body.at : room;
+}
+
+export function Painting({ room, table, art }: { room: string; table: TableController; art: string }) {
   const game = table.game;
   const drama = game.me.drama!;
+  if (art !== room) return <div className="dr-paint" data-act={game.round} data-study={art} aria-hidden>
+    <img src={plate(art)} alt="" draggable={false} />
+  </div>;
   const light = lights[room];
   const changes = new Set<string>();
-  function apply(id: string, round: number, taken: boolean) {
-    const patch = sceneSite(id, round).patch;
-    if (patch) changes.add(paint(patch));
-    if (id === 'well' && taken) changes.add(paint([19,65,6,8]));
-    if (id === 'screen' && taken) changes.add(paint([52,90,12,10]));
-    if (id === 'desk' && round === 2) changes.add(paint([92,36,9,14]));
-  }
+  const empty = new Set<string>();
   const places = game.schema?.script?.maps.find(m => m.id === room)?.places;
-  const changesInRoom = drama.scenery ?? drama.evidence?.filter(e => !e.record) ?? [];
-  for (const e of changesInRoom) {
-    if (places?.some(p => p.id === e.at)) apply(e.at, e.round, true);
+  for (const { at, round, preview, secondary } of drama.scenery ?? []) {
+    if (!places?.some(p => p.id === at)) continue;
+    if (secondary) {
+      if (at === 'clock') changes.add(paint([48,74,10,8]));
+      if (at === 'cage') empty.add(at);
+      if (at === 'stairs') changes.add(paint([59,72,12,12]));
+      continue;
+    }
+    const key = at + ':' + round;
+    const cleared = !preview && clearedTiles[key];
+    if (cleared) empty.add(key);
+    // The key and the copper seal only appear in the intermediate view.
+    // The open cupboard and the lit screen persist around the empty area.
+    if (!preview && (key === 'ticket:2' || key === 'ink:2')) continue;
+    if (!cleared || at === 'screen') {
+      const patch = sceneSite(at,round).patch;
+      if (patch) changes.add(paint(patch));
+    }
+    if (at === 'well' && !preview) changes.add(paint([15,50,9,36]));
+    if (key === 'desk:2') changes.add(paint([92,36,9,14]));
   }
-  // Open only the object that was touched. A shared plate may also contain
-  // the solved states of other objects, including those in future acts.
-  const detail = drama.detail;
-  if (detail?.open && !detail.spent && !detail.quiet && !detail.needs && !found && (!detail.lock || detail.at === 'wardrobe')) {
-    const site = sceneSite(detail.at, game.round);
-    if ((!site.tool || !pending) && (pending || !site.secondary)) apply(detail.at, game.round, false);
-  }
-  if (drama.profile?.tasks.some(t => t.done && t.at === 'clock') && room === 'foyer') changes.add(paint([48,74,10,8]));
-  if (drama.profile?.tasks.some(t => t.done && t.at === 'stairs') && room === 'hall') changes.add(paint([59,72,12,12]));
-  if (drama.profile?.tasks.some(t => t.done && t.at === 'tray') && room === 'hall') changes.add(paint([83,84,14,13]));
   const mask = [...changes].join(',');
   return <div className="dr-paint" data-act={game.round} aria-hidden>
     <img src={plate(room)} alt="" draggable={false} />
-    <img className="dr-altered" key={mask} src={plate(room, true)} alt="" draggable={false}
+    <img className="dr-altered" src={plate(room, true)} alt="" draggable={false}
       style={{ maskImage:mask || 'none', visibility:mask ? 'visible' : 'hidden' }} />
+    {[...empty].map(name => <Cutout key={name} name={name} />)}
     <div className="dr-lamplight" style={{ left:light[0] + '%', top:light[1] + '%' }} />
     {room === 'yard' && <div className="dr-showers" />}
     {room === 'hall' && <div className="dr-project" />}

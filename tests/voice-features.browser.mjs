@@ -144,18 +144,22 @@ try {
   await toggle(guest, '降噪').click();
   await toggle(guest, '降噪').click();
   await guest.waitForFunction(() => window.media().noiseStatus === 'running');
-  await guest.evaluate(async () => {
+  await guest.evaluate(() => {
     const input = window.audioService.getMicTrack();
     const read = input.getSettings.bind(input);
-    input.getSettings = () => ({ ...read(), noiseSuppression: true });
-    await window.audioService.refreshCaptureProcessing();
+    window.captured = input;
+    window.captureCount = window.inputs.length;
+    input.getSettings = () => ({ ...read(), sampleRate: 16000, noiseSuppression: true });
+    for (let n = 0; n < 3; n++) navigator.mediaDevices.dispatchEvent(new Event('devicechange'));
   });
-  await guest.getByText('设备已启用降噪', { exact: false }).waitFor();
-  await guest.evaluate(async () => {
+  await guest.getByText('设备已启用降噪', { exact: false }).waitFor({ timeout: 4500 });
+  // Some mobile browsers do not notify the page when the headset is removed.
+  await guest.evaluate(() => {
     delete window.audioService.getMicTrack().getSettings;
-    await window.audioService.refreshCaptureProcessing();
   });
-  await guest.waitForFunction(() => window.media().noiseStatus === 'running');
+  await guest.waitForFunction(() => window.media().noiseStatus === 'running', null, { timeout: 7500 });
+  assert.ok(await guest.evaluate(() => window.audioService.getMicTrack() === window.captured &&
+    window.captureCount === window.inputs.length && window.voice().enabled && window.voice().chainReady));
   assert.equal(await guest.evaluate(() => window.media().producer.track.id), track);
   await guest.keyboard.press('Escape');
   console.log('PASS: rapid changes, failed preset rollback, native suppression and stable track');

@@ -37,6 +37,8 @@ export default function GameRoom(props: RoomProps) {
   const { table, dialog, reading, markSeat, write, online } = useTable(props, spec);
   const [page, setPage] = useState<{initial:Section; revision:number}>({initial:'play',revision:0});
   const { mobile } = table;
+  const footerMenu = mobile && ['opening','read','scene'].includes(game.phase);
+  const showHeader = !footerMenu && (!mobile || game.phase !== 'explore');
   const roomNotice = useRoomStore(s => s.notification);
   const { Board, Rules = TableRules, Identity = PrivateCard } = spec;
   const title = gameCatalog[game.kind].name;
@@ -59,8 +61,8 @@ export default function GameRoom(props: RoomProps) {
   return <div className="game-viewport"><main className={'gt gt-' + game.kind + (game.kind === 'inn' ? ' gt-mystery' : '')} data-mobile={mobile} data-dark={spec.dark(game)} data-reading={reading}
     data-phase={game.phase} aria-label={title + '游戏桌'}>
     <div className="gt-scene" aria-hidden />
-    <div className="gt-main">
-      {(!mobile || game.phase !== 'explore') && <header className="gt-header">
+    <div className="gt-main" data-header={showHeader}>
+      {showHeader && <header className="gt-header">
         <Tool title="离开游戏桌" onClick={leave} disabled={!online} accent="gt-exit"><ArrowLeft /></Tool>
         <div className="gt-brand">
           <strong>{title}</strong>
@@ -90,6 +92,7 @@ export default function GameRoom(props: RoomProps) {
       </section>
       <footer className="gt-footer">
         <div className="gt-local">
+          {footerMenu && <MenuButton table={table} />}
           <span className="gt-me">{game.me.ghost ? '幽灵观战' : game.me.no + ' 号席'}</span>
           {mobile ? <><Atmosphere game={game} /><Sounds /></> : <CardTrigger table={table} />}
           {!live && !game.result && !game.me.ghost && <span className="gt-help">{game.owner === game.me.no ? '桌主' : '玩家'}</span>}

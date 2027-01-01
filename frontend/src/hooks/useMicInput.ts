@@ -35,13 +35,17 @@ export function useMicInput() {
       }
       if (old !== getMicTrack()) return false;
       const stream = await getUserAudioStream(deviceId || undefined, { echoCancellation: echo });
+      if (old !== getMicTrack()) {
+        stream.getTracks().forEach(track => track.stop());
+        return false;
+      }
       const actual = stream.getAudioTracks()[0]?.getSettings().echoCancellation;
       if (echo != null && actual != null && echo !== actual) {
         stream.getTracks().forEach(track => track.stop());
         throw new Error('设备不支持此回声消除设置');
       }
       if (useGameStore.getState().view) void requestMicrophone(true);
-      return replaceMicInput(stream, old);
+      return await replaceMicInput(stream, old);
     } finally {
       busy.current = false;
     }
@@ -108,8 +112,11 @@ export function useMicInput() {
         if (stopped) return;
         const track = getMicTrack();
         if (!track) return;
-        if (!track.muted) mutedSince = 0;
-        else if (!mutedSince) mutedSince = Date.now();
+        if (!track.muted || !track.enabled) {
+          mutedSince = 0;
+          await refreshCaptureProcessing(true);
+          if (stopped || track !== getMicTrack()) return;
+        } else if (!mutedSince) mutedSince = Date.now();
         // Inspect the actual capture device. A healthy hidden tab needs no
         // periodic microphone restart, and a short OS interruption can recover.
         if (track.readyState === 'ended' || (mutedSince && Date.now() - mutedSince >= 3000)) {
@@ -120,6 +127,13 @@ export function useMicInput() {
         console.warn('[Audio] Microphone recovery failed', error);
       }
     };
+    // devicechange can fire before the new profile is fully applied.
+    let settle = 0;
+    const routeChanged = () => {
+      window.clearTimeout(settle);
+      settle = window.setTimeout(recover, 350);
+    };
+    navigator.mediaDevices?.addEventListener?.('devicechange', routeChanged);
     const timer = window.setInterval(recover, 5000);
     document.addEventListener('visibilitychange', recover);
     window.addEventListener('focus', recover);
@@ -127,6 +141,8 @@ export function useMicInput() {
     return () => {
       stopped = true;
       window.clearInterval(timer);
+      window.clearTimeout(settle);
+      navigator.mediaDevices?.removeEventListener?.('devicechange', routeChanged);
       document.removeEventListener('visibilitychange', recover);
       window.removeEventListener('focus', recover);
       window.removeEventListener('pageshow', recover);

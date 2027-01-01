@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Check, Eye, Ghost, LocateFixed, Map as MapIcon, WandSparkles, X } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { ArrowLeft, ArrowRight, Check, Eye, Ghost, Image as ImageIcon, LockKeyhole, LocateFixed, Maximize2, WandSparkles, X } from 'lucide-react';
 import { ArrowDown, ArrowUp, BookOpen, Fingerprint, Flag, Footprints, Headphones, KeyRound, MapPin, Megaphone, Radio, Sparkles, Users } from 'lucide-react';
 import type { CaseMap, Figure, Motion, Point } from '../../../types/mystery';
 import type { TableController } from '../types';
@@ -7,24 +8,21 @@ import { gamePoint } from '../../../utils/gameViewport';
 import { useGameStore } from '../../../stores/gameStore';
 import { useRoomStore } from '../../../stores/roomStore';
 import { Emblem, Timer } from '../shared/Primitives';
-import { Illustration, SpectatorView } from './Illustration';
+import { Illustration, SceneView, panoramaHint } from './Illustration';
+import { showToast } from '../../common/Toast';
 import { Extension } from './Extension';
 import { MenuButton } from './PlayMenu';
 import { ActivityFeed } from './Activity';
 import { Deliveries } from './Bag';
 import { Evidence, Curtain } from './Journal';
 import { same, useWalk } from './useWalk';
-import { drawRoom } from './theaterPixels';
 import { drawFigure } from './sprites';
-import { drawInn } from './innPixels';
-import { details } from './pixelDetails';
+import { CaseAtlas } from './CaseAtlas';
+import { Itinerary, leads, pathTo } from './Itinerary';
+import type { Tracking } from './Itinerary';
+import { MapFloor, at } from './MapFloor';
 
 type Props = { table: TableController };
-
-function at(p: Point, map: CaseMap, shift = 0) {
-  return { left: (p.x + .5 + shift) * 100 / map.tiles[0].length + '%',
-    top: (p.y + .5) * 100 / map.tiles.length + '%' };
-}
 
 // Move the whole board, including hit areas, in the same coordinate system.
 // At walls the camera stops so no screen space is spent looking off the map.
@@ -67,10 +65,9 @@ function FigureToken({ table, figure, map, shift, stacked }: Props & {
   </span>;
 }
 
-function WalkMap({ table, map, motion, alive }: Props & { map: CaseMap; motion: Motion; alive: boolean }) {
+function WalkMap({ table, map, motion, alive, track, marked }: Props & Tracking & { map: CaseMap; motion: Motion; alive: boolean }) {
   const { game } = table;
   const drama = game.me.drama!;
-  const canvas = useRef<HTMLCanvasElement>(null);
   const ghost = !!game.me.ghost;
   const [show, toggle] = useState(() => {
     try { return localStorage.getItem('vc_show_ghosts') !== 'off'; } catch { return true; }
@@ -94,26 +91,29 @@ function WalkMap({ table, map, motion, alive }: Props & { map: CaseMap; motion: 
   const focus = table.mobile && !overview && (alive || ghost) ? self : undefined;
   const doors = [map.door, ...(map.exits || [])];
   const roomName = (id: string) => game.schema?.script?.maps.find(m => m.id === id)?.title;
-  const power = drama.profile?.power;
-  const usable = (id: string) => power && id === power.at && !power.reward;
+  const route = pathTo(game.schema!.script!.maps,map,marked);
+  const lead = leads(drama.profile).find(t => t.at === marked);
   const task = (id: string) => drama.profile?.tasks.some(t => t.at === id && !t.done);
   const points = map.places;
   const hidden = game.options.hideChecked;
+  const panoramic = ghost || drama.panoramas?.includes(map.id);
+  const hint = panoramaHint(table,map.id);
+  const preview = () => panoramic ? watch('panorama') : showToast(hint);
   const near = self && points.find(p => same(p, self));
   const doorway = self && doors.find(p => same(self, p));
   const figures = motion.figures.filter(f => !f.ghost || show || ghost);
   const closeUp = alive && !ghost && self && near && drama.detail?.step === self.step &&
     drama.detail.at === near.id && dismissed !== self.step;
-  useEffect(() => {
-    if (!canvas.current) return;
-    (game.kind === 'inn' ? drawInn : drawRoom)(canvas.current, map);
-    details(canvas.current, map);
-  }, [map, game.kind]);
   return <div className="dr-stage">
     <div className="dr-room-head">
       {table.mobile && <MenuButton table={table} />}
       <h2><MapPin />{map.title}</h2>
-      {ghost && <button className="dr-visible" title="只读观景" aria-label="查看场景插画" onClick={() => watch('panorama')}><Eye /></button>}
+      <CaseAtlas table={table} tracking={{ here:map, marked, track }} />
+      <button type="button" className="dr-panorama-button" data-unlocked={hidden ? undefined : panoramic}
+        title={panoramic || hidden ? '查看插画全景' : hint} aria-label={ghost ? '查看场景插画' : '查看插画全景'}
+        onClick={preview}>
+        {panoramic || hidden ? <ImageIcon /> : <LockKeyhole />}<b>全景</b>
+      </button>
       <span><Headphones />{ghost ? '幽灵 · 仅旁听' : alive ? '同场景互听' : '已出局 · 仅旁听'}</span>
       {!ghost && <button type="button" className="dr-visible" aria-pressed={show} title={show ? '隐藏观战幽灵' : '显示观战幽灵'}
         aria-label={(show ? '隐藏' : '显示') + '观战幽灵，当前 ' + game.watching + ' 人'}
@@ -124,22 +124,25 @@ function WalkMap({ table, map, motion, alive }: Props & { map: CaseMap; motion: 
       {table.mobile && (alive || ghost) && <button type="button" className="dr-view-mode"
         aria-label={overview ? '跟随角色' : '查看全图'} title={overview ? '跟随角色' : '查看全图'}
         onClick={() => setOverview(!overview)}>
-        {overview ? <><LocateFixed />跟随</> : <><MapIcon />全图</>}
+        {overview ? <><LocateFixed />跟随</> : <><Maximize2 />全图</>}
       </button>}
       {table.mobile && alive && drama.call && <button className="dr-call" disabled={table.busy}
         onClick={() => table.send({action:'summon'})}><Megaphone />召集讨论</button>}
-      {drama.gathering && <strong role="status" title={drama.gathering}><span>即将集合</span>{drama.gathering.includes('号') && ' · '+drama.gathering.split(' · ')[0]}</strong>}
       {!closeUp && <Extension table={table} />}
-      <Timer until={game.until} />
+      {!drama.gathering && <Timer until={game.until} />}
     </div>
     <div className="dr-port" data-follow={!!focus}>
       <div className="dr-map" data-map={map.id} style={mapView(map,focus)}>
-        <canvas ref={canvas} className="dr-floor" aria-label={map.title + (table.mobile ?
+        <MapFloor map={map} inn={game.kind === 'inn'} className="dr-floor" aria-label={map.title + (table.mobile ?
           '探索地图，轻点地面移动，轻点标记自动前往' : '探索地图，可用 WASD 或方向键移动')}
           onClick={e => {
             const point = gamePoint(e.currentTarget,e.clientX,e.clientY);
-            go({ x: Math.floor(point.x * map.tiles[0].length / point.width),
-              y: Math.floor(point.y * map.tiles.length / point.height) });
+            const x = Math.floor(point.x * map.tiles[0].length / point.width);
+            const y = Math.floor(point.y * map.tiles.length / point.height);
+            const body = map.body;
+            const examine = body && x === body.x && y === body.y && points.find(p => p.id === body.at);
+            if (examine) go(examine, true);
+            else go({ x, y });
           }} />
         {goal && <i className="dr-destination" style={at(goal, map)}><Footprints /></i>}
         {points.map(p => {
@@ -148,20 +151,21 @@ function WalkMap({ table, map, motion, alive }: Props & { map: CaseMap; motion: 
             disabled={!enabled} onClick={() => go(p,true)}><Eye /><span>{p.name}</span></button>;
           const privateTask = hidden ? drama.profile?.tasks.some(t => t.at === p.id) : task(p.id);
           const common = hidden || drama.locations?.includes(p.id);
-          const ability = hidden ? p.id === power?.at : usable(p.id);
+          const power = drama.profile?.powers.find(v => v.at === p.id);
+          const ability = power && (hidden || !power.done);
           const checked = !hidden && !privateTask && !common && !ability &&
-            (drama.emptySites?.includes(p.id) || drama.evidence?.some(e => e.at === p.id && e.round === game.round));
+            (!!drama.confirmed?.includes(p.id) || !!drama.profile?.tasks.some(t => t.at === p.id && t.done) || !!power?.done);
           const quiet = !hidden && !checked && !privateTask && !common && !ability;
           const lock = drama.activities?.find(a => a.at === p.id);
-          const label = (lock ? lock.no+' 号正在调查 · ' : '') + (checked ? '回看' : '调查') + p.name + (privateTask ? ' · 个人任务' : '') + (ability ? ' · ' + power?.name : '');
+          const label = (lock ? lock.no+' 号正在调查 · ' : '') + (checked ? '回看' : map.body?.at === p.id ? '' : '调查') + p.name + (privateTask ? ' · 个人任务' : '') + (ability ? ' · ' + power?.name : '');
           return <button key={p.id} className="dr-hot" data-at={p.id}
             data-busy={!!lock} data-checked={checked} data-quiet={quiet} data-task={privateTask} data-common={common} data-low={p.y >= map.tiles.length - 4}
-            data-power={!!ability} title={label} aria-label={label} disabled={!enabled} style={at(p, map)}
+            data-route={route?.target === p} data-power={!!ability} title={label} aria-label={label} disabled={!enabled} style={at(p, map)}
             onClick={() => go(p, true)}>
             {quiet ? <Eye /> : checked ? <Check /> : ability ? <WandSparkles /> : privateTask ? <KeyRound /> : <Sparkles />}<span>{p.name}</span>
           </button>;
         })}
-        {doors.map(door => <button key={door.to} className="dr-hot dr-door" style={at(door, map)} disabled={!enabled}
+        {doors.map(door => <button key={door.to} className="dr-hot dr-door" data-route={route?.target === door} style={at(door, map)} disabled={!enabled}
           title={'前往' + roomName(door.to) + '并切换语音'} aria-label={'前往' + roomName(door.to)}
           onClick={() => go(door, true)}>
           {door.x < 4 ? <ArrowLeft /> : door.x > map.tiles[0].length - 5 ? <ArrowRight /> :
@@ -178,15 +182,23 @@ function WalkMap({ table, map, motion, alive }: Props & { map: CaseMap; motion: 
       </div>
     </div>
     {closeUp && <Illustration key={self.step} table={table} room={map.id}
-      title={map.title + ' · ' + near.name} close={async () => {
-        if (await table.send({action:'leaveSite',at:near.id,step:self.step})) dismiss(self.step);
+      title={map.title + ' · ' + near.name} close={async (panorama = false) => {
+        if (!await table.send({action:'leaveSite',at:near.id,step:self.step})) return;
+        dismiss(self.step);
+        if (panorama) preview();
       }} />}
-    {ghost && watching && <SpectatorView table={table} room={map.id} title={map.title} focus={watching === 'panorama' ? undefined : watching} close={() => watch(undefined)} />}
+    {panoramic && watching && <SceneView table={table} room={map.id} title={map.title} focus={watching === 'panorama' ? undefined : watching} close={() => watch(undefined)} />}
     <div className="dr-hints">{(alive || ghost) && <>
-      {!table.mobile && <span><kbd>W A S D</kbd> 移动</span>}
+      {route && lead && <div className="dr-path">
+        <button disabled={!enabled} title={lead.hint} onClick={() => go(route.target,true)}>
+          <lead.Icon /><b>{lead.label}</b><Footprints />{route.label}
+        </button>
+        <button title="取消追踪" aria-label="取消追踪" onClick={() => track()}><X /></button>
+      </div>}
+      {!table.mobile && !route && <span><kbd>W A S D</kbd> 移动</span>}
       <button type="button" disabled={!near && !doorway} onClick={() => go(undefined, true)}>
         {!table.mobile && <kbd>E</kbd>} {doorway ? '前往' + roomName(doorway.to) : near ? (ghost ? '旁观' : '调查') + near.name : ghost ? '穿门' : '互动'}</button>
-      {table.mobile ? (!moved || overview) && <span>{overview ? '点标记自动前往 · 点跟随返回' :
+      {route ? null : table.mobile ? (!moved || overview) && <span>{overview ? '点标记自动前往 · 点跟随返回' :
         '点地面移动 · 点标记' + (ghost ? '旁观' : '调查') + ' · 全图找路'}</span> :
         <span>{near ? '进入插画近景' : '点击标记自动前往'}</span>}
     </>}
@@ -214,7 +226,7 @@ function Roster({ table }: Props) {
   </div>;
 }
 
-function Inspector({ table, alive }: Props & { alive: boolean }) {
+function Inspector({ table, alive, track, marked }: Props & Tracking & { alive: boolean }) {
   const { game, busy, send, open } = table;
   const drama = game.me.drama!;
   const [tab, select] = useState(table.dialog === 'bag' ? 1 : table.dialog === 'roster' ? 2 : 0);
@@ -234,12 +246,10 @@ function Inspector({ table, alive }: Props & { alive: boolean }) {
         <h3>{drama.question}</h3>
         {!game.me.ghost && <h4><Sparkles />随身关键证物　{drama.collected}</h4>}
         <p>{game.me.ghost ? '点眼睛看场景插画，接入语音旁听同场景的玩家。' :
-          drama.gathering ? drama.gathering + '，缓冲期间仍可搜证和递交。' : '线索仅自己可见。多数现场可分别查证，从背包拖到同场景的人物身上即可分享。'}</p>
-        {drama.profile && <div className="dr-own">
-          <h4><KeyRound />我的任务</h4>
-          {drama.profile?.tasks.map(t => <p key={t.label}>{t.done ? '✓ 已完成' : t.mandatory ? '必做' : '选做'} · {t.place}</p>)}
-          {drama.profile.power && <p>专长 · {drama.profile.power.name} · {drama.profile.power.reward ? '已施展' : drama.profile.power.place}</p>}
-        </div>}
+          drama.gathering ? drama.gathering + '，缓冲期间仍可搜证和递交。' :
+          game.kind === 'mystery' ? '本幕持有两条可用发现，其中至少一条关键证物，即可召集。个人记录不计入。' :
+          '原件先到先得。机关解开后，查齐本幕固定痕迹也能召集。'}</p>
+        {drama.profile && <Itinerary profile={drama.profile} marked={marked} track={track} inactive={!alive} />}
       </>}
       {tab === 1 && <Evidence table={table} />}
       {tab === 2 && <Roster table={table} />}
@@ -255,13 +265,25 @@ function Inspector({ table, alive }: Props & { alive: boolean }) {
 export function Explore({ table }: Props) {
   const { game } = table;
   const motion = useGameStore(s => s.motion);
+  const [target, setTarget] = useState<string>();
+  const marked = leads(game.me.drama?.profile).find(t => !t.done && t.at === target)?.at;
+  const track = (next?:string) => {
+    setTarget(next);
+    if (table.mobile && table.dialog) table.open(null);
+  };
   const map = game.schema?.script?.maps.find(m => m.id === motion?.map);
   const alive = !!game.seats.find(s => s.no === game.me.no)?.alive;
-  if (!map || !motion) return <p role="status">正在同步场景…</p>;
-  return <div className="dr-explore">
-    <WalkMap key={map.id} table={table} motion={motion} map={map} alive={alive} />
+  const summons = game.me.drama?.gathering;
+  return <>{summons && createPortal(
+    <div className="dr-summons" aria-live="polite">
+      <Megaphone /><b>即将集合</b><span>{summons}</span>
+      <span aria-live="off"><Timer until={game.until} /></span>
+      <small>倒计时内仍可搜证和递交</small>
+    </div>, document.querySelector('main.gt') ?? document.body)}
+    {!map || !motion ? <p role="status">正在同步场景…</p> : <div className="dr-explore">
+    <WalkMap track={track} marked={marked} key={map.id} table={table} motion={motion} map={map} alive={alive} />
     {(!table.mobile || ['bag','roster','investigation'].includes(table.dialog ?? '')) &&
-      <Inspector key={table.mobile ? table.dialog : 'sidebar'} table={table} alive={alive} />}
+      <Inspector track={track} marked={marked} key={table.mobile ? table.dialog : 'sidebar'} table={table} alive={alive} />}
     {!game.me.ghost && <Deliveries table={table} />}
-  </div>;
+  </div>}</>;
 }

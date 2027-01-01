@@ -1,5 +1,5 @@
 import { showToast } from '../../common/Toast';
-import { useState } from 'react';
+import { Fragment, useLayoutEffect, useRef, useState } from 'react';
 import { BookOpen, Check, Clock, FileKey, Film, MapPin, Notebook, ShieldQuestion, Sparkles, Ticket } from 'lucide-react';
 import type { GameOptions } from '../../../types/game';
 import type { TableController } from '../types';
@@ -88,7 +88,8 @@ export function CaseFinal({ table }: Props) {
   if (!end) return null;
   return <section className="dr-final">
     <h3>{end.title}</h3><p>{end.story}</p>
-    <p>{end.culprit} 号 · {end.assignment} · {end.required ? '已完成' : '未完成'} · 选做{end.optional ? '已完成' : '未完成'}</p>
+    <p>{end.culprit} 号 · 凶手{end.tasks && ' · 选做任务 ' + end.tasks.filter(t => t.done).length + ' / ' + end.tasks.length}</p>
+    {end.tasks?.map(t => <p key={t.label}>{t.done ? '已完成' : '未完成'} · {t.label}</p>)}
     <details><summary>查看完整真相</summary>{end.truth.map(t => <p key={t}>{t}</p>)}</details>
   </section>;
 }
@@ -108,6 +109,12 @@ export function Evidence({ table }: Props) {
 export function ScriptPages({ table, initial = 0 }: Props & { initial?: number }) {
   const { game, spec } = table;
   const [tab, select] = useState(initial);
+  const page = useRef<HTMLDivElement>(null);
+  const offsets = useRef<number[]>([]);
+  useLayoutEffect(() => {
+    const el = page.current;
+    if (el) el.scrollTop = offsets.current[tab] ?? 0;
+  }, [tab]);
   const file = game.me.drama?.profile;
   const role = game.me.role;
   const cast = game.schema?.script?.cast.find(c => c.id === role?.skill);
@@ -115,21 +122,27 @@ export function ScriptPages({ table, initial = 0 }: Props & { initial?: number }
   const tabs = [
     ['经历', BookOpen], ['时间线', Clock], ['任务', ShieldQuestion], ['背包', Notebook],
   ] as const;
+  const bio = <div className="dr-bio">
+    <Emblem skill={role.skill} spec={spec}/>
+    <div><h3>{role.name} <small>{cast.job} · {role.side}</small></h3>
+      <p className="gt-objective">胜利条件 · {game.objectives.find(o => o.side === role.side)?.text}</p></div>
+  </div>;
   return <div className="dr-journal">
-    <div className="dr-bio">
-      <Emblem skill={role.skill} spec={spec}/>
-      <div><h3>{role.name} <small>{cast.job} · {role.side}</small></h3>
-        <p className="gt-objective">胜利条件 · {game.objectives.find(o => o.side === role.side)?.text}</p></div>
-    </div>
+    {!table.mobile && bio}
     <nav aria-label="私人剧本">
       {tabs.map(([name, Icon], i) => <button key={name} aria-pressed={tab === i} onClick={() => select(i)}>
         <Icon />{name}{i === 3 && !!game.me.drama?.evidence?.length && <b>{game.me.drama.evidence.length}</b>}
       </button>)}
     </nav>
-    <div className="dr-pages" key={tab} tabIndex={0}>
+    <div className="dr-pages" key={tab} tabIndex={0} ref={page}
+      onScroll={e => { offsets.current[tab] = e.currentTarget.scrollTop; }}>
+      {table.mobile && tab === 0 && bio}
       {tab === 0 && <><button className="dr-relations" onClick={e => e.currentTarget.parentElement?.querySelector('h4.dr-head')?.scrollIntoView({block:'start'})}>
           <BookOpen />我眼中的他们 · {file.impressions.length} 人 ↓</button>
-        {file.story.split('\n').map((line,i) => <p key={i}><StoryText table={table}>{line}</StoryText></p>)}
+        {file.story.split('\n').map((line,i) => <Fragment key={i}>
+          {file.headings?.[i] && <h4>{file.headings[i]}</h4>}
+          <p><StoryText table={table}>{line}</StoryText></p>
+        </Fragment>)}
         <h4><FileKey />你的秘密</h4><p><StoryText table={table}>{file.secret}</StoryText></p>
         <h4 className="dr-head"><BookOpen />我眼中的他们</h4>
         {file.impressions.map(p => {
@@ -137,19 +150,25 @@ export function ScriptPages({ table, initial = 0 }: Props & { initial?: number }
           return <div key={p.no} className="dr-impression"><Emblem spec={spec} skill={p.character} />
             <div><strong>{p.no} 号 · {other.name} · {other.job}</strong><p><StoryText table={table}>{p.text}</StoryText></p></div>
           </div>;
-        })}</>}
+        })}
+        <button className="dr-relations" onClick={() => page.current?.scrollTo({top:0})}>回到经历开头 ↑</button>
+      </>}
       {tab === 1 && <>{file.timeline.map(([when, what]) => <div className="dr-when" key={when}>
         <b>{when}</b><p><StoryText table={table}>{what}</StoryText></p></div>)}<h4>交谈建议</h4><p><StoryText table={table}>{file.question}</StoryText></p></>}
-      {tab === 2 && file.power && <section className="dr-task">
-        <h4><Sparkles />专长 · {file.power.name}</h4>
-        <small>{file.power.place} · {file.power.reward ? '已施展' : '每局一次'}</small>
-        <p>{file.power.reward || file.power.text}</p>
-      </section>}
-      {tab === 2 && file.tasks.map(t => <section className="dr-task" key={t.label}>
-        <h4>{t.done ? <Check /> : <MapPin />}{t.mandatory ? '必做' : '选做'} · {t.label}</h4>
-        <small>{t.place} · {t.done ? '已完成' : '探索时到达后按 E'}</small>
-        <p>{t.reward || (t.mandatory ? '在最终表决前完成，否则你将落败。' : '调查后得到一条仅你可见的补充线索。')}</p>
-      </section>)}
+      {tab === 2 && <>
+        <p>两方任务均可跳过。选中「全局地图」里的目标可追踪路线。完成任务后，可以只出示佐证，心声仅自己可见。</p>
+        {file.tasks.map(t => <section className="dr-task" key={t.at}>
+          <h4>{t.done ? <Check /> : <MapPin />}选做 · {t.label}</h4>
+          <small>{t.place} · {t.done ? '已完成' : '在近景点钥匙'}</small>
+          <p>{t.reward || t.hint}</p>
+          {t.title && <small>可出示 · {t.title}</small>}
+        </section>)}
+        {file.powers.map(p => <section className="dr-task" key={p.at}>
+          <h4>{p.done ? <Check /> : <Sparkles />}专长 · {p.name}</h4>
+          <small>{p.place} · {p.done ? '已施展' : '在近景点魔杖'}</small>
+          <p>{p.reward || p.text}</p>
+        </section>)}
+      </>}
       {tab === 3 && <Evidence table={table} />}
     </div>
   </div>;

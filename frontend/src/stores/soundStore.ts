@@ -17,7 +17,7 @@ export type SoundKey =
 
 export const SOUND_LABELS: Record<SoundKey, string> = {
   tablePhase:          '桌游阶段变化',
-  tableAlert:          '轮到发言或收到密谈',
+  tableAlert:          '发言、密谈或讨论召集',
   connected:           '自己进入频道',
   connectionLost:      '连接断开',
   disconnected:        '离开频道',

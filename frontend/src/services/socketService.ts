@@ -51,7 +51,8 @@ function applyTable(view: GameView) {
   if (previous?.id !== view.id || useMediaStore.getState().isAllMuted ||
       useUserStore.getState().connectionState !== 'connected') return;
   const invitation = view.me.request;
-  if ((view.speaker === view.me.no && view.epoch !== previous.epoch) ||
+  const gathering = view.phase === 'explore' && view.me.drama?.gathering && !previous.me.drama?.gathering;
+  if (gathering || (view.speaker === view.me.no && view.epoch !== previous.epoch) ||
       (invitation?.to === view.me.no && invitation.expires !== previous.me.request?.expires)) {
     playSound('tableAlert');
   } else if (view.phase !== previous.phase && !['lobby', 'countdown'].includes(view.phase)) {

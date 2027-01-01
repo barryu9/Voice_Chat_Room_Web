@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Check, Clapperboard, Eye, Film, MessagesSquare } from 'lucide-react';
+import { Check, Clapperboard, Eye, Film, MessagesSquare, Undo2 } from 'lucide-react';
 import { ReaderPrompt } from './ReaderPrompt';
 import type { BoardProps, GameSpec, TableController } from '../types';
 import { SeatTile } from '../shared/SeatTile';
@@ -9,6 +9,7 @@ import { Bubble } from './Bag';
 import { CaseFinal, CaseRules, CastPage, Curtain, Evidence, Journal, ScriptPages } from './Journal';
 import { Extension } from './Extension';
 import { Explore } from './Explore';
+import { CaseAtlas } from './CaseAtlas';
 import { manual } from './manual';
 import { innManual } from './innManual';
 import './mystery.css';
@@ -53,11 +54,19 @@ function FinishPhase({ table }: Props) {
   const { game, send, busy } = table;
   const alive = game.seats.find(s => s.no === game.me.no)?.alive;
   const read = game.phase === 'read';
+  const confirmed = !!game.me.choice;
+  const total = game.seats.filter(s => s.alive && !s.bot).length;
   return <div className="gt-actions">
+    {!read && <span className="dr-confirmations" role="status" title="全员确认可提前结束，否则讨论到倒计时归零">
+      已确认 {game.me.drama?.concluded?.length ?? 0}/{total}
+    </span>}
     {!alive ? <span>{game.me.ghost ? '幽灵观战' : '已出局'} · 仅旁听</span> :
-      <button className="gt-btn gt-primary" disabled={busy || !!game.me.choice}
-        onClick={() => send({ action: read ? 'seen' : 'conclude' })}>
-        <Check />{game.me.choice ? '等待其他人' : read ? '我已读完' : '结束讨论'}
+      read ? <button className="gt-btn gt-primary" disabled={busy || confirmed} onClick={() => send({ action: 'seen' })}>
+        <Check />{confirmed ? '等待其他人' : '我已读完'}
+      </button> : <button className={'gt-btn' + (confirmed ? '' : ' gt-primary')} disabled={busy}
+        title={confirmed ? '撤销自己的提前结束确认' : '全员确认后提前结束讨论'}
+        onClick={() => send({ action: confirmed ? 'retractConclusion' : 'conclude' })}>
+        {confirmed ? <><Undo2 />撤销结束</> : <><Check />结束讨论</>}
       </button>}
     {!read && <Extension table={table} />}
     <Timer until={game.until} />
@@ -72,7 +81,7 @@ function Reading({ table }: Props) {
     document.addEventListener('visibilitychange', hide);
     return () => document.removeEventListener('visibilitychange', hide);
   }, []);
-  return <section className="dr-reader">
+  return <section className="dr-reader" data-open={visible}>
     <div className="dr-paper">
       {visible ? <ScriptPages table={table} /> : <div className="dr-envelope">
         <Clapperboard /><h2>第 {table.game.me.no} 席的剧本</h2>
@@ -120,7 +129,9 @@ function Board({ table, center }: BoardProps) {
         {game.phase === 'discuss' ? <><h2>{table.status}</h2><FinishPhase table={table} /></> : center}
       </div>
       <aside className="dr-paper dr-dossier" tabIndex={0}>
-        <h3>{game.me.drama?.resolution?.title || game.me.drama?.question}</h3>
+        {(game.phase === 'discuss' || game.result) && <CaseAtlas table={table} />}
+        {(game.me.drama?.resolution || game.me.drama?.question) &&
+          <h3>{game.me.drama.resolution?.title || game.me.drama.question}</h3>}
         {game.me.drama?.resolution && <p>{game.me.drama.resolution.story}</p>}
         <Evidence table={table} />
       </aside>
@@ -140,7 +151,7 @@ export const mystery: GameSpec = {
   roundName: g => g.round ? '第 ' + g.round + ' 幕' : '剧本杀',
   guide: g => g.phase === 'verdict' ? g.log[g.log.length - 1] ?? '无人出局'
     : g.phase === 'ballot' ? (g.round === g.schema?.script?.acts ? '最终投票' : '幕间投票') + ' · 选择嫌疑人，再确认指认'
-    : g.me.drama?.question || '读本后进入第一幕',
+    : g.me.drama?.question || g.me.drama?.title || '读本后进入第一幕',
   targets: g => g.phase === 'ballot' && g.me.targets?.length
     ? { seats: g.me.targets, verb: '指认', skip: '弃票' } : undefined,
   options: o => (o.interim ? '幕间投票' : '仅终投') + ' · 读本 ' + o.clocks.read + ' 秒',

@@ -15,7 +15,7 @@ import { useVoiceChangerStore } from '../../stores/voiceChangerStore';
 import { getSocket } from '../../services/socketService';
 import { playSound } from '../../services/soundService';
 import { initAudioContext, toggleNoiseSuppressor, setNoiseStrength, reconnectAudioGraph, updateDynamicsSettings, toggleVocalEnhancer } from '../../services/audioService';
-import { requestMicrophone } from '../../services/microphoneService';
+import { requestMicrophone, silenceLocalMic } from '../../services/microphoneService';
 import { voiceGeneration } from '../../services/voiceSessionService';
 import { switchPreset } from '../../services/voiceChangerService';
 import type { NoiseStrength } from '../../services/rnnoiseService';
@@ -62,6 +62,7 @@ export const RoomPanel: React.FC = () => {
   const toggleMuteAll = useMediaStore((s) => s.toggleMuteAll);
   const amIServerMuted = useMediaStore((s) => s.amIServerMuted);
   const amIServerMutedByAdmin = useMediaStore((s) => s.amIServerMutedByAdmin);
+  const headsetCompatibility = useMediaStore(s => s.headsetCompatibility);
   const noiseSuppressionEnabled = useMediaStore((s) => s.noiseSuppressionEnabled);
   const autoGainControlEnabled = useMediaStore((s) => s.autoGainControlEnabled);
   const setAutoGainControlEnabled = useMediaStore((s) => s.setAutoGainControlEnabled);
@@ -214,7 +215,7 @@ export const RoomPanel: React.FC = () => {
     socket.once('disconnect', interrupted);
     try {
       // Start the context inside the user's gesture on mobile browsers.
-      void initAudioContext().catch(() => {});
+      if (!headsetCompatibility) void initAudioContext().catch(() => {});
       const view = useGameStore.getState().view;
       const review = view?.me.ghost && useMediaStore.getState().isVoiceConnected ? view.audio.grant : undefined;
       if (view?.me.ghost && !review) {
@@ -238,7 +239,7 @@ export const RoomPanel: React.FC = () => {
     } finally {
       socket.off('disconnect', interrupted);
     }
-  }, [connecting, preflightRunning, currentRoom, connectionState, runVoicePreflight, handleVoiceConnect]);
+  }, [connecting, preflightRunning, currentRoom, connectionState, runVoicePreflight, handleVoiceConnect, headsetCompatibility]);
 
   // At rematch the server has already revoked speech. Release local capture
   // too, then reconnect the observer without asking for the microphone.
@@ -384,7 +385,7 @@ export const RoomPanel: React.FC = () => {
 
   const voiceChangerGlobalEnabled = useAdminStore((s) => s.config.voiceChangerEnabled);
   const voiceChangerChannelEnabled = currentChannel?.voiceChangerEnabled !== false;
-  const voiceChangerAllowed = voiceChangerGlobalEnabled && voiceChangerChannelEnabled;
+  const voiceChangerAllowed = voiceChangerGlobalEnabled && voiceChangerChannelEnabled && !headsetCompatibility;
   const voiceChangerEnabled = useVoiceChangerStore((s) => s.enabled);
   const [vcTransiting, setVcTransiting] = useState(false);
 
@@ -511,6 +512,16 @@ export const RoomPanel: React.FC = () => {
       micLock={game ? !isVoiceConnected ? '请先加入语音' : !game.audio.grant ? '当前阶段由系统闭麦' :
         prepareReviewMic && (preflightRunning || connecting) ? '正在接入麦克风' : undefined : undefined}
       prepareReviewMic={prepareReviewMic}
+      headsetLock={isVoiceConnected || connecting || preflightRunning || voiceReconnectPending
+        ? '断开语音后可切换' : voiceChangerEnabled ? '请先关闭变声器' : undefined}
+      onHeadsetChange={next => {
+        const state = useMediaStore.getState();
+        if (state.isVoiceConnected || state.producerTransport || state.voiceReconnectPending ||
+          connecting || preflightRunning || useVoiceChangerStore.getState().enabled) return;
+        // Changing the capture path must never expose a previously gated voice.
+        if (next) silenceLocalMic(false);
+        state.setHeadsetCompatibility(next);
+      }}
       gain={gain}
       muted={muted}
       threshold={threshold}

@@ -67,10 +67,16 @@
 .dr-camera,.dr-paint,.dr-paint img,.dr-glass,.dr-paint::after,.dr-showers,.dr-project { position:absolute; inset:0; pointer-events:none; }
 .dr-camera { animation:dr-approach .38s ease-out; }
 .dr-camera, .dr-loupe > div { transition:left .32s ease, top .32s ease, width .32s ease, height .32s ease; }
+.dr-hit.dr-verify span { color:#b7ede6; opacity:1; transform:scale(1); }
 .dr-hit.dr-recheck span { opacity:.84; transform:scale(.9); }
 .dr-paint { overflow:hidden; background:#0c1213; }
 .dr-paint img { width:100%; height:100%; max-width:none; }
 .dr-paint .dr-altered { animation:dr-enter .4s ease-in-out; }
+.dr-cleared {
+  position:absolute; background:url('../assets/inspect-cutouts.webp') no-repeat;
+  background-size:400% 400%;
+  mask-image:radial-gradient(ellipse closest-side,black 77%,transparent 100%);
+}
 .dr-paint::after { content:""; mix-blend-mode:soft-light; }
 .dr-paint[data-act="2"]::after { background:linear-gradient(22deg,#22668665,transparent 80%); }
 .dr-paint[data-act="3"]::after { background:linear-gradient(186deg,#e9906688,#fcd79321 46%,transparent); }

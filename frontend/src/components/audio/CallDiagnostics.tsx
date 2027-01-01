@@ -1,4 +1,6 @@
 import { useModalDialog } from '../../hooks/useModalDialog';
+import { getAudioContext, getMicTrack, usingDirectCapture } from '../../services/audioService';
+import { useVoiceChangerStore } from '../../stores/voiceChangerStore';
 import { useCallStats } from '../../hooks/useCallStats';
 import { useMediaStore } from '../../stores/mediaStore';
 import { useRoomStore } from '../../stores/roomStore';
@@ -14,7 +16,9 @@ export function CallDiagnostics({ onClose }: { onClose: () => void }) {
   const quality = useMediaStore(s => s.audioQuality);
   const mic = useMediaStore(s => s.myAudioLevel);
   const muted = useMediaStore(s => s.isMicMuted || s.amIServerMuted);
-  const echo = useMediaStore(s => s.echoCancellationEnabled);
+  const settings = getMicTrack()?.getSettings();
+  const direct = usingDirectCapture();
+  const changing = useVoiceChangerStore(s => s.enabled && s.chainReady);
   const noise = useMediaStore(s => s.noiseStatus);
   const members = useRoomStore(s => s.roomUsers);
   const online = useRoomStore(s => s.onlineUsers);
@@ -32,10 +36,14 @@ export function CallDiagnostics({ onClose }: { onClose: () => void }) {
       </div>
       <section className="glass-card p-3 leading-6 tabular-nums">
         <h4 className="text-white">本机发送 · {quality.quality} {stats?.transport}</h4>
-        <p>往返 {fmt(quality.rtt || undefined, ' ms')} · 丢包 {fmt(ready ? quality.loss : undefined, '%', 1)}</p>
+        <p>往返 {fmt(quality.rtt || undefined, ' ms')} · 丢包 {fmt(ready ? quality.loss : undefined, '%', 1)} · 上行抖动 {fmt(stats?.uplinkJitter, ' ms')}</p>
         <p>实测速率 {fmt(stats?.send?.kbps, ' kbps', 1)} · 上限 {fmt(quality.bitrate / 1000, ' kbps')}</p>
-        <p>麦克风 {muted ? '静音' : fmt(mic, ' dBFS')} · 回声消除{echo ? '开' : '关'}</p>
-        <p>降噪 · {{ device: '设备处理', running: '网页处理', unavailable: '不可用', idle: '关闭' }[noise]}</p>
+        <p>麦克风 {muted ? '静音' : fmt(mic, ' dBFS')} · 回声消除 {settings?.echoCancellation == null ? '—' : settings.echoCancellation ? '开' : '关'}</p>
+        {settings && <p>采集 {fmt(settings.sampleRate, ' Hz')} · {direct ? '蓝牙兼容 · 浏览器直发' :
+          '网页处理 ' + fmt(getAudioContext()?.sampleRate, ' Hz') + (changing ? ' · 变声开' : ' · 变声关')}</p>}
+        <p>降噪 · {direct && settings?.noiseSuppression == null ? '设备未报告' :
+          { device: '设备处理', running: '网页处理', unavailable: '不可用', idle: '关闭' }[noise]}
+          {direct && <span> · 自动增益 {settings?.autoGainControl == null ? '—' : settings.autoGainControl ? '开' : '关'}</span>}</p>
       </section>
       <h4 className="text-white">本机接收 · {receivers.length} 路</h4>
       {receivers.length === 0 && <p className="text-xs text-gray-400">正在等待其他成员的语音数据。</p>}
@@ -46,8 +54,9 @@ export function CallDiagnostics({ onClose }: { onClose: () => void }) {
           <p>丢包 {fmt(row.loss, '%', 1)} · 抖动 {fmt(row.jitter, ' ms')} · 音频补偿 {fmt(row.concealment, '%', 1)}</p>
         </div>;
       })}
-      <p className="text-xs leading-5 text-gray-300">{poorDownlink || (ready && quality.quality !== '良好')
+      <p className="text-xs leading-5 text-gray-300">{poorDownlink || (stats?.uplinkJitter ?? 0) > 40 || (ready && quality.quality !== '良好')
         ? '检测到网络波动。建议暂停大流量下载，或切换到更稳定的网络。'
+        : direct ? '若声音仍有变调，可换用手机自带麦克风对比。断开语音后可调整浏览器降噪。'
         : '若声音断续，可戴耳机，尝试轻柔降噪并用麦克风测试对比效果。'}</p>
       <p className="text-xs text-gray-400">约每 2 秒采样。音频补偿表示浏览器补出的采样占比。暂缺数据用 — 表示。</p>
     </div>
