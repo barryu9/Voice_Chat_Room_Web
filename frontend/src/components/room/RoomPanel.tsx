@@ -1,4 +1,5 @@
 import { ChevronRight, Download, Ellipsis, Headphones, LogOut, Pencil, PhoneOff, Share2, ShieldCheck, Signal, Smile } from 'lucide-react';
+import { inGameViewport } from '../../utils/gameViewport';
 import { BrandMark } from '../common/BrandMark';
 import type { VoiceSettings } from '../../utils/customVoice';
 import type { Scene } from '../../utils/audioScenes';
@@ -729,28 +730,29 @@ export const RoomPanel: React.FC = () => {
 
       </>}
 
-      {showShareModal && (
-        <Suspense fallback={null}>
-          <InviteModal key={currentRoom} roomId={currentRoom} privateRoom={!!currentChannel?.hasPassword}
-            manager={!!(isAdmin || isCreator)} onClose={() => setShowShareModal(false)} />
-        </Suspense>
-      )}
+      {inGameViewport(<>
+        {showShareModal && (
+          <Suspense fallback={null}>
+            <InviteModal key={currentRoom} roomId={currentRoom} privateRoom={!!currentChannel?.hasPassword}
+              manager={!!(isAdmin || isCreator)} onClose={() => setShowShareModal(false)} />
+          </Suspense>
+        )}
 
-      {diagnosing && isVoiceConnected && (
-        <Suspense fallback={null}><CallDiagnostics onClose={() => setDiagnosing(false)} /></Suspense>
-      )}
+        {diagnosing && isVoiceConnected && (
+          <Suspense fallback={null}><CallDiagnostics onClose={() => setDiagnosing(false)} /></Suspense>
+        )}
 
-      {preview && (
-        <Suspense fallback={null}>
-          <VoicePreviewModal mode={preview} onCalibrate={applyCalibration} onApplyPreset={applyPreset} onApplyNoise={applyNoise}
-            onMute={protectMic} onClose={() => setPreview(null)} />
-        </Suspense>
-      )}
+        {preview && (
+          <Suspense fallback={null}>
+            <VoicePreviewModal mode={preview} onCalibrate={applyCalibration} onApplyPreset={applyPreset} onApplyNoise={applyNoise}
+              onMute={protectMic} onClose={() => setPreview(null)} />
+          </Suspense>
+        )}
 
-      {showPreflight && (
-        <Suspense fallback={null}><VoicePreflightModal checks={checks} running={preflightRunning} onClose={() => setShowPreflight(false)} onRetry={handleVoiceJoinRequest} /></Suspense>
-      )}
-
+        {showPreflight && (
+          <Suspense fallback={null}><VoicePreflightModal checks={checks} running={preflightRunning} onClose={() => setShowPreflight(false)} onRetry={handleVoiceJoinRequest} /></Suspense>
+        )}
+      </>)}
       {showEditModal && currentChannel && (
         <EditUserChannelModal
           channel={currentChannel}

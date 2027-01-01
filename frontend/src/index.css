@@ -2433,7 +2433,8 @@ body {
   outline-offset: -3px;
 }
 
-[data-theme] [role="dialog"]:not(.theme-admin-panel),
+/* Game dialogs size themselves to the landscape playfield, even on portrait screens. */
+[data-theme] [role="dialog"]:not(.theme-admin-panel, .gt-box),
 [data-theme] [role="alertdialog"] {
   max-height: calc(100dvh - 1rem);
   overflow-y: auto;

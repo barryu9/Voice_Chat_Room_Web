@@ -248,7 +248,7 @@ const acts = [
         story:'灯丝烧红时，墙上的影子也跟着颤了一下。这种旧灯调错一格，就会毁掉整张相纸。', forRole:'press',
         substitute:'灯座背面画着操作图。对准报社刻度就能在红光下显影。',
         item: true, title: '暗房红灯', text: '旧式安全灯，调光环上留着报社暗房的刻度。盆旁的避光袋上盖着旧货行的戳，里面是待显影的黑白相纸。' },
-      { id: 'photo', readOpen:true, at: 'tray',
+      { id: 'photo', readOpen:true, at: 'tray', irreversible:'相纸一经显影，便洗不回原先的空白了。',
         story:'水面慢慢浮出一截袖子。我不敢眨眼，直到那串数字彻底显出来。',
         thoughts:{ lamp:'白光会把影子洗掉。楼梯旁那面墙上，似乎一直有一点不刺眼的红。' },
         needs: 'lamp', title: '当铺留影', text: '避光袋里那张相纸显出旧货行的柜台。抱着《潮信》原版片尾盒的人胸前挂着 17 号，袖口有两道反光条。柜上的台历停在九月九日。' },

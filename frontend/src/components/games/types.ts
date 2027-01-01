@@ -60,7 +60,7 @@ export interface GameSpec {
   columns: number;
 }
 
-export type Dialog = 'rules' | 'record' | 'leave' | 'members' | 'identity' | 'mark' | 'complete';
+export type Dialog = 'rules' | 'record' | 'leave' | 'members' | 'identity' | 'mark' | 'complete' | 'menu' | 'bag' | 'roster' | 'investigation';
 export type Mark = { role: string; note: string };
 export interface TableController {
   game: GameView;
@@ -74,6 +74,8 @@ export interface TableController {
   select: (no: number) => void;
   confirm: () => void;
   send: (command: GameAction) => Promise<boolean>;
+  mobile: boolean;
+  dialog: Dialog | null;
   open: (name: Dialog | null) => void;
   mark: (no: number) => void;
   marks: Record<number, Mark>;

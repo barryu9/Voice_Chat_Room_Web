@@ -11,6 +11,8 @@ const { getPack } = backend('./src/games/catalog');
 const shots = fileURLToPath(new URL('../local-audio-review/table-shots/', import.meta.url));
 const errors = [];
 let fixture;
+const mobile = process.argv.includes('--mobile');
+const viewport = mobile ? {viewport:{width:390,height:844},isMobile:true,hasTouch:true} : {};
 
 async function snap(page, name) {
   if (!process.env.TABLE_SHOTS) return;
@@ -21,7 +23,7 @@ async function snap(page, name) {
 async function play(book) {
   const id = 'table-' + book.id;
   const table = getRoom(id).table;
-  const host = await guest(fixture,'冬青',id,errors);
+  const host = await guest(fixture,'冬青',id,errors,viewport);
   const pages = [host];
   const all = callback => Promise.all(pages.map(callback));
   const options = getPack(book.id).defaults(book.max);
@@ -29,39 +31,58 @@ async function play(book) {
   options.clocks.grace = 120;
   await command(host,'configure',{ options });
   pages.push(...await Promise.all(['晴岚','鹿鸣','仲夏','山茶','谷雨'].slice(0, book.max - 1)
-    .map(n => guest(fixture,n,id,errors))));
+    .map(n => guest(fixture,n,id,errors,viewport))));
   const next = async phase => { await deadline(table); await waitStage(pages,phase); };
   const button = (page, kind) => page.locator('[data-detail-action="' + kind + '"]');
   async function visit(page, at) {
     await page.locator('.dr-closeup').waitFor({state:'hidden'});
+    const overview = async () => {
+      if (mobile) await page.getByRole('button',{name:'查看全图'}).tap();
+    };
+    await overview();
     const dest = book.maps.find(m => m.places.some(p => p.id === at));
     if (!await page.locator('[data-map="' + dest.id + '"]').count()) {
       if (!await page.getByRole('button',{name:'前往' + dest.title,exact:true}).count()) {
         await click(page,'前往客堂');
         await page.locator('[data-map="lodge"]').waitFor();
+        await overview();
       }
       await click(page, '前往' + dest.title);
       await page.locator('[data-map="' + dest.id + '"]').waitFor();
+      await overview();
     }
     await page.locator('[data-at="' + at + '"]').click();
     const panel = page.locator('.dr-closeup');
     await panel.waitFor();
     await panel.locator('img').evaluateAll(imgs => Promise.all(imgs.map(i => i.decode())));
-    const issues = await panel.evaluate(el => {
-      const frame = el.querySelector('.dr-frame').getBoundingClientRect();
-      const invalid = [];
-      if (el.getBoundingClientRect().height !== innerHeight || el.scrollWidth > innerWidth) invalid.push('size');
-      for (const hot of el.querySelectorAll('[data-detail-action]')) {
-        const b = hot.getBoundingClientRect();
-        const cx = b.x + b.width / 2, cy = b.y + b.height / 2;
-        if (cx < frame.left || cx > frame.right || cy < frame.top || cy > frame.bottom) invalid.push(hot.title);
-      }
-      return invalid;
-    });
-    assert.deepEqual(issues,[],at);
+    const checkTargets = async () => {
+      const issues = await panel.evaluate(async el => {
+        const camera = el.querySelector('.dr-camera');
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        await Promise.all(camera.getAnimations().map(a=>a.finished));
+
+        const frame = el.querySelector('.dr-frame').getBoundingClientRect();
+        const invalid = [];
+        if (el.getBoundingClientRect().height !== innerHeight || el.scrollWidth > el.clientWidth + 1) invalid.push('size');
+        if (el.querySelector('.dr-prop')) invalid.push('unrelated action');
+        for (const hot of el.querySelectorAll('[data-detail-action]')) {
+          const b = hot.getBoundingClientRect();
+          const cx = b.x + b.width / 2, cy = b.y + b.height / 2;
+          if (cx < frame.left || cx > frame.right || cy < frame.top || cy > frame.bottom ||
+              !hot.contains(document.elementFromPoint(cx,cy))) invalid.push(hot.title);
+        }
+        return invalid;
+      });
+      assert.deepEqual(issues,[],at);
+    };
+    await checkTargets();
     assert.equal((await snapshot(page)).me.drama.detail.at, at);
-    if (await button(page,'uncover').count()) await button(page,'uncover').click();
-    await page.locator('.dr-closeup[data-open="true"]').waitFor();
+    if (await button(page,'uncover').count()) {
+      if (mobile) await button(page,'uncover').tap();
+      else await button(page,'uncover').click();
+      await page.locator('.dr-closeup[data-open="true"]').waitFor();
+      await checkTargets();
+    }
   }
   try {
     await all(testSignal);
@@ -132,13 +153,17 @@ async function play(book) {
           await snap(p,c.id + '-tool');
           await tool.click();
         }
-        await button(p,'take').click();
+        if (mobile) await button(p,'take').tap();
+        else await button(p,'take').click();
         if (c.puzzle) {
           await p.getByLabel('机关答案').fill(c.puzzle.answer);
           await click(p,'解锁');
         }
         await p.waitForFunction(id => window.game().view.me.drama.evidence.some(e => e.id === id),c.id);
+        if (c.irreversible || c.unique) assert.equal(await p.locator('.dr-arrange').count(),0);
+        else assert.equal(await p.getByRole('button',{ name:'保留痕迹', exact:true }).getAttribute('aria-pressed'),'true');
         await click(p,'收进背包');
+        assert.ok((await snapshot(p)).me.drama.detail.revisit,c.id);
         assert.equal(await button(p,'take').count(),0);
         if (['timer','hook','scrap','gem','dispatch','sword','register','photo','letter','plum','watch'].includes(c.id)) {
           await snap(p,c.id);
@@ -182,7 +207,7 @@ async function play(book) {
 try {
   fixture = await openBrowser(server.origin);
   for (const name of ['inn','rain']) {
-    if (!process.argv[2] || process.argv[2] === name) await play(backend('./src/games/mystery/' + name));
+    if (!process.argv[2] || process.argv[2] === '--mobile' || process.argv[2] === name) await play(backend('./src/games/mystery/' + name));
   }
 } finally {
   for (const client of server.io.sockets.sockets.values()) client.disconnect(true);

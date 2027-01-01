@@ -1,4 +1,5 @@
 import { AudioLines, LoaderCircle, ScanLine } from 'lucide-react';
+import { gamePoint } from '../../utils/gameViewport';
 import { useMediaStore } from '../../stores/mediaStore';
 import { usePushToTalk } from '../../hooks/usePushToTalk';
 import { currentScene, scenes, type Scene } from '../../utils/audioScenes';
@@ -75,8 +76,13 @@ const Popover: React.FC<{
     const origin = anchor.current;
     if (!popup || !button || !origin) return;
     const place = () => {
-      const rect = origin.getBoundingClientRect();
-      const { innerHeight: height, innerWidth: width } = window;
+      const box = origin.getBoundingClientRect();
+      const board = origin.closest('.game-viewport');
+      const a = board && gamePoint(board,box.left,box.top);
+      const b = board && gamePoint(board,box.right,box.bottom);
+      const rect = a && b ? { left:Math.min(a.x,b.x), top:Math.min(a.y,b.y), bottom:Math.max(a.y,b.y) } : box;
+      const width = a?.width ?? window.innerWidth;
+      const height = a?.height ?? window.innerHeight;
       const above = width < 640 || (rect.bottom + 260 > height && rect.top > height - rect.bottom);
       popup.style.left = Math.max(8, Math.min(rect.left, width - popup.offsetWidth - 8)) + 'px';
       popup.style.top = above ? 'auto' : rect.bottom + 4 + 'px';
@@ -99,7 +105,7 @@ const Popover: React.FC<{
         const fields = popup.querySelectorAll<HTMLElement>('button:enabled, input:enabled, select:enabled');
         const boundary = event.shiftKey ? fields[0] : fields[fields.length - 1];
         if (document.activeElement === boundary) {
-          // The popup is portalled to <body>. Continue tabbing from the trigger.
+          // Continue tabbing from the trigger across the portal.
           if (event.shiftKey) event.preventDefault();
           button.focus({ preventScroll: true });
           onClose();
@@ -134,7 +140,7 @@ const Popover: React.FC<{
       onMouseEnter={onEnter} onMouseLeave={onLeave}>
       {children}
     </div>,
-    document.body,
+    anchor.current?.closest('.game-viewport') ?? document.body,
   );
 };
 

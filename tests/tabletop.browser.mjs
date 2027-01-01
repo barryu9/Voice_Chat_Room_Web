@@ -23,6 +23,10 @@ async function checkLayout(name, sizes) {
     await page.setViewportSize({ width, height });
     await page.mouse.move(0, height - 2);
     await page.evaluate(() => new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok))));
+    // The tracking view intentionally clips distant tiles. Check every map
+    // marker in the full-map view that can actually route to all of them.
+    const overview = button(page,'查看全图');
+    if (await overview.isVisible()) await overview.tap();
     const results = await page.evaluate(() => {
       const failures = [];
       for (const el of document.querySelectorAll('.gt-target,.gt-pin,.gt-turn button,.gt-tool,.gt-footer button,.dr-hot,.dr-inspector button.gt-btn')) {
@@ -44,6 +48,8 @@ async function checkLayout(name, sizes) {
       }
       return failures;
     });
+    const follow = button(page,'跟随角色');
+    if (await follow.isVisible()) await follow.tap();
     if (results.length) {
       const note = name + ' ' + width + 'x' + height + ' ' + JSON.stringify(results);
       console.error(note);
@@ -342,7 +348,13 @@ try {
     .map(t => t.options.size)), [12, 6]);
   await press('Escape');
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByText('请将手机横过来游玩').waitFor();
+  await page.waitForFunction(() => {
+    const table = document.querySelector('main.gt');
+    return table.clientWidth === 844 && table.clientHeight === 390;
+  });
+  await tap('本桌房规');
+  await page.getByLabel('游戏人数').waitFor();
+  await press('Escape');
   await page.setViewportSize({ width: 844, height: 390 });
   await tap('离开游戏桌');
   await see('入座 · 私人船舱');

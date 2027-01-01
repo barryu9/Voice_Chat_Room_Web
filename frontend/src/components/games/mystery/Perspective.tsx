@@ -1,5 +1,5 @@
 import type { Patch, Spot } from './inspection';
-import { rooms, sceneSite } from './inspection';
+import { lights, sceneSite } from './inspection';
 import type { TableController } from '../types';
 
 const images = import.meta.glob<string>('../assets/inspect-*.webp',
@@ -37,24 +37,22 @@ export function position([x,y,w,h]: Spot) {
   return { left:x + '%', top:y + '%', width:w + '%', height:h + '%' };
 }
 
-export function camera(zoom: number, targets: Spot[]) {
-  function offset(axis: 0 | 1) {
-    const lo = Math.min(...targets.map(s => s[axis]));
-    const hi = Math.max(...targets.map(s => s[axis]));
-    const shift = (lo + hi) / 2 * zoom - 50;
-    return Math.max(0, Math.min(100 * (zoom - 1), lo * zoom - 7, Math.max(hi * zoom - 93, shift)));
-  }
-  // Keep every active hit area reachable even for sites spanning the whole desk.
-  const spread = (axis: 0 | 1) => Math.max(...targets.map(s => s[axis])) - Math.min(...targets.map(s => s[axis]));
-  zoom = Math.min(zoom, 86 / Math.max(1, spread(0), spread(1)));
-  const left = offset(0);
-  const top = offset(1);
-  return {
-    style: { width:100 * zoom + '%', height:100 * zoom + '%', left:-left + '%', top:-top + '%' },
-    visible([x,y]: Spot) {
-      return x * zoom - left >= 5 && x * zoom - left <= 95 && y * zoom - top >= 8 && y * zoom - top <= 92;
-    },
+// A distant second step gets a new shot. Simultaneous actions share a shot.
+export function framing(targets: Spot[]) {
+  const axis = (i:0|1) => {
+    const dim = i === 0 ? 2 : 3;
+    const lo = Math.max(0,Math.min(...targets.map(s => s[i] - s[dim]/2)));
+    const hi = Math.min(100,Math.max(...targets.map(s => s[i] + s[dim]/2)));
+    return { center:(lo+hi)/2, size:hi-lo };
   };
+  return { x:axis(0), y:axis(1) };
+}
+
+export function camera(zoom: number, targets: Spot[]) {
+  const {x,y} = framing(targets);
+  const scale = Math.max(1,Math.min(2.28*zoom,79/Math.max(x.size,y.size)));
+  const offset = (center:number) => -Math.min(100*(scale-1),Math.max(0,center*scale-50)) + '%';
+  return { width:100*scale+'%', height:100*scale+'%', left:offset(x.center), top:offset(y.center) };
 }
 
 function paint([x,y,w,h]: Patch) {
@@ -65,15 +63,12 @@ export function Painting({ room, table, pending, found }: {
 }) {
   const game = table.game;
   const drama = game.me.drama!;
-  const { light } = rooms[room];
+  const light = lights[room];
   const changes = new Set<string>();
   function apply(id: string, round: number, taken: boolean) {
     const patch = sceneSite(id, round).patch;
     if (patch) changes.add(paint(patch));
-    if (id === 'well' && taken) {
-      // The pole runs diagonally. Only remove it after it has been collected.
-      for (let i = 0; i < 15; i++) changes.add(paint([10 + i * .71,11 + i * 4.2,3.2,6]));
-    }
+    if (id === 'well' && taken) changes.add(paint([19,65,6,8]));
     if (id === 'screen' && taken) changes.add(paint([52,90,12,10]));
     if (id === 'desk' && round === 2) changes.add(paint([92,36,9,14]));
   }

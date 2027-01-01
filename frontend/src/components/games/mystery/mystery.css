@@ -7,14 +7,14 @@ main.gt.gt-mystery {
 .gt button.dr-term { display:inline; min-width:0; min-height:0; padding:0; border:0; border-radius:0; background:none; font:inherit; letter-spacing:inherit;
   line-height:inherit; color:#ffdc9f; text-decoration:underline dotted currentColor; text-underline-offset:.22em; cursor:help; }
 .gt button.dr-term:is(:hover,:focus-visible) { background:#ffd99622; color:white; }
-.gt .gt-box.dr-definition { max-width:min(420px,94vw); }
+.gt .gt-box.dr-definition { max-width:min(420px,94dvmax); }
 .gt .dr-definition .gt-emblem { width:84px; float:left; margin-right:16px; }
 .gt .dr-definition p { line-height:1.85; }
 .dr-journal .dr-relations { display:flex; gap:6px; align-items:center; font-size:13px; color:var(--green); padding-block:7px; }
 
 /* Casting, private booklets and investigation */
 .gt .dr-pick { display:flex; margin-top:clamp(6px,1.8cqh,18px); background:#0b1d22df; border:1px solid var(--gold); color:var(--gold); }
-.gt .gt-box.dr-casting { width:min(660px,95vw); }
+.gt .gt-box.dr-casting { width:min(660px,95dvmax); }
 .dr-casting p,.dr-trade p { font-size:14px; color:var(--dim); line-height:1.6; }
 .dr-choices { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px; margin:16px 0; }
 .dr-choices button,.dr-impression { display:flex; align-items:center; gap:14px; padding:10px; }
@@ -27,7 +27,7 @@ main.gt.gt-mystery {
 .dr-choices button div span { display:block; font-size:13px; margin-top:7px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .dr-exchange { margin-block:20px; display:flex; justify-content:space-evenly; align-items:center; gap:10px; }
 .dr-exchange div { display:grid; justify-items:center; gap:6px; font-size:14px; max-width:40%; overflow-wrap:anywhere; }
-.gt .dr-exchange .gt-emblem { width:min(106px,18dvh); }
+.gt .dr-exchange .gt-emblem { width:min(106px,18dvmin); }
 .dr-impression { padding-inline:0; border-bottom:1px solid var(--line); }
 .dr-impression p { color:var(--dim); }
 .dr-arrange { display:flex; gap:6px; margin:14px auto 0; }
@@ -42,7 +42,7 @@ main.gt.gt-mystery {
 .dr-lanterns { display:flex; justify-content:space-evenly; gap:8px; grid-column:1 / -1; padding-block:6px; }
 .dr-lanterns > div { display:grid; justify-items:center; text-align:center; gap:4px; font-size:13px; color:var(--paper); }
 .dr-lanterns b { color:var(--gold); padding-left:7px; font-size:16px; }
-.dr-lanterns .dr-sigil { width:clamp(48px,9dvh,84px); border-radius:5px; }
+.dr-lanterns .dr-sigil { width:clamp(48px,9dvmin,84px); border-radius:5px; }
 .dr-closeup .dr-equipment .dr-sigil { width:28px; }
 .dr-study { position:absolute; top:4%; right:3%; pointer-events:none; background:#09171aee; border-radius:10px; padding:5px 14px; border:1px solid var(--rim); }
 .dr-study .dr-sigil { width:clamp(37px,min(10cqw,15cqh),106px); }
@@ -59,7 +59,7 @@ main.gt.gt-mystery {
 .dr-map .dr-hot[data-quiet="true"]:not(:hover,:focus-visible) { scale:.78; transform-origin:0 0; }
 .dr-room-head strong>span { display:inline; font-size:inherit; color:inherit; }
 .dr-hot.dr-observe[data-watch]:not(:hover,:focus-visible) span { visibility:hidden; }
-@media (max-height:540px),(max-width:760px) {
+@container game (max-height:540px) or (max-width:760px) {
   .gt .dr-pick { font-size:13px; min-height:32px; }
   .gt .dr-choices .gt-emblem { width:41px; }
   .dr-choices button { padding:6px; gap:7px; font-size:14px; }
@@ -70,7 +70,7 @@ main.gt.gt-mystery {
   .dr-lanterns .dr-sigil { width:41px; }
   .dr-arrange { margin-top:6px; }
   .dr-arrange button { font-size:12px; padding:4px; }
-  .gt .dr-discovery:has(.dr-lanterns) { width:min(615px,96vw); }
+  .gt .dr-discovery:has(.dr-lanterns) { width:min(615px,96dvmax); }
   .dr-discovery .dr-clue-card:has(.dr-lanterns) { grid-template-columns:auto 1fr auto; gap:8px; }
   .dr-discovery .dr-lanterns { grid-column:auto; gap:5px; }
 }
@@ -140,8 +140,8 @@ main.gt.gt-mystery {
 .dr-film i[data-on="true"] { background:var(--gold); }
 .dr-caption .dr-fast { position:absolute; bottom:-10px; right:0; }
 .dr-reader { height:100%; display:grid; place-items:center; }
-.dr-reader > .dr-paper, .gt.gt-mystery .gt-box.dr-book { width:min(92vw,690px); height:min(94%,600px); display:flex; flex-direction:column; gap:2cqh; }
-.gt.gt-mystery .gt-box.dr-book { height:min(92dvh,620px); gap:0; }
+.dr-reader > .dr-paper, .gt.gt-mystery .gt-box.dr-book { width:min(92dvmax,690px); height:min(94%,600px); display:flex; flex-direction:column; gap:2cqh; }
+.gt.gt-mystery .gt-box.dr-book { height:min(92dvmin,620px); gap:0; }
 .dr-reader > .dr-paper { width:min(90cqw,690px); }
 .dr-reader :is(.gt-actions,.gt-timer), .dr-debate .gt-actions { align-self:center; justify-content:center; }
 .dr-envelope { flex:1; display:grid; align-content:center; justify-items:center; gap:2.4cqh; }
@@ -149,7 +149,7 @@ main.gt.gt-mystery {
 .dr-envelope h2, .dr-debate h2 { font:700 clamp(20px,4cqh,30px)/1.3 var(--display); }
 .dr-envelope p { color:var(--dim); }
 .dr-journal { flex:1; min-height:0; display:grid; grid-template-rows:auto auto 1fr; gap:12px; }
-.gt.gt-mystery .dr-bio .gt-emblem { width:clamp(60px,12dvh,110px); }
+.gt.gt-mystery .dr-bio .gt-emblem { width:clamp(60px,12dvmin,110px); }
 .gt.gt-mystery .dr-bio h3 { color:var(--gold); font:700 24px/1.4 var(--display); }
 .gt.gt-mystery .dr-bio small { font:600 14px var(--font); margin-left:8px; color:var(--paper); }
 .gt.gt-mystery .dr-bio p { color:var(--dim); font-size:14px; }
@@ -326,7 +326,7 @@ main.gt.gt-mystery {
   .gt-mystery .dr-debate > h2 { display:none; }
   .dr-roster button small { max-width:14ch; }
 }
-@media (max-height:540px) {
+@container game (max-height:540px) {
   .gt.gt-mystery .dr-bio h3 { font-size:18px; }
   .gt.gt-mystery .dr-bio p { font-size:12px; line-height:1.4; }
   .gt-mystery :is(.dr-journal,.dr-inspector) nav button { min-height:30px; font-size:13px; }

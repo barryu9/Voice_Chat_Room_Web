@@ -37,8 +37,10 @@ function applyTable(view: GameView) {
     previous.audio.mode === 'scene' && view.audio.mode === 'scene' && previous.audio.grant !== view.audio.grant &&
     !media.isMicMuted && !media.pushToTalk && !media.amIServerMuted && !game.automatic &&
     !game.heldGrant && !document.hidden;
-  if (!previous || previous.id !== view.id || previous.epoch !== view.epoch ||
-      previous.audio.grant !== view.audio.grant) {
+  // A public performance can keep the same grant across several lines.
+  const sameGrant = !!view.audio.grant && previous?.audio.grant === view.audio.grant;
+  if (!previous || previous.id !== view.id || (!sameGrant && (previous.epoch !== view.epoch ||
+      previous.audio.grant !== view.audio.grant))) {
     // Cancel the old microphone ACK before React can render an open mic
     // in the new audience. The server has already paused the old routes.
     silenceLocalMic(true);

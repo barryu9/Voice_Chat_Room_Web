@@ -1,3 +1,5 @@
+import { useRoomStore } from '../stores/roomStore';
+import { preferences } from '../utils/preferences';
 import { useGameStore } from '../stores/gameStore';
 import { useUserStore } from '../stores/userStore';
 import { getSocket } from './socketService';
@@ -32,11 +34,26 @@ export function forgetSeatKeys() {
   } catch { /* No persistent session data available. */ }
 }
 
+const rulesKey = (kind:string) => 'vc_table_rules_v1_' + kind;
+
+function rememberedRules(roomId:string) {
+  const room = useRoomStore.getState().channels.find(ch => ch.roomId === roomId);
+  if (!room?.gameKind || room.table?.taken) return;
+  const raw = preferences.getItem(rulesKey(room.gameKind));
+  if (!raw || raw.length > 12000) return;
+  try {
+    const options = JSON.parse(raw);
+    if (Number.isInteger(options?.size) && options.size <= room.maxUsers && Array.isArray(options.roles)) {
+      return { kind:room.gameKind, options };
+    }
+  } catch { /* Ignore an interrupted or incompatible save. */ }
+}
+
 export function joinPayload(roomId: string, extra?: { password?: string; invite?: string; watch?: boolean }) {
   const saved = readSeatKey(roomId);
   const watching = !!saved?.startsWith('ghost:');
   return { roomId, tableVersion: 1, seatKey: watching ? saved?.slice(6) : saved,
-    watch: watching, ...extra };
+    watch: watching, ...extra, preferredRules:(extra?.watch ?? watching) ? undefined : rememberedRules(roomId) };
 }
 
 export async function walk(view: GameView, step: number, dir: Point): Promise<boolean | { retryAfterMs: number }> {
@@ -82,6 +99,13 @@ export async function sendGameAction(view: GameView, action: GameAction) {
       throw new Error('未收到回执，请核对最新桌面状态');
     }
     if (!reply?.success) throw new Error(reply?.error || '操作未完成');
+    if (action.action === 'configure' && view.owner === view.me.no) {
+      // Persist only validated public house rules. Never keep picks, marks,
+      // seat proofs, voice consent or private script content here.
+      const latest = useGameStore.getState().view;
+      const options = latest?.id === view.id && latest.epoch > epoch ? latest.options : action.options;
+      preferences.setItem(rulesKey(view.kind), JSON.stringify(options));
+    }
     return;
   }
 }

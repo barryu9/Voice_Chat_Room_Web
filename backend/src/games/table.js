@@ -214,7 +214,7 @@ class Table {
 
   // Admit only after room-level password, invitation, capacity and kick
   // checks. A ticket is a single-seat proof, never a site/admin login.
-  join(conn, ticket, attach, watch = false) {
+  join(conn, ticket, attach, watch = false, preferred) {
     return this.enqueue(async () => {
       const next = structuredClone(this.state);
       let previous = engine.participant(next, conn.userId);
@@ -225,7 +225,7 @@ class Table {
       }
       const displaced = previous?.userId;
       check(!previous || !!previous.ghost === watch, '不能在本局中切换席位类型');
-      const player = watch && !previous ? engine.observe(next, conn) : engine.enter(next, conn, previous);
+      const player = watch && !previous ? engine.observe(next, conn) : engine.enter(next, conn, previous, preferred);
       const key = issueTicket(player);
       if (!attach(displaced)) return;
       if (displaced && displaced !== conn.userId) {

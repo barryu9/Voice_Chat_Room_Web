@@ -1,3 +1,4 @@
+import { inGameViewport } from '../../utils/gameViewport';
 import React, { useEffect, useState } from 'react';
 
 interface Toast {
@@ -52,7 +53,7 @@ export const ToastContainer: React.FC = () => {
     error: 'toast-error',
   };
 
-  return (
+  return inGameViewport(
     <div className="pointer-events-none fixed top-20 sm:top-4 left-1/2 -translate-x-1/2 z-[80] flex w-max max-w-[calc(100vw-2rem)] flex-col items-center gap-2" aria-live="polite" aria-atomic="true">
       {toasts.map((t) => (
         <div

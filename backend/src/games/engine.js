@@ -1,5 +1,5 @@
 const { randomUUID } = require('node:crypto');
-const { check, integer, isSolo, seatAt, stage, voiceGroup } = require('./rules');
+const { check, GameError, integer, isSolo, seatAt, stage, voiceGroup } = require('./rules');
 const { getPack, capacityFor } = require('./catalog');
 
 function createTable(kind, maxUsers) {
@@ -47,7 +47,7 @@ function makeSeat(no, userId, nickname, bot = false) {
   return { no, userId, nickname, bot, ready: bot, alive: true };
 }
 
-function enter(game, conn, previous) {
+function enter(game, conn, previous, preferred) {
   if (previous) {
     if (game.owner === previous.userId) game.owner = conn.userId;
     previous.userId = conn.userId;
@@ -55,6 +55,16 @@ function enter(game, conn, previous) {
     return previous;
   }
   check(game.phase === 'lobby', '对局已开始，只允许原玩家回座');
+  // Only a new table's first player can bring their last accepted house rules.
+  // Rejoining, changing owners, spectating and rematches preserve the live table.
+  if (!game.owner && !game.seats.length && preferred?.kind === game.kind && preferred.options) {
+    try {
+      game.options = getPack(game.kind).configure(preferred.options, game.capacity);
+    } catch (error) {
+      if (!(error instanceof GameError)) throw error;
+      // A smaller room or an updated script can invalidate saved settings.
+    }
+  }
   check(game.seats.length < game.options.size, '游戏桌座位已满');
   let n = 1;
   while (seatAt(game, n)) n++;
@@ -228,9 +238,10 @@ function audioGroups(game) {
     const everyone = game.seats.concat(game.ghosts || []);
     return [voiceGroup('public', game.phase === 'end' ? everyone : game.seats, everyone)];
   }
-  if (game.speaker) return [voiceGroup('floor', [seatAt(game, game.speaker)], game.seats.concat(game.ghosts || []))];
+  const pack = getPack(game.kind);
+  if (game.speaker && !pack.openStage?.(game)) return [voiceGroup('floor', [seatAt(game, game.speaker)], game.seats.concat(game.ghosts || []))];
   if (['countdown', 'reveal'].includes(game.phase)) return [];
-  return getPack(game.kind).audio(game);
+  return pack.audio(game);
 }
 
 // Deliberately allow-list all fields crossing the trust boundary. The table

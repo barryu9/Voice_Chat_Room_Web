@@ -153,22 +153,29 @@ try {
     await click('确认离桌');
   }));
   const enter = name => first.getByRole('button', { name, exact: true }).click();
-  async function examine(at) {
+  async function examine(at, mobile = false) {
+    if (mobile) await enter('查看全图');
     await first.locator('[data-at="' + at + '"]').click();
     const frame = first.locator('.dr-frame');
     await frame.waitFor();
     await frame.locator('img').evaluateAll(images => Promise.all(images.map(image => image.decode())));
     assert.equal(await frame.locator('img').count(), 2);
-    await enter('开启放大镜');
-    await frame.locator('.dr-loupe').waitFor();
+    if (mobile) {
+      await enter('放大插画');
+      await enter('回到调查点');
+    } else {
+      await enter('开启放大镜');
+      await frame.locator('.dr-loupe').waitFor();
+    }
     await frame.locator('[data-detail-action="uncover"]').click();
-    await enter('收起放大镜');
+    if (!mobile) await enter('收起放大镜');
     await frame.locator('[data-detail-action="take"]').click();
     await first.locator('.dr-discovery .dr-clue-card').waitFor();
     await enter('收进背包');
     await enter('返回地图');
+    await frame.waitFor({state:'hidden'});
     await first.keyboard.press('e');
-    await first.locator('.dr-voice h3').filter({ hasText:'已入背包' }).waitFor();
+    await first.locator('.dr-voice h3').filter({ hasText:'重访' }).waitFor();
     await first.keyboard.press('Escape');
     await first.locator('.dr-frame').waitFor({state:'hidden'});
   }
@@ -183,12 +190,15 @@ try {
   await enter('我已读完');
   await first.locator('.dr-screen[data-shot="booth"]').waitFor();
   await enter('快进');
+  await enter('查看全图');
   await first.locator('.dr-door').click();
   await first.locator('[data-map="hall"]').waitFor();
-  await examine('projector');
+  await examine('projector', true);
+  await enter('游戏菜单');
   assert.equal(await first.evaluate(() => window.mics.length), previous);
   await enter('离开游戏桌');
   await enter('确认离桌');
+  await first.setViewportSize({width:1280,height:780});
   await enter('入座 · 江湖客栈');
   await enter('游戏手册');
   await enter('图鉴');

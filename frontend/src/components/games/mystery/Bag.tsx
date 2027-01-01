@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Eye, EyeOff, Hand, LockKeyhole, MessageCircle, Package, Send } from 'lucide-react';
 import { Sigil, Lanterns } from './Items';
 import { clueSound } from './effects';
+import { gamePoint } from '../../../utils/gameViewport';
 import { useGameStore } from '../../../stores/gameStore';
 import { DialogBox, Emblem, Timer } from '../shared/Primitives';
 import type { TableController } from '../types';
@@ -59,7 +60,7 @@ function ItemDialog({ table, item, close, fresh = false }: Props & {
   const presenting = drama.shown?.find(c => c.no === game.me.no);
   const visible = item.id === presenting?.id;
   const from = fresh && drama.receipt?.from;
-  const [leaveOpen,setOpen] = useState(false);
+  const [leaveOpen,setOpen] = useState(true);
   const arrange = fresh && drama.receipt?.arrange && drama.detail;
   useEffect(() => { if (fresh) clueSound('discover'); }, [fresh]);
   async function store() {
@@ -69,7 +70,7 @@ function ItemDialog({ table, item, close, fresh = false }: Props & {
   }
   const title = from ? (item.unique ? '接过物件 · 来自' : '收到线索 · 来自') + who(table,from) : fresh ? item.record ? '个人发现' : item.item ? '获得道具' : '获得线索' : '我的背包';
   const user = game.schema?.script?.cast.find(c => c.id === item.forRole);
-  return portal(<DialogBox title={title} close={close} variant={'dr-item' + (fresh ? ' dr-discovery' : '')}>
+  return portal(<DialogBox title={title} close={arrange ? () => { if (!busy) void store(); } : close} variant={'dr-item' + (fresh ? ' dr-discovery' : '')}>
     <Card item={item} />
     <div className="dr-reflect">
       <Emblem spec={table.spec} skill={game.me.role!.skill} />
@@ -78,9 +79,10 @@ function ItemDialog({ table, item, close, fresh = false }: Props & {
     {user && <div className="dr-owner"><LockKeyhole />仅{user.name}可使用
       {game.me.role?.skill !== user.id && ' · 在同场景内递交'}</div>}
     {arrange && <div className="dr-arrange" role="group" aria-label="现场处理">
-      <button onClick={() => setOpen(false)} aria-pressed={!leaveOpen} title="其他玩家需要重新搜查">恢复原样</button>
-      <button onClick={() => setOpen(true)} aria-pressed={leaveOpen} title="留下调查痕迹，有些物件可直接查阅">保留痕迹</button>
+      <button onClick={() => setOpen(true)} aria-pressed={leaveOpen} aria-label="保留痕迹" title="留下调查痕迹，有些物件可直接查阅">保留痕迹</button>
+      <button onClick={() => setOpen(false)} aria-pressed={!leaveOpen} aria-label="恢复原样" title="同场景的人可能会注意到你的动作">恢复原样</button>
     </div>}
+    {fresh && drama.receipt?.irreversible && <p className="dr-owner">{drama.receipt.irreversible}</p>}
     {fresh && item.unique && <p className="dr-owner">唯一物件 · 现场不再留有副本</p>}
     {!fresh && active && !item.record && game.phase === 'explore' && <Give table={table} item={item} close={close} />}
     <div className="gt-actions">
@@ -137,7 +139,8 @@ export function Bag({ table }: Props) {
           const x = event.clientX, y = event.clientY;
           if (!moved.current && Math.hypot(x-from.x,y-from.y) < 7) return;
           moved.current = true;
-          setDrag({ x,y,item:e,target:over(x,y) });
+          const pos = gamePoint(event.currentTarget.closest('main.gt')!,x,y);
+          setDrag({ x:pos.x, y:pos.y, item:e, target:over(x,y) });
         }}
         onPointerUp={event => {
           if (start.current?.id !== event.pointerId) return;

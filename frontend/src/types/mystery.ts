@@ -59,11 +59,11 @@ export interface CaseView {
     seconds:number; after?:number; result?:{ text:string; until:number };
     vote?:{ token:string; from:number; until:number; total:number; need:number; yes:number; choice?:'yes'|'no' };
   };
-  detail?: { at: string; step: number; open: boolean; needs?: string; spent?: boolean; quiet?: boolean; exposed?: boolean; lock: boolean };
+  detail?: { at: string; step: number; open: boolean; revisit?: string; needs?: string; spent?: boolean; quiet?: boolean; exposed?: boolean; lock: boolean };
   emptySites?: string[];
   scenery?: { at: string; round: number }[];
-  receipt?: { arrange?: boolean; id: string; serial: number; from?: number };
-  activities?: { no:number; at:string; text:string; when:number; current:boolean; spot?:'start'|'end' }[];
+  receipt?: { arrange?: boolean; irreversible?: string; id: string; serial: number; from?: number };
+  activities?: { no:number; at:string; text:string; when:number; current:boolean; emphasis?:boolean; spot?:'start'|'end' }[];
   offer?: { shared:boolean; title: string; token: string; from: number; to: number; until: number };
   shown?: (Exhibit & { no: number })[];
   challenge?: { id: string; at: string; question: string; digits: number; materials: string[]; mistakes: number; hint?: string; solution?: { answer:string; steps:string } };

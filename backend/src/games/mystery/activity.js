@@ -2,14 +2,6 @@ const { check } = require('../rules');
 
 // Only physical gestures cross the table. Never forward a client's text,
 // the contents of a clue, a role's ability, a dial value or a solution.
-const props = {
-  lodge:['拨亮灯芯','闻了闻酒香','试了试印台'],
-  yard:['查看檐灯','循声望向屋瓦'],
-  west:['查看窗棂','轻触妆台'],
-  east:['凑近灯火','听窗外的雨'],
-  foyer:['拨动台灯','望向街口'],
-  hall:['看向空座','听放映机的声音'],
-};
 const gestures = {
   lens:'举起放大镜查看细节', stow:'收起放大镜', tool:'取出随身工具，对准画中物件',
   putAway:'收回随身工具', reread:'回头复查刚才查看的位置', dial:'逐位拨动机关转轮',
@@ -49,8 +41,7 @@ function checkAccess(g,s,site,cmd,now) {
   }
   if (cmd.action === 'gesture') {
     const code = cmd.gesture;
-    check((typeof code === 'string' && Object.hasOwn(gestures,code)) ||
-      (Number.isInteger(code) && props[g.data.positions[s.no].map]?.[code]));
+    check(typeof code === 'string' && Object.hasOwn(gestures,code));
     check(!s.detail.gestureAt || s.detail.gestureAt <= now, '请稍后再试');
     s.detail.gestureAt = now + 350;
   }
@@ -62,16 +53,14 @@ function record(g,s,site,cmd,now) {
     uncover:'翻开外层，检查内部', take:'仔细查验物件',
     solve:s.challenge ? '试转锁扣，机关仍未打开' : '转动锁扣，打开了机关',
     personal:special[site.id] || '俯身检查物件背面', power:special[site.id] || '仔细比对细微痕迹',
-    arrange:cmd.leaveOpen ? '留下了翻动的痕迹' : '将现场恢复原状',
+    arrange:cmd.leaveOpen ? '收回手，向后退了半步' : '临走前又俯下身，仔细抹了抹方才碰过的地方',
   };
-  const text = cmd.action === 'gesture'
-    ? typeof cmd.gesture === 'number' ? props[g.data.positions[s.no].map][cmd.gesture] : gestures[cmd.gesture]
-    : verbs[cmd.action];
+  const text = cmd.action === 'gesture' ? gestures[cmd.gesture] : verbs[cmd.action];
   detail.until = now + duration;
   // The client resolves public hit-area labels from the same artwork metadata
   // used by the active player. Do not echo any supplied text or puzzle input.
   const spot = cmd.action === 'uncover' ? 'start' : cmd.action === 'take' ? 'end' : undefined;
-  const note = { text, when:now, spot };
+  const note = { text, when:now, spot, ...(cmd.action === 'arrange' && !cmd.leaveOpen && { emphasis:true }) };
   detail.history = [note,...(detail.history || []).filter(n => now-n.when < 6500)].slice(0,4);
 }
 function activities(g,viewer) {

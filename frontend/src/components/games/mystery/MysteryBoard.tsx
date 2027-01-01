@@ -36,7 +36,7 @@ function Screening({ table }: Props) {
   const actors = cast.filter(c => lines.some(([speaker]) => speaker === c.name));
   const current = actors.find(c => c.name === lines[index]?.[0]);
   return <section className="dr-screen" data-shot={shot} data-speaking={!!current}>
-    <div className="dr-stamp"><Film />{game.me.drama?.title ?? (game.kind === 'inn' ? '序幕 · 凉城' : '序幕 · 玉兰影院')}</div>
+    <div className="dr-stamp"><Film />{game.me.drama?.title ?? (game.kind === 'inn' ? '序幕 · 凉城' : '序幕 · 玉兰影院')}{game.options.stageTalk && ' · 自由开麦'}</div>
     {current && <div className="dr-actors" aria-hidden>
       {actors.map(c => <span key={c.id} data-speaking={current === c}><Emblem spec={table.spec} skill={c.id} /></span>)}
     </div>}
@@ -76,7 +76,7 @@ function Reading({ table }: Props) {
     <div className="dr-paper">
       {visible ? <ScriptPages table={table} /> : <div className="dr-envelope">
         <Clapperboard /><h2>第 {table.game.me.no} 席的剧本</h2>
-        <p>仅你可见，阅读前请关闭屏幕共享。</p>
+        <p>{table.game.options.readTalk ? '读本期间可自由开麦，留意麦克风状态。' : '读本期间闭麦。'}请关闭屏幕共享。</p>
         <button className="gt-btn gt-primary" onClick={() => setVisible(true)}><Eye />拆开剧本</button>
       </div>}
       {visible ? <FinishPhase table={table} /> : <Timer until={table.game.until} />}
@@ -95,7 +95,7 @@ function Board({ table, center }: BoardProps) {
       if (!game.me.ghost && game.phase === 'read') return <Reading table={table} />;
       return <section className="dr-screen dr-gather">
         <div className="dr-caption">
-          <div className="dr-stamp"><Film />{game.phase === 'gather' ? '收幕 · 全员集合' : '幽灵观战 · 等待开场'}</div>
+          <div className="dr-stamp"><Film />{game.phase === 'gather' ? '收幕 · 全员集合' + (game.options.stageTalk ? ' · 自由开麦' : '') : '幽灵观战 · 等待开场'}</div>
           <p>{game.me.drama?.gathering ?? '玩家正在阅读私人剧本。第一幕演出后，你可以自由穿行，接入语音后能听到同场景的对话。'}</p>
           <Timer until={game.until} /><Curtain table={table} />
         </div>

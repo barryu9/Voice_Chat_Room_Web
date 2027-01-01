@@ -207,6 +207,137 @@ test('the public evidence path survives withheld props, hidden roles and loss of
   }
 });
 
+test('only the first player of an empty table can bring compatible house rules', () => {
+  for (const kind of ['moon','harbor',book.id,inn.id]) {
+    const table = engine.createTable(kind,12);
+    const options = structuredClone(table.options);
+    const clock = getPack(kind).schema(table.capacity).clocks[0];
+    options.clocks[clock.key] = clock.min === options.clocks[clock.key] ? clock.max : clock.min;
+    const host = { userId:'host', nickname:'房主' };
+    const defaults = structuredClone(table.options);
+    for (const bad of [{ kind:'other', options }, { kind, options:{...options, size:99} },
+      { kind, options:{...options, clocks:null} }]) {
+      const fresh = engine.createTable(kind,12);
+      engine.enter(fresh,host,undefined,bad);
+      assert.deepEqual(fresh.options,defaults);
+    }
+    const first = engine.enter(table,host,undefined,{ kind, options });
+    assert.deepEqual(table.options,options);
+    engine.enter(table,{userId:'second',nickname:'来客'},undefined,{ kind, options:defaults });
+    engine.enter(table,host,first,{ kind, options:defaults });
+    assert.deepEqual(table.options,options);
+  }
+});
+
+test('stage and reading permissions are independent, without granting line control or ghost speech', () => {
+  for (const stageTalk of [false,true]) for (const readTalk of [false,true]) {
+    const { g, act, due, watch, vote, identity, wait, time, context } = setup();
+    assert.throws(() => act(1,'configure',{ options:{...g.options,stageTalk:'yes'} }));
+    assert.throws(() => act(1,'configure',{ options:{...g.options,readTalk:1} }));
+    act(1,'configure',{ options:{...g.options,stageTalk,readTalk} });
+    for (const s of g.seats) act(s.no,'ready',{ready:true});
+    due('opening');
+    watch(-1);
+    const first = routesFor(g).get('u1')?.boundary;
+    while (g.phase === 'opening') {
+      const routes = routesFor(g);
+      assert.equal(routes.size,stageTalk ? 4 : g.speaker ? 1 : 0);
+      for (const [id, route] of routes) {
+        assert.notEqual(id,'u-1');
+        assert.ok(route.audience.has('u-1'));
+      }
+      if (stageTalk) assert.equal(routes.get('u1').boundary, first);
+      if (g.speaker) {
+        assert.throws(() => act(g.speaker % 4 + 1,'finishLine'));
+        act(g.speaker,'finishLine');
+      } else {
+        wait(g.until-time());
+        engine.tick(g,time(),context);
+      }
+    }
+    assert.equal(g.phase,'read');
+    assert.equal(routesFor(g).size,readTalk ? 4 : 0);
+    assert.equal(routesFor(g).has('u-1'),false);
+    for (const s of g.seats) act(s.no,'seen');
+    assert.equal(routesFor(g).size,stageTalk ? 4 : g.speaker ? 1 : 0);
+    if (stageTalk) assert.notEqual(routesFor(g).get('u1').boundary,first);
+    due('explore');
+    due('explore'); // assembly countdown still uses separate scene channels
+    assert.equal(routesFor(g).get('u1').mode,'scene');
+    due('gather');
+    assert.equal(routesFor(g).size,stageTalk ? 4 : 0);
+    due('discuss');
+    due('ballot');
+    const out = identity('press');
+    vote(out);
+    due('scene');
+    assert.equal(routesFor(g).size,stageTalk ? 3 : g.speaker ? 1 : 0);
+    assert.ok(!routesFor(g).has('u'+out));
+  }
+});
+
+test('every clue, empty unique site and private action has a distinct private return visit', () => {
+  const { memories, absent, privateVisits } = backend('./src/games/mystery/revisits');
+  const seen = new Set();
+  for (const script of [book,inn]) {
+    const publicView = JSON.stringify(getPack(script.id).schema(script.max));
+    function verify(text,key) {
+      assert.ok(text?.length > 8,key);
+      assert.ok(!publicView.includes(text) && !seen.has(text),key);
+      seen.add(text);
+    }
+    for (const c of script.acts.flatMap(a => a.clues)) {
+      verify(memories[c.id],c.id);
+      if (c.unique) verify(absent[c.id],c.id);
+    }
+    for (const c of script.cast) for (const at of [c.task[0],c.required?.[0],c.power?.at]) {
+      if (at) verify(privateVisits[at],at);
+    }
+  }
+  const { start, view, act, inspect, reveal, identity } = setup();
+  start();
+  const owner = identity('projection');
+  const target = reveal(owner,'screen');
+  act(owner,'personal',target);
+  act(owner,'leaveSite',target);
+  inspect(owner);
+  assert.equal(view(owner).me.drama.detail.open,true);
+  assert.equal(view(owner).me.drama.detail.revisit,privateVisits.screen);
+});
+
+test('finds leave traces immediately, only a reversible restoration signals nearby players', () => {
+  const { start, view, act, visit, reveal, watch, g, inspect } = setup();
+  start();
+  watch(-1);
+  visit(3,'projector');
+  const target = reveal(1,'clock');
+  act(1,'take',target);
+  const me = i => view(i).me.drama;
+  assert.equal(g.data.traces.watch,true);
+  assert.ok(me(1).detail.revisit);
+  assert.ok(me(2).activities.every(a => !a.emphasis));
+  const request = {...target,serial:me(1).receipt.serial,leaveOpen:false};
+  act(1,'arrange',request);
+  assert.equal(g.data.traces.watch,false);
+  assert.equal(me(2).activities[0].emphasis,true);
+  assert.doesNotMatch(me(2).activities[0].text,/恢复|线索|背包|腕表/);
+  assert.deepEqual(me(3).activities,[]);
+  assert.deepEqual(me(-1).activities,[]);
+  act(1,'leaveSite',target);
+  inspect(1);
+  assert.ok(me(1).detail.revisit);
+  assert.throws(() => act(1,'arrange',request));
+  const other = setup(4,false,inn);
+  other.start();
+  const well = other.reveal(1,'well');
+  other.act(1,'take',well);
+  const { receipt } = other.view(1).me.drama;
+  assert.equal(receipt.arrange,false);
+  assert.ok(receipt.irreversible);
+  assert.throws(() => other.act(1,'arrange',{...well,serial:receipt.serial,leaveOpen:false}));
+  assert.equal(other.g.data.traces.hook,true);
+});
+
 test('rainy night admits 4–6, fixes the cast and keeps the case solution off the public information', () => {
   assert.throws(() => engine.createTable(book.id, 3));
   const safe = JSON.stringify(schema);
@@ -290,12 +421,12 @@ test('exclusive activity discloses gestures to peers but private finds and memor
   assert.throws(() => act(friend, 'personal', other));
   act(friend, 'take', other);
   assert.ok(!JSON.stringify(view(owner)).includes('停在 21:10 的表'));
-  assert.deepEqual(drama(-1).scenery,[]);
+  assert.deepEqual(drama(-1).scenery,[{at:'clock',round:1}]);
   act(friend,'leaveSite',other);
   inspect(owner);
   assert.equal(drama(-1).evidence.length,0);
   assert.ok(!JSON.stringify(view(-1)).includes('停在 21:10 的表'));
-  act(owner,'uncover',here);
+  assert.equal(drama(owner).detail.exposed,true);
   assert.equal(drama(owner).detail.spent,false);
   assert.equal(personal().done, false);
   act(owner,'take',here);

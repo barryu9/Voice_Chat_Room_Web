@@ -6,6 +6,7 @@ const activity = require('./activity');
 const extension = require('./extension');
 const casting = require('./casting');
 const relations = require('./relations');
+const { revisit } = require('./revisits');
 const { inventory } = require('./inventory');
 
 const standardClocks = [
@@ -74,12 +75,13 @@ function createMystery(book) {
 
   function configure(input, cap) {
     const size = integer(input?.size, min, Math.min(cap, max), '人数');
-    for (const flag of ['hideChecked','puzzleHelp']) check(input[flag] === undefined || typeof input[flag] === 'boolean');
+    for (const flag of ['hideChecked','puzzleHelp','stageTalk','readTalk']) check(input[flag] === undefined || typeof input[flag] === 'boolean');
     check(input.edition === edition, '剧本版本已更新，请重新配局');
     check(typeof input.interim === 'boolean', '幕间投票设置无效');
     const timers = {};
     for (const c of clocks) timers[c.key] = integer(input.clocks?.[c.key], c.min, c.max, c.title);
-    return { size, edition, hideChecked:!!input.hideChecked, puzzleHelp:input.puzzleHelp ?? true, interim: !!votes.length && input.interim, clocks: timers, roles: cast.slice(0, size).map(occupations) };
+    return { size, edition, hideChecked:!!input.hideChecked, puzzleHelp:input.puzzleHelp ?? true,
+      stageTalk:!!input.stageTalk, readTalk:!!input.readTalk, interim: !!votes.length && input.interim, clocks: timers, roles: cast.slice(0, size).map(occupations) };
   }
   const defaults = size => configure({ size, edition, interim: true,
     clocks: Object.fromEntries(clocks.map(c => [c.key, c.seconds])) }, max);
@@ -287,7 +289,9 @@ function createMystery(book) {
         const mine = current && bag.owned(g,seat,current.id);
         const spent = !mine && !next && !!current;
         const quiet = !current && !personal && !mandatory && profile.power?.at !== place.id;
-        seat.detail = { at:place.id, step:here.step, open:!!(mine || spent || quiet || exposed(g,next) || (next && seat.challenge === next.id)), spent, quiet };
+        const recalled = !current && seat.notes?.some(n => n.at === place.id);
+        const open = !!(mine || spent || quiet || recalled || exposed(g,next) || (next && seat.challenge === next.id));
+        seat.detail = { at:place.id, step:here.step, open, spent, quiet };
         if (spent && !seat.emptySites?.includes(place.id)) (seat.emptySites ??= []).push(place.id);
       }
       return;
@@ -347,8 +351,8 @@ function createMystery(book) {
     delete seat.challenge;
     g.data.evidence.push({ round:g.round, id:next.id, by:seat.no, owner:seat.no });
     bag.notify(seat,next.id);
-    // Default to putting things back. Only an explicit choice leaves an open site.
-    (g.data.traces ??= {})[next.id] = !!next.unique;
+    // Commit the physical change with the find, even if the dialog is dismissed or the finder drops out.
+    (g.data.traces ??= {})[next.id] = true;
     (g.data.lastFind ??= {})[next.id] = seat.no;
   }
   function play(g, seat, cmd, now, context) {
@@ -418,8 +422,13 @@ function createMystery(book) {
     });
     return { id: g.id, epoch: g.epoch, map, serial: g.data.serial, figures };
   }
+  function openStage(g) {
+    return !!g.options.stageTalk && ['opening','scene','gather'].includes(g.phase);
+  }
   function audio(g) {
-    if (g.phase === 'discuss') return [voiceGroup('public', living(g), everyone(g))];
+    // A reader's line expires independently of the shared audio session.
+    if (openStage(g)) return [{ ...voiceGroup('public',living(g),everyone(g)), continuity:g.phase + '-' + g.round }];
+    if (g.phase === 'discuss' || (g.phase === 'read' && g.options.readTalk)) return [voiceGroup('public', living(g), everyone(g))];
     if (g.phase !== 'explore') return [];
     return maps.map(m => {
       const audience = everyone(g).filter(s => where(g, s).map === m.id);
@@ -435,7 +444,8 @@ function createMystery(book) {
     const power = profile?.power;
     const puzzle = g.phase === 'explore' && seat.detail && seat.challenge && clue(seat.challenge);
     const detail = g.phase === 'explore' && seat.detail;
-    const focused = detail && !detail.spent && chapter.clues.find(c => c.at === detail.at && !bag.owned(g,seat,c.id));
+    const current = detail && chapter.clues.find(c => c.at === detail.at);
+    const focused = current && !detail.spent && !bag.owned(g,seat,current.id) ? current : undefined;
     const hint = detail?.open ? missing(g,seat,focused) : undefined;
     function task(data, done, mandatory) {
       const spot = site(data[0]);
@@ -468,7 +478,7 @@ function createMystery(book) {
           power: power && { at: power.at, name: power.name, place: mapOf(site(power.at).map).title + ' · ' + site(power.at).name,
             text: power.text, reward: seat.powerUsed ? power.reward : undefined } } : undefined,
         detail: detail ? { at: detail.at, step: detail.step, open: detail.open,
-          quiet:detail.quiet, spent:detail.spent, needs:hint, exposed:!!(focused?.readOpen && exposed(g,focused)), lock:!!focused?.puzzle && !hint } : undefined,
+          revisit:revisit(seat,current,inventory.evidence), quiet:detail.quiet, spent:detail.spent, needs:hint, exposed:!!(focused?.readOpen && exposed(g,focused)), lock:!!focused?.puzzle && !hint } : undefined,
         challenge: puzzle && !hint ? { id: puzzle.id, at: puzzle.at, question: puzzle.puzzle.question,
           digits: puzzle.puzzle.answer.length, mistakes: seat.mistakes,
           materials: [].concat(puzzle.needs || []),
@@ -488,7 +498,7 @@ function createMystery(book) {
 
   return { id, title, min, max, defaults, configure, schema, objectives, deal, opening, advance, play, audio,
     project, motion, move, passage, arrive, watchLimit: 6, skills: sides.map(side => ({ side })),
-    endPerformance, lobby:casting.lobby, pendingSwap:casting.pending, resetLobby:casting.reset,
+    endPerformance, openStage, lobby:casting.lobby, pendingSwap:casting.pending, resetLobby:casting.reset,
     restore(g) { bag.restore(g); g.seats.forEach(activity.clear); },
     disconnect(g,no) {
       casting.release(g,no);

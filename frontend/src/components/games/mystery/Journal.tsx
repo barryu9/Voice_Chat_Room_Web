@@ -1,3 +1,4 @@
+import { showToast } from '../../common/Toast';
 import { useState } from 'react';
 import { BookOpen, Check, Clock, FileKey, Film, MapPin, Notebook, ShieldQuestion, Sparkles, Ticket } from 'lucide-react';
 import type { GameOptions } from '../../../types/game';
@@ -9,9 +10,10 @@ import { DialogBox, Emblem } from '../shared/Primitives';
 type Props = { table: TableController };
 export function CaseRules({ table }: Props) {
   const { game, open, busy, send } = table;
-  const [value, change] = useState<GameOptions>(game.options);
+  const [draft, change] = useState<GameOptions>();
   const [error, warn] = useState('');
   const editable = game.owner === game.me.no && game.phase === 'lobby';
+  const value = editable && draft ? draft : game.options;
   const count = game.seats.filter(s => !s.bot).length;
   const close = () => open(null);
   const schema = game.schema;
@@ -23,7 +25,10 @@ export function CaseRules({ table }: Props) {
     const invalid = schema?.clocks.find(c => !Number.isInteger(value.clocks[c.key]) ||
       value.clocks[c.key] < c.min || value.clocks[c.key] > c.max);
     if (invalid) return warn(invalid.title + '需设为 ' + invalid.min + ' 至 ' + invalid.max + ' 秒');
-    if (await send({ action: 'configure', options: value })) close();
+    if (await send({ action: 'configure', options: value })) {
+      showToast('房规已应用，本机下次开同一剧本时沿用', 'success');
+      close();
+    }
   }
   return <DialogBox title="本桌房规" close={close} variant="dr-rules">
     <h3><Film />{schema.script.title} · {game.kind === 'inn' ? '进阶本' : '新手本'}</h3>
@@ -39,6 +44,11 @@ export function CaseRules({ table }: Props) {
         秒
       </label>)}
       <p>探索和讨论可申请加时 3 分钟，存活玩家过半同意即可。全桌每 2 分钟可发起一次。</p>
+      <label>剧情演出与集合过场自由开麦<input type="checkbox" checked={!!value.stageTalk}
+        onChange={e => change({...value,stageTalk:e.target.checked})} /></label>
+      <label>读本期间自由开麦<input type="checkbox" checked={!!value.readTalk}
+        onChange={e => change({...value,readTalk:e.target.checked})} /></label>
+      <p>演出包括开幕、每幕剧情和集合过场。开启后，存活玩家可自由交谈，台词仍由朗读者推进。幽灵和出局者仅旁听。</p>
       <label>隐藏调查完成标记<input type="checkbox" checked={!!value.hideChecked}
         onChange={e => change({...value,hideChecked:e.target.checked})} /></label>
       {game.kind === 'inn' && <label>答错三次可查看解法<input type="checkbox" checked={value.puzzleHelp !== false}
@@ -47,9 +57,15 @@ export function CaseRules({ table }: Props) {
         onChange={e => change({ ...value, interim: e.target.checked })} /></label> : <p>本剧本只在最后一幕投票。</p>}
     </fieldset>
     {editable ? <>
-      <p>未选角色的玩家随机分配。修改房规会取消换角请求、练习席和准备状态。</p>
+      <p>本机分剧本记忆房规。修改会取消换角请求、练习席和准备状态。</p>
       {error && <p role="alert">{error}</p>}
-      <button className="gt-btn gt-primary" disabled={busy} onClick={save}>应用房规</button>
+      <div className="gt-actions">
+        <button className="gt-btn" disabled={busy} onClick={() => {
+          change(schema.presets.find(p => p.size === value.size)!);
+          warn('');
+        }}>恢复推荐</button>
+        <button className="gt-btn gt-primary" disabled={busy} onClick={save}>应用房规</button>
+      </div>
     </> : <p>开局前由桌主设置，最后一幕一定会投票。</p>}
   </DialogBox>;
 }

@@ -36,6 +36,8 @@ export interface GameOptions {
   interim?: boolean;
   hideChecked?: boolean;
   puzzleHelp?: boolean;
+  stageTalk?: boolean;
+  readTalk?: boolean;
   size: number;
   roles: Role[];
   clocks: Record<string, number>;
@@ -119,7 +121,7 @@ export type GameAction =
   | { action:'replySwap'; token:string; accept:boolean }
   | { action:'arrange'; at:string; step:number; serial:number; leaveOpen:boolean }
   | { action: 'inspect' | 'passage'; step: number }
-  | { action:'gesture'; at:string; step:number; gesture:'lens'|'tool'|'reread'|'dial'|'book'|'adjust'|'tryLock'|'putAway'|'stow'|number }
+  | { action:'gesture'; at:string; step:number; gesture:'lens'|'tool'|'reread'|'dial'|'book'|'adjust'|'tryLock'|'putAway'|'stow' }
   | { action: 'leaveSite' | 'uncover' | 'take' | 'personal' | 'power'; at: string; step: number }
   | { action: 'solve'; at: string; step: number; clue: string; answer: string }
   | { action: 'offer'; clue: string; target: number }

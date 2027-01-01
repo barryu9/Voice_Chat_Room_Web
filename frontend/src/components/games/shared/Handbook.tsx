@@ -14,7 +14,7 @@ const sections = [
   { id: 'story', title: '故事', Icon: BookText },
   { id: 'wiki', title: 'Wiki', Icon: Search },
 ] as const;
-type Section = typeof sections[number]['id'];
+export type Section = typeof sections[number]['id'];
 
 const essentials: Chapter[] = [
   ['换座、开局与练习', '点击空席后确认换座。配局前确认真人都入座，再补齐练习席。练习席会按规则自动行动或弃权，不会语音发言。仅剩一名真人且其他全是练习席时，可以不用麦克风，也能快进每个阶段。'],
@@ -84,8 +84,8 @@ function Wiki({ table }: { table: TableController }) {
   </section>;
 }
 
-export function Handbook({ table, visible }: { table: TableController; visible: boolean }) {
-  const [section, setSection] = useState<Section>('play');
+export function Handbook({ table, visible, initial = 'play' }: { table: TableController; visible: boolean; initial?: Section }) {
+  const [section, setSection] = useState<Section>(initial);
   const scroll = useRef<HTMLDivElement>(null);
   const { game, status, spec, handbook } = table;
   const book = spec.manual;

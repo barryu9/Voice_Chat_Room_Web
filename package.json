@@ -18,6 +18,7 @@
     "test:tabletop": "node tests/tabletop.browser.mjs && node tests/tabletop-voice.browser.mjs 6",
     "test:tabletop:full": "node tests/tabletop-voice.browser.mjs 12",
     "test:mystery": "node tests/mystery.browser.mjs",
+    "test:mystery:layout": "node tests/mystery-layout.browser.mjs",
     "test:inn": "node tests/inn.browser.mjs",
     "test:illustrations": "node tests/illustrations.browser.mjs",
     "test:room": "node tests/room-features.browser.mjs",

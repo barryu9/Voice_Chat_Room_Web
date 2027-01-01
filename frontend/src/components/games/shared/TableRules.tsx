@@ -125,7 +125,7 @@ function RulesForm({ table, schema }: { table: TableController; schema: GameSche
         </>}
       </div>
       <p className="gt-sub">{spec.options(options)}</p>
-      {editable && <p className="gt-hint">切换人数会载入推荐配置。应用房规会移除练习席，并取消全桌准备。</p>}
+      {editable && <p className="gt-hint">切换人数会载入推荐配置。应用后本机按玩法记忆房规，并移除练习席、取消准备。</p>}
       <div className="gt-deck">
         {options.roles.map((role, i) => {
           const skill = schema.skills.find(s => s.id === role.skill)!;

@@ -3,8 +3,8 @@
   background: #030b1eba; backdrop-filter: blur(6px); padding: 10px;
 }
 .gt .gt-box {
-  width: min(460px, 96vw);
-  max-height: calc(100dvh - 28px);
+  width: min(460px, 96dvmax);
+  max-height: calc(100dvmin - 28px);
   overflow: auto;
   overscroll-behavior: contain;
   color: var(--paper);
@@ -26,17 +26,17 @@
 .gt .gt-box p { line-height: 1.7; }
 .gt .gt-box .gt-actions { margin-top: 20px; }
 .gt .gt-box .gt-row { flex-wrap: wrap; gap: 6px; }
-.gt .gt-members { width: min(1080px,96vw); }
-.gt .gt-role-card { text-align: center; width: min(390px,95vw); }
+.gt .gt-members { width: min(1080px,96dvmax); }
+.gt .gt-role-card { text-align: center; width: min(390px,95dvmax); }
 .gt .gt-role-card .gt-role-art { position: relative; padding: 4px; background: radial-gradient(circle,#ecc17822,transparent 62%); }
-.gt .gt-role-card .gt-emblem { width: clamp(90px,19dvh,170px); filter: drop-shadow(0 5px 14px #0006); border-radius: 13px; }
+.gt .gt-role-card .gt-emblem { width: clamp(90px,19dvmin,170px); filter: drop-shadow(0 5px 14px #0006); border-radius: 13px; }
 .gt .gt-role-card h3 { font: 800 31px var(--display); color: var(--gold); letter-spacing: .1em; }
 .gt .gt-allegiance { font-size: 14px; color: var(--dim); margin: 6px 0 16px; }
 .gt .gt-role-card p { font-size: 14px; }
 .gt .gt-role-card p + p { margin-top: 6px; }
 .gt .gt-private-notes { background: #0002; border: 1px solid var(--line); padding: 12px; margin-top: 12px; text-align: left; border-radius: 8px; }
 .gt .gt-private-notes h4, .gt .gt-options h3 { display: flex; align-items: center; gap: 6px; color: var(--gold); }
-.gt .gt-record { width: min(660px,95vw); }
+.gt .gt-record { width: min(660px,95dvmax); }
 .gt .gt-roll { display: grid; grid-template-columns: repeat(auto-fit,minmax(160px,1fr)); gap: 7px; margin: 15px 0; }
 .gt .gt-roll > div { display: flex; align-items: center; border: 1px solid var(--line); border-radius: 8px; gap: 8px; padding: 7px; font-size: 13px; }
 .gt .gt-roll small { color: var(--dim); display: block; margin-top: 3px; }
@@ -64,7 +64,7 @@ main.gt :is(.gt-options,.gt-mark-box,.gt-book) :is(input[type="text"],input[type
 main.gt .gt-options select option { background: var(--base) !important; color: var(--paper) !important; }
 .gt .gt-mark-box label { font-size: 13px; color: var(--dim); }
 .gt .gt-mark-box input[type="text"] { width: 100%; margin-top: 5px; }
-.gt .gt-options { width: min(695px,96vw); display: flex; flex-direction: column; overflow: hidden; }
+.gt .gt-options { width: min(695px,96dvmax); display: flex; flex-direction: column; overflow: hidden; }
 .gt .gt-options .gt-box-heading { margin-bottom: 12px; }
 .gt .gt-rules-body { min-height: 0; overflow: auto; padding: 5px 8px; scrollbar-width: thin; }
 .gt .gt-options .gt-sub { margin: 10px 0 4px; }
@@ -92,15 +92,15 @@ main.gt .gt-options select option { background: var(--base) !important; color: v
   margin-top: 10px; padding-top: 12px; border-top: 1px solid var(--line); display: flex;
   align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; color: var(--gold);
 }
-@media (max-height: 550px) and (orientation: landscape) {
-  .gt .gt-box { padding: 12px 16px; max-height: calc(100dvh - 16px); }
+@container game (max-height: 550px) {
+  .gt .gt-box { padding: 12px 16px; max-height: calc(100dvmin - 20px); }
   .gt .gt-box-heading { margin-bottom: 8px; padding-bottom: 6px; }
-  .gt .gt-role-card { width: min(570px,94vw); }
+  .gt .gt-role-card { width: min(570px,94dvmax); }
   .gt .gt-role-card .gt-role-art { float: left; margin: 0 12px 8px 0; }
   .gt .gt-role-card h3 { font-size: 23px; }
   .gt .gt-allegiance { margin: 3px 0 6px; }
   .gt .gt-box .gt-actions { margin-top: 10px; }
-  .gt .gt-mark-box { width: min(660px,94vw); }
+  .gt .gt-mark-box { width: min(660px,94dvmax); }
   .gt .gt-tag-choices { display: flex; flex-wrap: wrap; margin: 8px 0; }
   .gt .gt-tag-choices button { flex: 1; padding: 6px; min-width: 68px; }
   .gt .gt-tag-choices svg { height: 34px; }

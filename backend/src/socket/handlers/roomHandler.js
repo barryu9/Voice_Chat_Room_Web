@@ -50,7 +50,7 @@ function handleRoomEvents(socket, io) {
     if (typeof cb === 'function') cb(rooms);
   });
 
-  onRequest(socket, EVENTS.CLIENT.ROOM_JOIN, async ({ roomId, password, invite, tableVersion, seatKey, watch }) => {
+  onRequest(socket, EVENTS.CLIENT.ROOM_JOIN, async ({ roomId, password, invite, tableVersion, seatKey, watch, preferredRules }) => {
     const joining = ++joinVersion;
     const conn = getConnection(socket.id);
     if (!conn) return;
@@ -129,7 +129,7 @@ function handleRoomEvents(socket, io) {
     if (room.table) {
       if (tableVersion !== 1 || !conn.gameKinds.includes(ch.gameKind)) return fail('此桌需要新版客户端，请刷新页面');
       try {
-        await room.table.join(conn, seatKey, attach, watch === true);
+        await room.table.join(conn, seatKey, attach, watch === true, preferredRules);
       } catch (error) {
         if (joined && conn.currentRoom === roomId) leaveCurrentRoom(socket, io);
         if (error instanceof GameError) return fail(error.message);

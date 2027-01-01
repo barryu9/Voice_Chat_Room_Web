@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useGameStore } from '../../../stores/gameStore';
 import { useUserStore } from '../../../stores/userStore';
 import { useMediaStore } from '../../../stores/mediaStore';
@@ -121,9 +121,20 @@ function useKeys(table: TableController, cancel: () => void) {
   }, []);
 }
 
+const handheld = window.matchMedia('(orientation: portrait), (max-width: 1100px) and (pointer: coarse), (max-width: 1100px) and (max-height: 540px)');
+function watchLayout(change: () => void) {
+  handheld.addEventListener('change', change);
+  return () => handheld.removeEventListener('change', change);
+}
+
 export function useTable({ game, voice, onShare }: RoomProps, spec: GameSpec) {
   const online = useUserStore(s => s.connectionState === 'connected');
+  const compact = useSyncExternalStore(watchLayout, () => handheld.matches);
+  const mobile = !!game.schema?.script && compact;
   const [dialog, open] = useState<Dialog | null>(null);
+  useEffect(() => {
+    open(prev => prev && ['menu','bag','roster','investigation'].includes(prev) ? null : prev);
+  }, [mobile,game.phase]);
   const [reading, setReading] = useState(false);
   const [markSeat, setMarkSeat] = useState(0);
   const { marks, write } = useMarks(game);
@@ -175,7 +186,7 @@ export function useTable({ game, voice, onShare }: RoomProps, spec: GameSpec) {
     else setReading(false);
   }
   const table: TableController = {
-    game, spec, voice, status, guide, busy, selected, mode, marks, open, send, select, confirm, mark,
+    game, spec, voice, status, guide, busy, selected, mode, marks, open, send, select, confirm, mark, mobile, dialog,
     share: onShare, handbook: () => setReading(v => !v),
   };
   useKeys(table, cancel);

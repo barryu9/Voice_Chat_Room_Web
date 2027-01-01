@@ -9,7 +9,7 @@
 .dr-caption:has(.dr-reader-prompt[data-mine="true"]) { border-color:var(--gold); }
 .dr-screen .dr-caption[data-reading-line="true"] p { min-height:0; line-height:1.55; }
 .dr-screen .dr-caption[data-reading-line="true"] .dr-film { margin-top:1.8cqh; }
-@media (max-height:550px),(max-width:800px) {
+@container game (max-height:550px) or (max-width:800px) {
   .dr-reader-prompt { font-size:12px; gap:6px; flex-wrap:wrap; }
   .dr-reader-prompt .gt-btn { min-height:28px; padding:4px 8px; font-size:12px; }
   .dr-reader-prompt .gt-btn svg { width:13px; height:13px; }

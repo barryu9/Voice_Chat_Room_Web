@@ -35,31 +35,31 @@
 .dr-debate .dr-extend :is(.dr-time-vote,.dr-time-result) {
   top:auto; bottom:calc(100% + 8px); left:50%; transform:translateX(-50%);
 }
-@media (max-width:1160px) {
+@container game (max-width:1160px) {
   .dr-room-head:has(.dr-time-vote) > span { display:none; }
   .dr-room-head .dr-extend .dr-time-vote { display:block; }
   .dr-room-head .dr-time-vote button { min-height:22px; padding:2px 6px; }
 }
-@media (max-width:720px) {
+@container game (max-width:720px) {
   .dr-room-head:has(.dr-time-vote) > .dr-visible { display:none; }
   .dr-room-head:has(.dr-time-vote) h2 { white-space:nowrap; font-size:13px; }
   .dr-room-head .dr-time-vote button { gap:1px; }
   .dr-room-head .dr-extend .dr-time-vote > div { gap:5px; }
   .dr-room-head .dr-extend .dr-time-vote { font-size:11px; }
   .dr-room-head .dr-time-vote button svg { display:none; }
-  .dr-stream .dr-line { max-width:51vw; }
+  .dr-stream .dr-line { max-width:51dvmax; }
 }
-@media (max-width:1150px) {
+@container game (max-width:1150px) {
   .dr-closeup .dr-close-tools .dr-time-button b, .dr-closeup .dr-close-tools .dr-time-button time { display:none; }
   .dr-closeup > header h2 { left:35%; }
 }
-@media (max-width:850px), (max-height:480px) {
+@container game (max-width:850px) or (max-height:480px) {
   .dr-time-button b, .dr-time-button time, .dr-closeup > header h2::before, .dr-closeup > header h2::after { display:none; }
   .dr-extend .dr-time-button { min-height:24px; padding:3px 6px; }
   .dr-closeup > header h2 { left:29%; }
   .dr-time-vote,.dr-time-result { font-size:12px; padding:7px; }
 }
-@media (max-width:640px) {
+@container game (max-width:640px) {
   .dr-closeup > header:has(.dr-extend) h2 { font-size:12px; letter-spacing:0; max-width:28%; overflow:hidden; }
   .dr-room-head:has(.dr-extend) > span { display:none; }
 }

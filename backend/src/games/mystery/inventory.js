@@ -110,7 +110,8 @@ function inventory(book, clue, roleOf) {
   function project(g,s) {
     const evidence = contents(g,s);
     const receipt = g.phase === 'explore' && evidence.some(e => e.id === s.receipt?.id) ?
-      { ...s.receipt, arrange:canArrange(g,s) } : undefined;
+      { ...s.receipt, arrange:canArrange(g,s),
+        irreversible: !s.receipt.from && !s.notes?.some(n=>n.id===s.receipt.id) ? clue(s.receipt.id)?.irreversible : undefined } : undefined;
     const pending = g.phase === 'explore' && current(g,s.no);
     const offer = pending ? { token:pending.token, from:pending.from, to:pending.to, until:pending.until,
       shared:!clue(pending.id).unique,
@@ -129,7 +130,7 @@ function inventory(book, clue, roleOf) {
   function canArrange(g,s) {
     const receipt = s.receipt;
     return !!(receipt && !receipt.from && s.detail && s.detail.at === clue(receipt.id)?.at &&
-      g.data.lastFind?.[receipt.id] === s.no && owned(g,s,receipt.id)?.round === g.round && !clue(receipt.id).unique);
+      g.data.lastFind?.[receipt.id] === s.no && owned(g,s,receipt.id)?.round === g.round && !clue(receipt.id).unique && !clue(receipt.id).irreversible);
   }
   function arrange(g,s,cmd) {
     check(canArrange(g,s) && s.receipt.serial === cmd.serial && typeof cmd.leaveOpen === 'boolean',

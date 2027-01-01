@@ -43,13 +43,13 @@ async function reconcileConsumer(room, info) {
 function routesFor(game) {
   const routes = new Map();
   const ids = new Map(game.seats.concat(game.ghosts || []).filter(s => !s.bot).map(s => [s.no, s.userId]));
-  for (const { mode, send, receive, space } of audioGroups(game)) {
+  for (const { mode, send, receive, space, continuity } of audioGroups(game)) {
     const audience = new Set(receive.map(n => ids.get(n)).filter(Boolean));
     for (const n of send) {
       const id = ids.get(n);
       if (!id) continue;
       const groupKey = mode === 'pair' || mode === 'team' ? [...audience].sort().join(',') : '';
-      const boundary = [game.id, game.epoch, mode, space || '', groupKey].join('/');
+      const boundary = [game.id, continuity ?? game.epoch, mode, space || '', groupKey].join('/');
       routes.set(id, { boundary, audience, mode });
     }
   }

@@ -1,0 +1,108 @@
+/* The small-screen layout uses the table's logical width, also in a locked portrait webview. */
+.gt[data-mobile="true"] { --touch:clamp(36px, 10dvmin, 44px); }
+.gt[data-mobile="true"] :is(.gt-header,.gt-footer) { padding:4px 10px; }
+.gt[data-mobile="true"] :is(.gt-tool,.gt-audio button) { min-height:var(--touch); }
+.gt[data-mobile="true"] .gt-local { gap:5px; }
+.gt[data-mobile="true"] :is(.dr-menu-button,.dr-view-mode,.dr-call) {
+  display:flex; gap:5px; align-items:center; justify-content:center; border-radius:8px; padding:0 10px;
+  min-height:var(--touch); border:1px solid var(--rim); color:var(--gold); background:#ffdc9612;
+  font-size:14px; font-weight:650; white-space:nowrap;
+}
+/* Keep the actual scene in its original proportions inside a wide, pannable viewport. */
+.gt[data-mobile="true"] .dr-frame {
+  width:100%; height:100%; aspect-ratio:auto; touch-action:none; background:#0b1119cc;
+  -webkit-touch-callout:none;
+}
+.gt[data-mobile="true"] .dr-camera[data-adjusted="true"] { transition:none; }
+.gt[data-mobile="true"] .dr-camera { animation:none; }
+.gt[data-mobile="true"] .dr-closeup .dr-zoom { display:flex; align-items:center; gap:1px; }
+.dr-zoom button {
+  display:grid; place-items:center; background:#ecc78615; color:var(--accent);
+  width:var(--touch); height:var(--touch); border-radius:6px; touch-action:manipulation;
+}
+.dr-zoom button:disabled { opacity:.45; }
+.dr-zoom button svg { width:18px; height:18px; }
+.gt[data-mobile="true"] .dr-closeup > header { padding-block:3px; min-height:calc(var(--touch) + 6px); }
+.gt[data-mobile="true"] .dr-closeup .dr-close-tools { gap:6px; }
+.gt[data-mobile="true"] .dr-closeup :is(.gt-tool,.dr-hint-toggle,.dr-back,.dr-time-button,.dr-detail-options button) {
+  min-height:var(--touch); min-width:var(--touch);
+}
+.gt[data-mobile="true"] .dr-closeup h2 { position:static; transform:none; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.gt[data-mobile="true"] .dr-closeup h2::before, .gt[data-mobile="true"] .dr-closeup h2::after,
+.gt[data-mobile="true"] .dr-closeup kbd { display:none; }
+.gt[data-mobile="true"] .dr-voice>div { max-height:23dvmin; }
+.gt[data-mobile="true"] .dr-voice p { font:14px/1.5 var(--font); letter-spacing:0; }
+.gt[data-mobile="true"] .dr-voice h3 { font-size:13px; }
+.dr-pan-help {
+  position:absolute; bottom:8px; left:12px; background:#101b29bb; color:#fff3d0; font-size:13px;
+  pointer-events:none; padding:5px 10px; border-radius:7px;
+}
+@container game (max-width:710px) {
+  .gt[data-mobile="true"] .dr-closeup .dr-close-tools { gap:3px; }
+  .gt[data-mobile="true"] .dr-closeup > header { gap:4px; padding-inline:5px; }
+  .gt[data-mobile="true"] .dr-closeup .dr-time-button b { display:none; }
+  .gt[data-mobile="true"] .dr-closeup .dr-detail-options { max-width:31%; }
+}
+
+.gt[data-mobile="true"] :is(.dr-menu-button,.dr-view-mode,.dr-call) svg { width:18px; height:18px; }
+.gt[data-mobile="true"] .dr-call { background:var(--gold); color:var(--ink); }
+.gt .gt-box.dr-menu { width:min(640px,96dvmax); padding:10px 16px 16px; }
+.dr-menu nav { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:7px; }
+.dr-menu nav button {
+  min-height:clamp(48px,16dvmin,84px); display:flex; align-items:center; justify-content:center;
+  flex-direction:column; gap:4px; border-radius:9px; font-size:14px; font-weight:600;
+  background:linear-gradient(145deg,#fff1,#fff0); border:1px solid var(--line);
+}
+.dr-menu nav button svg { color:var(--gold); width:21px; height:21px; }
+.dr-menu nav button:active { border-color:var(--gold); }
+.gt[data-mobile="true"] .gt-book:not([hidden]) { width:min(65dvmax,590px); }
+.gt[data-mobile="true"] .gt-book nav button { min-height:38px; }
+.gt[data-mobile="true"] :is(.gt-pages p,.dr-pages p,.dr-dossier p,.dr-rules p) { font-size:15px; line-height:1.7; }
+.gt[data-mobile="true"] .dr-rules label { min-height:44px; }
+.gt[data-mobile="true"] .dr-rules input[type="checkbox"] { width:20px; height:20px; accent-color:var(--gold); }
+.gt[data-mobile="true"] .dr-journal nav button { min-height:36px; font-size:14px; }
+
+/* Keep the map and dialogue clear of the inspector and the two desktop toolbars. */
+.gt[data-mobile="true"][data-phase="explore"] .gt-main { grid-template-rows:minmax(0,1fr) auto; }
+.gt[data-mobile="true"] .dr-explore { display:block; height:100%; padding:0; }
+.gt[data-mobile="true"] .dr-stage { position:relative; height:100%; gap:0; grid-template-rows:auto minmax(0,1fr); }
+.gt[data-mobile="true"] .dr-room-head { font-size:14px; padding:4px 10px; gap:10px; background:var(--shade); }
+.gt[data-mobile="true"] .dr-room-head h2 { font-size:16px; white-space:nowrap; }
+.gt[data-mobile="true"] .dr-room-head > span { display:none; }
+.gt[data-mobile="true"] .dr-room-head button { min-height:var(--touch); }
+.gt[data-mobile="true"] .dr-room-head .dr-visible { min-width:42px; justify-content:center; }
+.gt[data-mobile="true"] .dr-port { overflow:clip; position:relative; background:#08111380; }
+.dr-port[data-follow="true"] .dr-map { position:absolute; left:0; top:0; transition:transform .14s linear; }
+.dr-port[data-follow="true"] .dr-hot { min-width:40px; width:clamp(40px, 13cqh, 55px); }
+.dr-port[data-follow="true"] .dr-person { width:clamp(36px, 12cqh, 53px); }
+.dr-port[data-follow="true"] :is(.dr-person,.dr-hot) > span:not(.dr-doing) { font-size:13px; padding:1px 5px; }
+.dr-port[data-follow="true"] .dr-hot[data-low="true"] > span { top:auto; bottom:106%; }
+.gt[data-mobile="true"] .dr-hints {
+  position:absolute; bottom:6px; left:8px; right:8px; z-index:2; pointer-events:none; justify-content:start;
+  gap:6px; font-size:13px; color:var(--paper);
+}
+.gt[data-mobile="true"] .dr-hints > * { padding:6px 10px; background:var(--panel); border:1px solid var(--rim); border-radius:7px; }
+.gt[data-mobile="true"] .dr-hints button { pointer-events:auto; min-height:var(--touch); }
+.gt[data-mobile="true"] .dr-hints button:disabled { display:none; }
+.gt[data-mobile="true"] .dr-hints .dr-fast { margin-left:auto; }
+.gt[data-mobile="true"] .dr-inspector {
+  position:absolute; inset:calc(var(--touch) + 9px) 4px 4px auto; width:clamp(278px,40cqw,380px); z-index:8;
+  padding:8px 12px 12px; gap:4px; grid-template-rows:auto auto minmax(0,1fr); background:var(--panel);
+}
+.gt[data-mobile="true"] .dr-inspector .dr-stamp { justify-content:space-between; font-size:14px; }
+.gt[data-mobile="true"] .dr-inspector .dr-stamp button { min-width:38px; height:36px; display:grid; place-items:center; }
+.gt[data-mobile="true"] .dr-inspector .dr-stamp svg { width:20px; height:20px; }
+.gt[data-mobile="true"] .dr-inspector nav button { min-height:36px; font-size:14px; }
+.gt[data-mobile="true"] .dr-inspector .dr-portraits {
+  position:fixed; left:calc(var(--table-left) + 10px); bottom:calc(var(--table-bottom) + 54px);
+  max-width:46dvmax; gap:6px; border-radius:10px; box-shadow:0 6px 25px #030608b8;
+}
+.gt[data-mobile="true"] .dr-slots > button { font-size:13px; }
+@container game (max-width:710px) {
+  .gt[data-mobile="true"] .dr-room-head { gap:5px; padding-inline:5px; }
+  .gt[data-mobile="true"] .dr-room-head :is(.dr-menu-button,.dr-view-mode,.dr-call) { padding-inline:6px; }
+  .gt[data-mobile="true"] .dr-room-head h2 svg, .gt[data-mobile="true"] .dr-call svg { display:none; }
+  .gt[data-mobile="true"] .dr-room-head strong { max-width:82px; line-height:1.3; }
+  .gt[data-mobile="true"] .dr-menu nav button { font-size:13px; }
+  .gt[data-mobile="true"] .gt-book:not([hidden]) { width:min(80dvmax,500px); }
+}

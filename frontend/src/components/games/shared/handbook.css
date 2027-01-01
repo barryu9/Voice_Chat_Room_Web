@@ -3,14 +3,14 @@
   display: grid;
   grid-template-rows: auto auto minmax(0,1fr) auto;
   z-index: 6;
-  width: clamp(330px,29vw,470px);
+  width: clamp(330px,29dvmax,470px);
   flex: none;
   text-align: left;
   background: var(--base);
   color: var(--paper);
   border-left: 1px solid var(--rim);
   box-shadow: -14px 0 60px #0003;
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) 0;
+  padding: var(--table-top) var(--table-right) var(--table-bottom) 0;
 }
 .gt .gt-book header,.gt .gt-book h2,.gt .gt-book nav,.gt .gt-book nav button,.gt .gt-now,.gt .gt-book summary,.gt .gt-wiki label {
   display: flex; align-items: center; gap: 6px;
@@ -55,10 +55,10 @@
 .gt .gt-now { padding: 13px 16px; justify-content: space-between; font-size: 14px; border-top: 1px solid var(--rim); background: #fff2; }
 .gt .gt-now b { color: var(--gold); }
 .gt .gt-now[data-active="true"] { color: var(--green); background: #48e2af22; }
-@media (max-width: 1150px) {
-  .gt .gt-book:not([hidden]) { position: absolute; top: 0; bottom: 0; right: 0; width: clamp(316px,40vw,410px); }
+@container game (max-width: 1150px) {
+  .gt .gt-book:not([hidden]) { position: absolute; top: 0; bottom: 0; right: 0; width: clamp(316px,40dvmax,410px); }
 }
-@media (max-height: 550px) {
+@container game (max-height: 550px) {
   .gt .gt-book header { margin: 6px 12px 0; }
   .gt .gt-book h2 { font-size: 15px; }
   .gt .gt-book nav button { padding: 5px 0; }

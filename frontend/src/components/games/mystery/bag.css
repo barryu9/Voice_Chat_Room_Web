@@ -6,6 +6,10 @@
   gap:5px; padding:8px 4px; font-size:12px; font-weight:600; color:var(--paper);
   border:1px solid var(--line); border-radius:8px; background:linear-gradient(145deg,#fff1,transparent 63%),#081719b0;
 }
+.dr-stream .dr-line[data-emphasis="true"], .dr-person .dr-doing[data-emphasis="true"] {
+  border-color:#edbb78; color:#ffde9c; box-shadow:0 0 12px #ffbe5b3b;
+}
+
 .dr-slots button[data-transfer="true"] { cursor:grab; touch-action:none; user-select:none; }
 .dr-drag {
   position:fixed; z-index:120; display:grid; justify-items:center; pointer-events:none;
@@ -40,8 +44,8 @@
 .dr-line { background:#08181edb; border:1px solid #a1e6db78; padding:6px 12px; border-radius:15px 4px 15px 15px;
   color:#fff5e1; font-size:clamp(11px,1.9cqh,16px); box-shadow:0 2px 8px #0006; animation:dr-pass 6.5s ease both; }
 .dr-line small { margin-right:9px; font-size:.92em; color:#9ae0cd; }
-.dr-stream .dr-line { max-width:min(62vw,530px); line-height:1.4; }
-@media (max-height:500px) {
+.dr-stream .dr-line { max-width:min(62dvmax,530px); line-height:1.4; }
+@container game (max-height:500px) {
   .dr-stream .dr-line { font-size:10px; padding:3px 6px; }
   .dr-stream .dr-line:nth-child(n+4) { display:none; }
 }
@@ -60,7 +64,7 @@
 }
 .dr-slots > button[data-kind="tool"] { border-color:#80dcc26e; }
 .dr-slots > button[data-kind="note"] { border-color:#ef998756; }
-.gt .gt-box.dr-item,.gt .gt-box.dr-transfer { width:min(530px,95vw); background:linear-gradient(140deg,#1c3432,#101e24 70%); }
+.gt .gt-box.dr-item,.gt .gt-box.dr-transfer { width:min(530px,95dvmax); background:linear-gradient(140deg,#1c3432,#101e24 70%); }
 .gt-inn .gt-box.dr-item,.gt-inn .gt-box.dr-transfer { background:linear-gradient(124deg,#352821,#151a1c 70%); }
 .dr-clue-card { display:grid; grid-template-columns:auto 1fr; align-items:center; gap:16px; }
 .dr-clue-card small { color:var(--dim); letter-spacing:.2em; }
@@ -120,7 +124,7 @@
 .dr-hot.dr-observe { color:#afebf7; background:#102d3ec9; box-shadow:0 0 10px #6387bd70; }
 .dr-closeup.dr-spectate > footer { justify-content:center; min-height:40px; font-size:14px; color:var(--dim); }
 .dr-spectate > footer svg { width:17px; }
-@media (max-height:540px),(max-width:760px) {
+@container game (max-height:540px) or (max-width:760px) {
   .dr-slots { grid-template-columns:repeat(auto-fill,minmax(min(100%,72px),1fr)); gap:5px; margin-top:6px; }
   .dr-slots > button { padding:4px; line-height:1.25; }
   .dr-slots .dr-sigil { width:34px; }
