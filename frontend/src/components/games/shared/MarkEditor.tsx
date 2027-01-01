@@ -15,7 +15,8 @@ export function MarkEditor({ table, seat, save }: {
     save(seat, value);
     close();
   }
-  const tags = [...game.options.roles, { name: '存疑', skill: '' }];
+  const tags = game.me.drama ? ['凶手', '平民', '存疑'].map(name => ({ name, skill: '' }))
+    : [...game.options.roles, { name: '存疑', skill: '' }];
   return <DialogBox title={'标注 ' + seat + ' 号 · ' + who?.nickname} close={close} variant="gt-mark-box">
     <form onSubmit={e => { e.preventDefault(); submit({ role, note: note.trim() }); }}>
       <p className="gt-sub"><Flag size={14} /> 仅自己可见，本局结束后可在复盘中对照。</p>

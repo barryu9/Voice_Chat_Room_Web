@@ -33,7 +33,11 @@ function deduction(rules) {
   };
 }
 
-const games = [deduction(require('./moon')), deduction(require('./harbor'))];
+const { createMystery } = require('./mystery');
+const games = [
+  deduction(require('./moon')), deduction(require('./harbor')),
+  createMystery(require('./mystery/rain')), createMystery(require('./mystery/inn')),
+];
 
 function getPack(id) {
   const pack = games.find(p => p.id === id);

@@ -21,7 +21,7 @@ async function member(index) {
   });
   page.on('response', res => {
     const { pathname } = new URL(res.url());
-    if (res.ok() && /\.wasm|worklet|\.webp$|table-\w+\.wav$/.test(pathname)) assets.add(pathname);
+    if (res.ok() && /\.wasm|worklet|\.webp$|table-\w+\.wav$|mystery-\w+\.mp3$/.test(pathname)) assets.add(pathname);
   });
   await page.addInitScript(() => {
     localStorage.setItem('vc_random_device_id', 'true');
@@ -152,10 +152,70 @@ try {
     await click('离开游戏桌');
     await click('确认离桌');
   }));
-  for (const asset of ['villagers', 'crew', 'moon-roles', 'harbor-roles', 'table-phase.wav']) {
+  const enter = name => first.getByRole('button', { name, exact: true }).click();
+  async function examine(at) {
+    await first.locator('[data-at="' + at + '"]').click();
+    const frame = first.locator('.dr-frame');
+    await frame.waitFor();
+    await frame.locator('img').evaluateAll(images => Promise.all(images.map(image => image.decode())));
+    assert.equal(await frame.locator('img').count(), 2);
+    await enter('开启放大镜');
+    await frame.locator('.dr-loupe').waitFor();
+    await frame.locator('[data-detail-action="uncover"]').click();
+    await enter('收起放大镜');
+    await frame.locator('[data-detail-action="take"]').click();
+    await first.locator('.dr-discovery .dr-clue-card').waitFor();
+    await enter('收进背包');
+    await enter('返回地图');
+    await first.keyboard.press('e');
+    await first.locator('.dr-voice h3').filter({ hasText:'已入背包' }).waitFor();
+    await first.keyboard.press('Escape');
+    await first.locator('.dr-frame').waitFor({state:'hidden'});
+  }
+  const previous = await first.evaluate(() => window.mics.length);
+  await enter('入座 · 雨夜末场');
+  await enter('单人练习');
+  await enter('开始练习');
+  await enter('快进');
+  await first.locator('.dr-screen').waitFor();
+  await enter('快进');
+  await enter('拆开剧本');
+  await enter('我已读完');
+  await first.locator('.dr-screen[data-shot="booth"]').waitFor();
+  await enter('快进');
+  await first.locator('.dr-door').click();
+  await first.locator('[data-map="hall"]').waitFor();
+  await examine('projector');
+  assert.equal(await first.evaluate(() => window.mics.length), previous);
+  await enter('离开游戏桌');
+  await enter('确认离桌');
+  await enter('入座 · 江湖客栈');
+  await enter('游戏手册');
+  await enter('图鉴');
+  assert.equal(await first.locator('.dr-cast-member').count(), 4);
+  await enter('收起手册');
+  await enter('单人练习');
+  await enter('开始练习');
+  await enter('快进');
+  await first.locator('.dr-screen').waitFor();
+  await first.waitForFunction(() => document.querySelector('.gt audio[loop]')?.readyState >= 2);
+  await enter('快进');
+  await enter('拆开剧本');
+  await enter('我已读完');
+  await first.locator('.dr-screen[data-shot="booth"]').waitFor();
+  await enter('快进');
+  await examine('gong');
+  await enter('前往东厢');
+  await first.locator('[data-map="east"]').waitFor();
+  assert.equal(await first.evaluate(() => window.mics.length), previous);
+  await enter('离开游戏桌');
+  await enter('确认离桌');
+  for (const asset of ['villagers', 'crew', 'moon-roles', 'harbor-roles', 'table-phase.wav',
+    'cinema-night', 'cinema-booth', 'cinema-cast', 'inn-night', 'inn-cast', 'mystery-inn.mp3',
+    'inspect-lodge-open', 'inspect-hall-open']) {
     assert.ok([...assets].some(url => url.includes('/' + asset)), 'missing game asset ' + asset);
   }
-  console.log('PASS: production game chunks, both decks, phase audio, handbook and microphone-free practice');
+  console.log('PASS: production game chunks, four games, phase audio, music, handbook and microphone-free practice');
   for (const page of pages) assert.deepEqual(await page.evaluate(() => window.policyViolations), []);
   assert.deepEqual(errors, []);
   console.log('PASS: production build, two-way audio, worklets, delayed permission, recording preview and effects');

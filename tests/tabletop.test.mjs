@@ -311,9 +311,13 @@ test('each registered pack finishes at every supported size, without a host or h
         let ticks = 0;
         while (!game.result && ticks++ < 750) {
           const epoch = game.epoch;
+          const collecting = game.phase === 'explore' && !game.data.gather;
           if (rep % 2) due();
           else action(1, 'fast');
-          assert.ok(game.epoch > epoch);
+          if (collecting) {
+            assert.equal(game.epoch, epoch);
+            assert.ok(game.data.gather && game.until);
+          } else assert.ok(game.epoch > epoch);
         }
         assert.ok(game.result, pack.id + ' stalled at ' + game.phase);
         assert.ok(view(1).objectives.some(o => o.side === game.result.winner));

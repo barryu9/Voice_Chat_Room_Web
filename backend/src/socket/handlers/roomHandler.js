@@ -1,6 +1,6 @@
 const { onRequest } = require('../request');
 const { getRoom, broadcastAllRoomOnlineCounts, removeRoom } = require('../../mediasoup/roomManager');
-const { getConnection, broadcastOnlineUsers, emitToGuests } = require('./connection');
+const { getConnection, broadcastOnlineUsers, emitToGuests, visibleRooms } = require('./connection');
 const { EVENTS } = require('../events');
 const { GameError } = require('../../games/rules');
 
@@ -42,14 +42,15 @@ function handleRoomEvents(socket, io) {
 
   let joinVersion = 0;
   onRequest(socket, EVENTS.CLIENT.ROOM_LIST, async (_, cb) => {
-    if (!getConnection(socket.id)) return;
+    const conn = getConnection(socket.id);
+    if (!conn) return;
     const { getAllChannels, serializeChannels } = require('../../services/channelService');
-    const rooms = serializeChannels(await getAllChannels());
+    const rooms = visibleRooms(conn,serializeChannels(await getAllChannels()));
     socket.emit(EVENTS.SERVER.ROOM_LIST, { rooms });
     if (typeof cb === 'function') cb(rooms);
   });
 
-  onRequest(socket, EVENTS.CLIENT.ROOM_JOIN, async ({ roomId, password, invite, tableVersion, seatKey }) => {
+  onRequest(socket, EVENTS.CLIENT.ROOM_JOIN, async ({ roomId, password, invite, tableVersion, seatKey, watch }) => {
     const joining = ++joinVersion;
     const conn = getConnection(socket.id);
     if (!conn) return;
@@ -106,7 +107,9 @@ function handleRoomEvents(socket, io) {
       // reservation. Only the verified seat ticket may displace it.
       const reserved = previous && [...room.users].find(([sid, user]) =>
         user.userId === previous && sid !== socket.id && getConnection(sid)?.disconnected);
-      if (!alreadyJoined && !reserved && room.isFull()) {
+      // A script checks participant and spectator capacities separately inside
+      // its serialized join. All other rooms use the single channel limit.
+      if (!alreadyJoined && !reserved && !room.table?.pack.watchLimit && room.isFull()) {
         fail('频道人数已满');
         return false;
       }
@@ -124,9 +127,9 @@ function handleRoomEvents(socket, io) {
       return true;
     };
     if (room.table) {
-      if (tableVersion !== 1) return fail('此桌需要新版客户端，请刷新页面');
+      if (tableVersion !== 1 || !conn.gameKinds.includes(ch.gameKind)) return fail('此桌需要新版客户端，请刷新页面');
       try {
-        await room.table.join(conn, seatKey, attach);
+        await room.table.join(conn, seatKey, attach, watch === true);
       } catch (error) {
         if (joined && conn.currentRoom === roomId) leaveCurrentRoom(socket, io);
         if (error instanceof GameError) return fail(error.message);

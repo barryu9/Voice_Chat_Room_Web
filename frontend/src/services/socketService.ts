@@ -1,4 +1,5 @@
 import { showToast } from '../components/common/Toast';
+import { gameKinds } from '../utils/gameCatalog';
 import { preferences } from '../utils/preferences';
 import { io, Socket } from 'socket.io-client';
 import { useRoomStore } from '../stores/roomStore';
@@ -7,6 +8,7 @@ import { useAdminStore } from '../stores/adminStore';
 import { useMediaStore } from '../stores/mediaStore';
 import { useGameStore } from '../stores/gameStore';
 import type { GameView, TableSummary } from '../types/game';
+import type { Motion } from '../types/mystery';
 import { forgetSeatKeys, joinPayload, saveSeatKey } from './gameService';
 import { playSound } from './soundService';
 import { EVENTS } from '../utils/constants';
@@ -30,6 +32,11 @@ let incomingTable: GameView | undefined;
 function applyTable(view: GameView) {
   const game = useGameStore.getState();
   const previous = game.view;
+  const media = useMediaStore.getState();
+  const keepOpen = previous?.id === view.id && previous.epoch === view.epoch &&
+    previous.audio.mode === 'scene' && view.audio.mode === 'scene' && previous.audio.grant !== view.audio.grant &&
+    !media.isMicMuted && !media.pushToTalk && !media.amIServerMuted && !game.automatic &&
+    !game.heldGrant && !document.hidden;
   if (!previous || previous.id !== view.id || previous.epoch !== view.epoch ||
       previous.audio.grant !== view.audio.grant) {
     // Cancel the old microphone ACK before React can render an open mic
@@ -38,6 +45,7 @@ function applyTable(view: GameView) {
     useRoomStore.setState({ activeSpeakers: new Map() });
   }
   game.accept(view);
+  if (keepOpen) void requestMicrophone(false, true);
   if (previous?.id !== view.id || useMediaStore.getState().isAllMuted ||
       useUserStore.getState().connectionState !== 'connected') return;
   const invitation = view.me.request;
@@ -111,6 +119,7 @@ export function connectSocket(): Socket {
   preferences.removeItem('vc_admin_pass');
   socket = io(SOCKET_URL, {
     transports: ['polling', 'websocket'],
+    auth: { gameKinds },
     reconnection: true,
     reconnectionAttempts: SOCKET_RECONNECT_ATTEMPTS,
     reconnectionDelay: SOCKET_RECONNECT_DELAY_MS,
@@ -288,7 +297,9 @@ function registerListeners() {
     useRoomStore.getState().setChannels(data.rooms || []);
   });
 
-  socket.on('game:seat', ({ roomId, key }: { roomId: string; key: string }) => saveSeatKey(roomId, key));
+  socket.on('game:seat', ({ roomId, key, watch }: { roomId: string; key: string; watch?: boolean }) =>
+    saveSeatKey(roomId, key, watch));
+  socket.on('game:positions', (motion: Motion) => useGameStore.getState().move(motion));
   socket.on('game:state', (view: GameView) => {
     if (useUserStore.getState().currentRoom === view.roomId) applyTable(view);
     else incomingTable = view;

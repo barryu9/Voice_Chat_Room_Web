@@ -63,6 +63,9 @@ function Decision({ table }: { table: TableController }) {
   const mine = game.seats.find(s => s.no === game.me.no);
   const [read, setRead] = useState(false);
   const done = game.me.choice !== undefined;
+  if (game.me.ghost) return game.result
+    ? <button className="gt-btn gt-primary" onClick={() => open('complete')}><Flag />复盘</button>
+    : <p>幽灵观战 · 可接入语音旁听，复盘时可开麦</p>;
   if (game.phase === 'lobby' && table.selected !== undefined) return <Selected table={table} />;
   if (['lobby', 'countdown'].includes(game.phase)) return <Waiting table={table} />;
   if (game.result) return <>

@@ -1,0 +1,94 @@
+export type Point = { x: number; y: number };
+export type Figure = Point & { no: number; ghost?: boolean; face: 'left' | 'right' | 'down' | 'up'; step: number };
+export interface Motion {
+  id: string;
+  epoch: number;
+  map: string;
+  serial: number;
+  figures: Figure[];
+}
+export interface CaseMap {
+  id: string;
+  title: string;
+  tiles: string[];
+  places: (Point & { id: string; name: string })[];
+  door: Point & { to: string };
+  exits?: (Point & { to: string })[];
+}
+export interface Character {
+  ability?: string;
+  id: string;
+  name: string;
+  job: string;
+  bio: string;
+}
+export interface ScriptInfo {
+  votes: number[];
+  edition: string;
+  title: string;
+  acts: number;
+  maps: CaseMap[];
+  cast: Character[];
+}
+export interface Task {
+  at: string;
+  place: string;
+  label: string;
+  mandatory: boolean;
+  done: boolean;
+  reward?: string;
+}
+export interface Exhibit {
+  id: string;
+  title: string;
+  text: string;
+  round: number;
+}
+export interface Possession extends Exhibit {
+  at: string;
+  story: string;
+  item: boolean;
+  key: boolean;
+  record?: boolean;
+  unique?: boolean;
+  forRole?: string;
+}
+export interface CaseView {
+  gathering?: string;
+  extension?: {
+    seconds:number; after?:number; result?:{ text:string; until:number };
+    vote?:{ token:string; from:number; until:number; total:number; need:number; yes:number; choice?:'yes'|'no' };
+  };
+  detail?: { at: string; step: number; open: boolean; needs?: string; spent?: boolean; quiet?: boolean; exposed?: boolean; lock: boolean };
+  emptySites?: string[];
+  scenery?: { at: string; round: number }[];
+  receipt?: { arrange?: boolean; id: string; serial: number; from?: number };
+  activities?: { no:number; at:string; text:string; when:number; current:boolean; spot?:'start'|'end' }[];
+  offer?: { shared:boolean; title: string; token: string; from: number; to: number; until: number };
+  shown?: (Exhibit & { no: number })[];
+  challenge?: { id: string; at: string; question: string; digits: number; materials: string[]; mistakes: number; hint?: string; solution?: { answer:string; steps:string } };
+  title?: string;
+  question?: string;
+  lines?: [string, string][];
+  recap?: { title: string; lines: [string, string][] }[];
+  line?: number;
+  profile?: {
+    impressions:{no:number; character:string; text:string}[];
+    power?: { at: string; name: string; text: string; place: string; reward?: string };
+    story: string;
+    timeline: [string, string][];
+    secret: string;
+    question: string;
+    tasks: Task[];
+  };
+  players?: { no: number; character: string; map?: string }[];
+  locations?: string[];
+  evidence?: Possession[];
+  reports?: { round: number; text: string }[];
+  collected?: number;
+  call?: boolean;
+  resolution?: {
+    title: string; story: string; truth: string[]; culprit: number;
+    required: boolean; optional: boolean; assignment: string;
+  };
+}

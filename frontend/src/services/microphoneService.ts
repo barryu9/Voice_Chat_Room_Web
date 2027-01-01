@@ -61,6 +61,13 @@ export async function requestMicrophone(muted: boolean, automatic = false): Prom
       // resume for a cancelled operation or a replacement transport.
       const ack = await socket.timeout(ACK_TIMEOUT_MS).emitWithAck(EVENTS.CLIENT.USER_MUTE_SELF, data);
       if (!current()) return false;
+      // A revoked turn is already fenced. Sending a compensating manual mute
+      // would cancel the player's opt-in for subsequent turns.
+      if (!muted && grant && ack?.producerId === producer.id && ack.sequence === sequence &&
+          ack.expiredGrant && ack.restricted && ack.muted) {
+        applyLocal(true, true);
+        return false;
+      }
       if (ack?.producerId === producer.id && ack.sequence === sequence && ack.muted === muted &&
           (muted || (!ack.restricted && !useMediaStore.getState().amIServerMuted))) {
         if (!muted) applyLocal(false);

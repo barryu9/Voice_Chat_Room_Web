@@ -13,6 +13,7 @@ import { Handbook } from './shared/Handbook';
 import { CardTrigger, PrivateCard, RecordBook } from './shared/PrivateCard';
 import { VoiceBar } from './shared/VoiceBar';
 import { MarkEditor } from './shared/MarkEditor';
+import { Atmosphere } from './mystery/Atmosphere';
 import type { RoomProps } from './types';
 import './game.css';
 
@@ -32,11 +33,11 @@ export default function GameRoom(props: RoomProps) {
   const spec = games[game.kind];
   const { table, dialog, reading, markSeat, write, online } = useTable(props, spec);
   const roomNotice = useRoomStore(s => s.notification);
-  const { Board } = spec;
+  const { Board, Rules = TableRules, Identity = PrivateCard } = spec;
   const title = gameCatalog[game.kind].name;
   const sub = channel?.name && channel.name !== title ? channel.name : game.round ? '' : spec.roundName(game);
   const close = () => table.open(null);
-  const live = !!game.me.role && !game.result;
+  const live = !game.me.ghost && (!!game.me.role || game.phase === 'opening') && !game.result;
   const leave = () => live ? table.open('leave') : onLeave();
   const showRecord = () => table.open(game.result ? 'complete' : 'record');
   const myTurn = game.speaker === game.me.no || game.me.request?.to === game.me.no;
@@ -50,7 +51,7 @@ export default function GameRoom(props: RoomProps) {
     return () => document.removeEventListener('visibilitychange', hide);
   }, [dialog, table.open]);
 
-  return <main className={'gt gt-' + game.kind} data-dark={spec.dark(game)} data-reading={reading}
+  return <main className={'gt gt-' + game.kind + (game.kind === 'inn' ? ' gt-mystery' : '')} data-dark={spec.dark(game)} data-reading={reading}
     data-phase={game.phase} aria-label={title + '游戏桌'}>
     <div className="gt-scene" aria-hidden />
     <div className="gt-main">
@@ -65,6 +66,7 @@ export default function GameRoom(props: RoomProps) {
           {game.seats.some(s => s.bot) && <span>练习</span>}
         </div>
         <div className="gt-tools">
+          {game.schema?.script && <Atmosphere game={game} />}
           <Sounds />
           <Tool title="本桌房规" onClick={() => table.open('rules')}><Settings2 /></Tool>
           <Tool title="分享游戏桌" onClick={props.onShare}><Share2 /></Tool>
@@ -81,10 +83,10 @@ export default function GameRoom(props: RoomProps) {
       </section>
       <footer className="gt-footer">
         <div className="gt-local">
-          <span className="gt-me">{game.me.no} 号席</span>
+          <span className="gt-me">{game.me.ghost ? '幽灵观战' : game.me.no + ' 号席'}</span>
           <CardTrigger table={table} />
-          {!live && !game.result && <span className="gt-help">{game.owner === game.me.no ? '桌主' : '玩家'}</span>}
-          {live && <Tool title="查看个人线索" accent="gt-notes" onClick={() => table.open('identity')}><NotebookTabs /></Tool>}
+          {!live && !game.result && !game.me.ghost && <span className="gt-help">{game.owner === game.me.no ? '桌主' : '玩家'}</span>}
+          {game.me.role && !game.result && <Tool title="查看个人线索" accent="gt-notes" onClick={() => table.open('identity')}><NotebookTabs /></Tool>}
         </div>
         <div className="gt-live" data-mine={myTurn}>
           <span>{game.speaker ? game.speaker + ' 号发言' : table.status}</span>
@@ -100,8 +102,8 @@ export default function GameRoom(props: RoomProps) {
       <p>请将手机横过来游玩</p>
       <div className="gt-actions"><button className="gt-btn" onClick={leave} disabled={!online}><LogOut />离开游戏桌</button></div>
     </div>
-    {dialog === 'rules' && <TableRules table={table} />}
-    {dialog === 'identity' && <PrivateCard table={table} />}
+    {dialog === 'rules' && <Rules table={table} />}
+    {dialog === 'identity' && <Identity table={table} />}
     {(dialog === 'complete' || dialog === 'record') && <RecordBook table={table} complete={dialog === 'complete'} />}
     {dialog === 'mark' && live && <MarkEditor table={table} seat={markSeat} save={write} />}
     {dialog === 'members' && <DialogBox title="语音成员与独立音量" close={close} variant="gt-members">

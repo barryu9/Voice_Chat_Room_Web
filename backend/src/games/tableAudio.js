@@ -42,14 +42,14 @@ async function reconcileConsumer(room, info) {
 
 function routesFor(game) {
   const routes = new Map();
-  const ids = new Map(game.seats.filter(s => !s.bot).map(s => [s.no, s.userId]));
-  for (const { mode, send, receive } of audioGroups(game)) {
+  const ids = new Map(game.seats.concat(game.ghosts || []).filter(s => !s.bot).map(s => [s.no, s.userId]));
+  for (const { mode, send, receive, space } of audioGroups(game)) {
     const audience = new Set(receive.map(n => ids.get(n)).filter(Boolean));
     for (const n of send) {
       const id = ids.get(n);
       if (!id) continue;
       const groupKey = mode === 'pair' || mode === 'team' ? [...audience].sort().join(',') : '';
-      const boundary = [game.id, game.epoch, mode, groupKey].join('/');
+      const boundary = [game.id, game.epoch, mode, space || '', groupKey].join('/');
       routes.set(id, { boundary, audience, mode });
     }
   }
@@ -89,16 +89,27 @@ class TableAudio {
 
   async fence(next) {
     const revoked = new Set();
+    let lostAudience = false;
     for (const [id, route] of this.routes) {
       const replacement = next.get(id);
-      if (replacement?.boundary === route.boundary) replacement.grant = route.grant;
+      if (replacement?.boundary === route.boundary) {
+        replacement.grant = route.grant;
+        // People staying in a scene keep their microphones. A departing
+        // listener must lose their old subscriptions before joining another.
+        for (const listener of route.audience) {
+          if (!replacement.audience.has(listener)) {
+            route.audience.delete(listener);
+            lostAudience = true;
+          }
+        }
+      }
       else {
         // Revoke grants synchronously before waiting for any worker ACK.
         this.routes.delete(id);
         revoked.add(id);
       }
     }
-    if (!revoked.size) return;
+    if (!revoked.size && !lostAudience) return;
     const closing = [this.syncConsumers()];
     for (const info of this.room.producers.values()) {
       if (!revoked.has(info.userId)) continue;

@@ -1,3 +1,4 @@
+import { StoryText } from '../mystery/StoryText';
 import { useRef, useState } from 'react';
 import { BookOpen, BookText, Compass, Search, UserRoundSearch, X } from 'lucide-react';
 import { gameCatalog } from '../../../utils/gameCatalog';
@@ -16,13 +17,13 @@ const sections = [
 type Section = typeof sections[number]['id'];
 
 const essentials: Chapter[] = [
-  ['换座、开局与练习', '点击空席后确认换座。配局前确认真人都入座，再补齐练习席。练习席会按规则自动选人，不会语音发言。仅剩一名真人且其他全是练习席时，可以不用麦克风，也能快进每个阶段。'],
+  ['换座、开局与练习', '点击空席后确认换座。配局前确认真人都入座，再补齐练习席。练习席会按规则自动行动或弃权，不会语音发言。仅剩一名真人且其他全是练习席时，可以不用麦克风，也能快进每个阶段。'],
   ['发言与自动开麦', '语音接入时默认静音。允许发言时可点麦克风，或静音时按住 V。开启“自动开麦”后，获得本局发言权时会开始发送声音。手动静音、断线或离开双人密谈会取消自动开麦。锁定阶段无法说话。'],
   ['私人标注与身份牌', '点其他玩家的问号或右键座位可标注职业和备注。再次点标记可修改。仅保存在当前标签页，下一局清空。点自己的身份牌能查看个人线索，长按可速览。屏幕共享会让其他人看到你的界面。'],
   ['键盘操作', '用 1 到 9 快选座位，方向键切换全部可选目标，Enter 确认，Esc 取消。H 打开或收起手册。聚焦身份牌时按住空格速览。输入文字或打开弹窗时，游戏快捷键暂停。'],
   ['提交后还能修改吗？', '确认前可以改选或取消。确认后立即锁定，不可撤回。倒计时结束以服务器为准。未提交行动按跳过处理，普通投票视为弃票，离船表决视为反对。'],
   ['断线如何回座？', '短暂断网会自动重连。刷新时请用原标签页，重新进入同一张桌。加密房仍需要入场权限。还有人在线时计时继续，离线发言席最多等待 10 秒，及时回来可以用完原来的发言时间。全员掉线会暂停并保留两分钟。最后一人主动离桌会结束本局。清除站点数据或关闭标签页可能无法回座。'],
-  ['桌主能知道其他人的职业吗？', '桌主只负责开局前配局，发牌和结算由服务器执行。其他人的职业只在终局公开。临时聊天和表情在游戏桌关闭。复盘只显示行动和结果，不记录语音、密谈内容和私人标注。'],
+  ['桌主能知道其他人的阵营吗？', '桌主只负责开局前配局，发牌和结算由服务器执行。完整阵营在终局公开。临时聊天和表情在游戏桌关闭。复盘不记录语音、密谈内容和私人标注。'],
 ];
 
 function Objectives({ table }: { table: TableController }) {
@@ -41,6 +42,8 @@ function Almanac({ table }: { table: TableController }) {
   });
   return <section className="gt-almanac">
     <Objectives table={table} />
+    {spec.Almanac && <spec.Almanac table={table} />}
+    {!spec.Almanac && <>
     <h3>职业图鉴</h3>
     <p>按本桌房规显示。点开卡片查看判例与建议。</p>
     {cards?.map(({ skill, role }) => {
@@ -62,6 +65,7 @@ function Almanac({ table }: { table: TableController }) {
         <h4>上手建议</h4><p>{page.advice}</p>
       </details>;
     })}
+    </>}
   </section>;
 }
 
@@ -107,7 +111,7 @@ export function Handbook({ table, visible }: { table: TableController; visible: 
       </>}
       {section === 'story' && <article className="gt-story">
         <div className="gt-chapter"><small>{gameCatalog[game.kind].name} · 背景故事</small><h3>{book.title}</h3></div>
-        {book.story.map(([title, body]) => <section key={title}><h4>{title}</h4><p>{body}</p></section>)}
+        {book.story.map(([title, body]) => <section key={title}><h4>{title}</h4><p><StoryText table={table}>{body}</StoryText></p></section>)}
       </article>}
       {section === 'roles' && <Almanac table={table} />}
       {section === 'wiki' && <Wiki table={table} />}

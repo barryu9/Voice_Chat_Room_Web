@@ -30,8 +30,31 @@ function setup(paused = true) {
     },
   };
   const apply = (muted, sequence) => applyMicrophone(room, info, muted, { sequence });
-  return { instance, info, apply, operations, announcements, replace() { current = { ...info }; } };
+  return { room, instance, info, apply, operations, announcements, replace() { current = { ...info }; } };
 }
+
+test('a reader loses their grant both before and during a resume without affecting the next turn', async () => {
+  const { room, info, instance, announcements } = setup();
+  let grant = 'line';
+  room.table = { audio: {
+    permits: (id,key) => id === info.userId && grant === key,
+    publish: room.broadcast,
+  } };
+  const unmute = (sequence,key) => applyMicrophone(room,info,false,{sequence,grant:key});
+  assert.equal((await unmute(1,'earlier')).expiredGrant,true);
+  assert.equal(instance.paused,true);
+  const resume = instance.resume;
+  instance.resume = async () => {
+    await resume.call(instance);
+    grant = 'explore';
+  };
+  const revoked = await unmute(2,'line');
+  assert.ok(revoked.muted && revoked.expiredGrant);
+  assert.equal(instance.paused,true);
+  assert.deepEqual(announcements,[]);
+  assert.equal((await unmute(3,'explore')).muted,false);
+  assert.deepEqual(announcements,[false]);
+});
 
 test('a burst of conflicting mic commands is serialized and only the final intent is announced', async () => {
   const { instance, info, apply, operations, announcements } = setup();

@@ -1,8 +1,11 @@
 // Server projections only. Never put the private deck, raw tickets or other
 // players' decisions in these types or in the UI's shared game state.
-export type GameKind = 'moon' | 'harbor';
+import type { CaseView, ScriptInfo, Motion } from './mystery';
+export type GameKind = 'moon' | 'harbor' | 'mystery' | 'inn';
 
 export interface TableSummary {
+  watchLimit?: number;
+  watching?: number;
   kind: GameKind;
   size: number;
   taken: number;
@@ -29,6 +32,10 @@ export interface Role {
 }
 
 export interface GameOptions {
+  edition?: string;
+  interim?: boolean;
+  hideChecked?: boolean;
+  puzzleHelp?: boolean;
   size: number;
   roles: Role[];
   clocks: Record<string, number>;
@@ -40,6 +47,7 @@ export interface GameOptions {
 }
 
 export interface GameSchema {
+  script?: ScriptInfo;
   skills: Skill[];
   clocks: { key: string; title: string; seconds: number; min: number; max: number }[];
   presets: GameOptions[];
@@ -57,6 +65,9 @@ export interface Seat {
 }
 
 export interface PersonalView {
+  ghost?: boolean;
+  drama?: CaseView;
+  casting?: { choices:{no:number; character:string}[]; swap?:{from:number; to:number; until:number; token:string} };
   no: number;
   role?: Role;
   used?: number;
@@ -73,9 +84,11 @@ export interface PersonalView {
   partner?: number;
 }
 
-export type AudioScope = 'public' | 'team' | 'pair' | 'floor' | 'listen' | 'locked';
+export type AudioScope = 'public' | 'team' | 'pair' | 'floor' | 'listen' | 'locked' | 'scene';
 
 export interface GameView {
+  watching?: number;
+  motion?: Motion;
   kind: GameKind;
   id: string;
   epoch: number;
@@ -98,6 +111,21 @@ export interface GameView {
 }
 
 export type GameAction =
+  | { action:'finishLine'|'skipLine' }
+  | { action:'extend' }
+  | { action:'voteTime'; token:string; accept:boolean }
+  | { action:'cast'; character:string | null }
+  | { action:'swap'; target:number }
+  | { action:'replySwap'; token:string; accept:boolean }
+  | { action:'arrange'; at:string; step:number; serial:number; leaveOpen:boolean }
+  | { action: 'inspect' | 'passage'; step: number }
+  | { action:'gesture'; at:string; step:number; gesture:'lens'|'tool'|'reread'|'dial'|'book'|'adjust'|'tryLock'|'putAway'|'stow'|number }
+  | { action: 'leaveSite' | 'uncover' | 'take' | 'personal' | 'power'; at: string; step: number }
+  | { action: 'solve'; at: string; step: number; clue: string; answer: string }
+  | { action: 'offer'; clue: string; target: number }
+  | { action: 'exchange'; token: string; decision: 'accept' | 'decline' | 'cancel' }
+  | { action: 'exhibit'; clue: string | null }
+  | { action: 'summon' | 'conclude' }
   | { action: 'configure'; options: GameOptions }
   | { action: 'ready'; ready: boolean }
   | { action: 'move' | 'choose' | 'invite' | 'accept'; target: number }

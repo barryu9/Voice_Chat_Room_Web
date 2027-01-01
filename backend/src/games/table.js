@@ -41,11 +41,18 @@ class Table {
     if (!doc) return;
     const previous = doc.state;
     if (previous.kind !== this.state.kind || previous.version !== this.state.version ||
-        previous.capacity !== this.state.capacity || !engine.active(previous)) {
+        previous.capacity !== this.state.capacity || !engine.active(previous) ||
+        (this.pack.accepts && !this.pack.accepts(previous))) {
       await Snapshot.deleteOne({ _id: this.key });
       return;
     }
     this.state = previous;
+    this.pack.restore?.(previous);
+    // Observers are live connections, not reservations after a process restart.
+    if (previous.ghosts) {
+      for (const ghost of previous.ghosts) delete previous.data.positions?.[ghost.no];
+      delete previous.ghosts;
+    }
     this.stored = true;
     this.idleUntil = Date.now() + GRACE;
     this.state.pausedAt ??= Date.now();
@@ -69,6 +76,7 @@ class Table {
   summary() {
     const s = this.state;
     return { kind: s.kind, size: s.options.size, taken: s.seats.length,
+      ...(this.pack.watchLimit && { watching: s.ghosts?.length || 0, watchLimit: this.pack.watchLimit }),
       practice: s.seats.some(p => p.bot), status: s.phase === 'lobby' ? 'open' : s.phase === 'end' ? 'end' : 'playing' };
   }
 
@@ -86,11 +94,14 @@ class Table {
     view.audio = this.audio.view(userId);
     // Skip unchanged projections: an observer cannot time other players'
     // checks, ballots, role confirmations or invitations via state events.
-    const signature = JSON.stringify(view);
+    // A spectator crossing a door changes the local cast without changing
+    // any player profile. Individual footfalls use game:positions separately.
+    const motion = this.pack.motion?.(this.state, engine.participant(this.state, userId));
+    const signature = JSON.stringify([view, motion?.map, motion?.figures.map(f => f.no)]);
     if (!force && this.views.get(sid) === signature) return;
     const includeSchema = force || !this.views.has(sid) || view.phase === 'lobby';
     this.views.set(sid, signature);
-    socket.emit('game:state', { ...view, now: Date.now(), schema: includeSchema ? this.schema : undefined });
+    socket.emit('game:state', { ...view, now: Date.now(), motion, schema: includeSchema ? this.schema : undefined });
   }
 
   publish() {
@@ -135,6 +146,7 @@ class Table {
   async commit(next) {
     const tickets = new Map();
     if (this.state.id !== next.id) {
+      next.ghosts ??= this.state.ghosts;
       for (const s of engine.occupied(next)) tickets.set(s.userId, issueTicket(s));
     }
     this.adjustSpeaker(next, this.context().online);
@@ -202,17 +214,18 @@ class Table {
 
   // Admit only after room-level password, invitation, capacity and kick
   // checks. A ticket is a single-seat proof, never a site/admin login.
-  join(conn, ticket, attach) {
+  join(conn, ticket, attach, watch = false) {
     return this.enqueue(async () => {
       const next = structuredClone(this.state);
-      let previous = engine.member(next, conn.userId);
+      let previous = engine.participant(next, conn.userId);
       if (!previous && typeof ticket === 'string' && /^[\w-]{43}$/.test(ticket)) {
         const proof = hash(ticket);
-        previous = next.seats.find(s => !s.bot && s.ticket === proof);
+        previous = next.seats.concat(next.ghosts || []).find(s => !s.bot && s.ticket === proof);
         check(!previous || !this.context().online.has(previous.userId), '该座位仍在线');
       }
       const displaced = previous?.userId;
-      const player = engine.enter(next, conn, previous);
+      check(!previous || !!previous.ghost === watch, '不能在本局中切换席位类型');
+      const player = watch && !previous ? engine.observe(next, conn) : engine.enter(next, conn, previous);
       const key = issueTicket(player);
       if (!attach(displaced)) return;
       if (displaced && displaced !== conn.userId) {
@@ -223,19 +236,41 @@ class Table {
           this.room.io.to(this.room.roomId).emit('user:server-muted-list', { muted: getMutedList(this.room.roomId) });
         }
       }
-      if (this.idleUntil && next.until) {
+      if (!watch && this.idleUntil && next.until) {
         const now = Date.now();
         next.until = now + Math.max(15000, (next.speakerUntil || next.until) - (next.pausedAt || now));
         delete next.speakerUntil;
         delete next.pausedAt;
       }
       await this.commit(next);
-      this.idleUntil = 0;
+      if (!watch) this.idleUntil = 0;
       const socket = this.room.io.sockets.sockets.get(conn.socketId);
       if (socket && this.room.getUser(conn.socketId)?.userId === conn.userId) {
-        socket.emit('game:seat', { roomId: this.room.roomId, key });
+        socket.emit('game:seat', { roomId: this.room.roomId, key, watch });
         this.send(conn.socketId, this.context(), true);
       }
+    });
+  }
+
+  // Do not persist or re-project private scripts for every key held down.
+  // A search, doorway, phase transition or reconnect checkpoints the board.
+  step(socket, conn, data) {
+    return this.enqueue(() => {
+      check(this.room.getUser(socket.id)?.userId === conn.userId && socket.connected &&
+        conn.currentRoom === this.room.roomId && data.roomId === conn.currentRoom, '频道已变化');
+      const changed = engine.move(this.state, conn.userId, data, Date.now(), this.context());
+      // Leaving an investigation releases its exclusive spot for the other players.
+      if (changed) this.publish();
+      const motion = this.pack.motion(this.state, engine.participant(this.state, conn.userId));
+      for (const [sid, user] of this.room.users) {
+        if (sid === socket.id) continue;
+        const seat = engine.participant(this.state, user.userId);
+        const visible = seat && this.pack.motion(this.state, seat);
+        if (visible?.map === motion.map) {
+          this.room.io.sockets.sockets.get(sid)?.emit('game:positions', visible);
+        }
+      }
+      return motion;
     });
   }
 
@@ -276,9 +311,17 @@ class Table {
     this.enqueue(async () => {
       const context = this.context();
       const next = structuredClone(this.state);
-      if (!engine.member(next, userId)) return;
+      const subject = engine.participant(next, userId);
+      if (!subject) return;
       const leave = reason === 'leave' || reason === 'disconnect';
       if (leave && context.online.has(userId)) return;
+      if (subject.ghost) {
+        if (!leave) return;
+        next.ghosts = next.ghosts.filter(g => g !== subject);
+        delete next.data.positions?.[subject.no];
+        return this.commit(next);
+      }
+      for (const ghost of next.ghosts || []) context.online.delete(ghost.userId);
       engine.departure(next, userId, Date.now(), context, leave);
       if (!context.online.size && reason === 'leave') {
         await this.commit(engine.createTable(next.kind, next.capacity));

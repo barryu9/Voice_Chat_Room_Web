@@ -20,7 +20,7 @@ export function releaseVoice(notifyServer = true, preservePreset = false) {
   const socket = getSocket();
   if (notifyServer && socket?.connected && (media.producerTransport || media.consumerTransport)) {
     socket.emit(EVENTS.CLIENT.PRODUCER_CLOSE, {
-      producerId: media.producer?.id, transportId: media.producerTransport?.id,
+      producerId: media.producer?.id, transportId: media.producerTransport?.id ?? media.consumerTransport?.id,
     });
   }
   stopAudioQualityMonitor();

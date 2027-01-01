@@ -96,7 +96,10 @@ export function useMediasoup() {
     const generation = voiceGeneration();
     const room = useUserStore.getState().currentRoom;
     const socketId = getSocket()?.id;
+    const spectator = !!useGameStore.getState().view?.me.ghost;
+    const review = spectator && input ? useGameStore.getState().view?.audio.grant : undefined;
     const isCurrent = () => generation === voiceGeneration() && !!room &&
+      (!spectator || !input || (!!review && review === useGameStore.getState().view?.audio.grant)) &&
       useUserStore.getState().currentRoom === room && !!socketId && getSocket()?.id === socketId;
     const check = () => { if (!isCurrent()) throw new Error('语音会话已结束'); };
     let stream = input?.stream;
@@ -105,6 +108,15 @@ export function useMediasoup() {
       const device = new Device();
       await device.load({ routerRtpCapabilities: input?.capabilities ?? await getRtpCapabilities() });
       check();
+      // Spectators join and reconnect receive-only, even if they previously
+      // spoke in a review. Adding a sender requires a fresh user gesture.
+      if (spectator && !input) {
+        silenceLocalMic(true);
+        const receive = await createTransport(device, 'consumer', isCurrent);
+        await listenToProducers(device, receive);
+        check();
+        return true;
+      }
       stream ??= await getUserAudioStream(preferences.getItem('vc_selected_input') || undefined);
       check();
       if (useGameStore.getState().view) silenceLocalMic(true);
@@ -124,6 +136,7 @@ export function useMediasoup() {
       // Also cover a local mute clicked while produce() was in flight.
       if (useMediaStore.getState().isMicMuted) void requestMicrophone(true);
       startAudioQualityMonitor(producer, kbps);
+      if (review && useMediaStore.getState().consumerTransport) return true;
       const receive = await createTransport(device, 'consumer', isCurrent);
       await listenToProducers(device, receive);
       check();

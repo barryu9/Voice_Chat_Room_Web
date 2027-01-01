@@ -81,9 +81,11 @@ async function reconcile(room, info, control, publish) {
 
 async function applyMicrophone(room, info, muted, { sequence, publish = true, grant } = {}) {
   if (!live(room, info)) throw new Error('Voice session ended');
-  if (room.table && !muted && !room.table.audio.permits(info.userId, grant)) {
-    return { producerId: info.instance.id, sequence, muted: true, restricted: true };
-  }
+  // The route is revoked before the next game snapshot reaches the browser.
+  // Distinguish that boundary from a failed operation or moderator mute.
+  const expired = () => room.table && !muted && !room.table.audio.permits(info.userId, grant);
+  const refused = () => ({ producerId:info.instance.id, sequence, muted:true, restricted:true, expiredGrant:true });
+  if (expired()) return refused();
   let control = controls.get(info);
   if (!control) {
     control = { sequence: 0, target: true };
@@ -118,6 +120,7 @@ async function applyMicrophone(room, info, muted, { sequence, publish = true, gr
   }
   await control.running;
   if (!live(room, info)) throw new Error('Voice session ended');
+  if (expired()) return refused();
   return { producerId: info.instance.id, sequence, muted: info.selfMuted, restricted: info.muted };
 }
 

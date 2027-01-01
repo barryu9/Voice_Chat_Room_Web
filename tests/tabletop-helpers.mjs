@@ -16,6 +16,16 @@ export async function waitUntil(predicate, label, timeout = 9000) {
 // Move the isolated server clock to a deadline, without putting a
 // skip-stage test hook or debug role in the shipped server or client.
 export async function deadline(table) {
+  const phase = table.state.phase;
+  await lineDeadline(table);
+  if (['opening','scene'].includes(phase)) {
+    for (let n=0; table.state.phase===phase; n++) {
+      assert.ok(n<30,'performance failed to advance');
+      await lineDeadline(table);
+    }
+  }
+}
+export async function lineDeadline(table) {
   await table.enqueue(() => {
     assert.ok(table.state.until > 0, 'phase never expires: ' + table.state.phase);
     table.state.until = Date.now() - 1;

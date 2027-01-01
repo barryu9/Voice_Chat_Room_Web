@@ -16,6 +16,25 @@ function member(game, userId) {
   return game.seats.find(s => !s.bot && s.userId === userId);
 }
 
+// Observers never occupy a player seat, own the table, affect readiness,
+// count towards a vote or receive a role. Only motion and projection use this lookup.
+function participant(game, userId) {
+  return member(game, userId) || game.ghosts?.find(s => s.userId === userId);
+}
+
+function observe(game, conn) {
+  const pack = getPack(game.kind);
+  check(pack.watchLimit && !participant(game, conn.userId), '无法切换至观战席');
+  const ghosts = game.ghosts ??= [];
+  check(ghosts.length < pack.watchLimit, '观战席已满');
+  let no = -1;
+  while (ghosts.some(s => s.no === no)) no--;
+  const ghost = { no, userId: conn.userId, nickname: conn.nickname, ghost: true };
+  ghosts.push(ghost);
+  pack.arrive(game, ghost);
+  return ghost;
+}
+
 function occupied(game) {
   return game.seats.filter(s => !s.bot);
 }
@@ -93,6 +112,7 @@ function configure(game, seat, cmd, now) {
   if (people.some(s => s.no > options.size)) people.forEach((s, i) => { s.no = i + 1; });
   game.seats = people;
   game.options = options;
+  getPack(game.kind).resetLobby?.(game);
   refreshLobby(game, now);
 }
 
@@ -120,6 +140,7 @@ function advance(game, now, context) {
   if (game.phase === 'countdown') {
     if (!fullAndReady(game, context)) return refreshLobby(game, now);
     pack.deal(game);
+    if (pack.opening) return pack.opening(game, now);
     return stage(game, 'reveal', now, 15);
   }
   if (game.phase === 'reveal') return pack.start(game, now);
@@ -134,13 +155,18 @@ function tick(game, now, context) {
 }
 
 function act(game, userId, cmd, now, context) {
-  const seat = member(game, userId);
+  const seat = participant(game, userId);
   check(seat && context.online.has(userId), '你不在这张桌上');
   check(cmd.id === game.id && cmd.epoch === game.epoch && (!game.until || now < game.until),
     '阶段已变化，请按当前提示操作');
+  if (seat.ghost) {
+    check(game.phase === 'explore' && !game.pausedAt && cmd.action === 'passage', '观战席只能移动和穿门');
+    return getPack(game.kind).passage(game, seat, cmd);
+  }
   if (cmd.action === 'ready') {
     check(['lobby', 'countdown'].includes(game.phase) && typeof cmd.ready === 'boolean');
     check(!cmd.ready || isSolo(game) || context.voice.has(userId), '请先加入语音，单人练习可直接准备');
+    check(!cmd.ready || !getPack(game.kind).pendingSwap?.(game,seat.no),'请先回应换角请求');
     seat.ready = cmd.ready;
     if (!cmd.ready && game.phase === 'countdown') stage(game, 'lobby', now, 0);
     if (game.phase === 'lobby' && fullAndReady(game, context)) stage(game, 'countdown', now, 3);
@@ -149,7 +175,9 @@ function act(game, userId, cmd, now, context) {
   if (game.phase === 'lobby') {
     if (cmd.action === 'configure') return configure(game, seat, cmd, now);
     if (cmd.action === 'fill') return toggleBots(game, seat, now);
-    check(cmd.action === 'move');
+    const pack = getPack(game.kind);
+    if (pack.lobby && cmd.action !== 'move') return pack.lobby(game,seat,cmd,now,context);
+    check(cmd.action === 'move' && !pack.pendingSwap?.(game,seat.no));
     const n = integer(cmd.target, 1, game.options.size, '座号');
     check(!seatAt(game, n), '这个座位已经有人了');
     seat.no = n;
@@ -166,6 +194,8 @@ function act(game, userId, cmd, now, context) {
   }
   if (cmd.action === 'fast') {
     check(isSolo(game), '只有单人练习可以快进');
+    const pack = getPack(game.kind);
+    if (pack.endPerformance && ['opening','scene'].includes(game.phase)) return pack.endPerformance(game,now);
     return advance(game, now, context);
   }
   if (game.phase === 'reveal') {
@@ -182,9 +212,23 @@ function act(game, userId, cmd, now, context) {
   getPack(game.kind).play(game, seat, cmd, now, context);
 }
 
+// Walking is independent of action receipts. A client may only request one
+// cardinal step from the last acknowledged position in its current act.
+function move(game, userId, cmd, now, context) {
+  const seat = participant(game, userId);
+  const pack = getPack(game.kind);
+  check(pack.move && (seat?.alive || seat?.ghost) && context.online.has(userId) &&
+    game.phase === 'explore' && cmd.id === game.id && cmd.epoch === game.epoch &&
+    !game.pausedAt && now < game.until, '现在不能移动');
+  return pack.move(game, seat, cmd, now);
+}
+
 function audioGroups(game) {
-  if (!active(game)) return [voiceGroup('public', game.seats)];
-  if (game.speaker) return [voiceGroup('floor', [seatAt(game, game.speaker)], game.seats)];
+  if (!active(game)) {
+    const everyone = game.seats.concat(game.ghosts || []);
+    return [voiceGroup('public', game.phase === 'end' ? everyone : game.seats, everyone)];
+  }
+  if (game.speaker) return [voiceGroup('floor', [seatAt(game, game.speaker)], game.seats.concat(game.ghosts || []))];
   if (['countdown', 'reveal'].includes(game.phase)) return [];
   return getPack(game.kind).audio(game);
 }
@@ -192,7 +236,7 @@ function audioGroups(game) {
 // Deliberately allow-list all fields crossing the trust boundary. The table
 // owner and staff receive exactly the same projection as any other player.
 function project(game, userId, context) {
-  const me = member(game, userId);
+  const me = participant(game, userId);
   if (!me) return null;
   const pack = getPack(game.kind);
   return {
@@ -203,12 +247,13 @@ function project(game, userId, context) {
       ready: game.phase === 'end' ? !!s.again : s.ready,
       online: s.bot || context.online.has(s.userId), voice: !s.bot && context.voice.has(s.userId),
     })),
-    me: { no: me.no, ...pack.project(game, me) },
-    log: game.log.slice(-36), solo: isSolo(game), objectives: pack.objectives(game.options),
+    me: { no: me.no, ...(me.ghost && { ghost: true }), ...pack.project(game, me) },
+    ...(pack.watchLimit && { watching: game.ghosts?.length || 0 }),
+    log: game.log.slice(-36), solo: !me.ghost && isSolo(game), objectives: pack.objectives(game.options),
     result: game.result && { ...game.result, roles: pack.reveal(game), record: game.record },
   };
 }
 
 module.exports = {
-  createTable, member, occupied, active, enter, departure, nextWake, tick, act, audioGroups, project,
+  createTable, member, participant, observe, occupied, active, enter, departure, nextWake, tick, act, move, audioGroups, project,
 };

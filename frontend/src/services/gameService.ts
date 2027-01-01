@@ -2,6 +2,7 @@ import { useGameStore } from '../stores/gameStore';
 import { useUserStore } from '../stores/userStore';
 import { getSocket } from './socketService';
 import type { GameAction, GameView } from '../types/game';
+import type { Motion, Point } from '../types/mystery';
 
 const prefix = 'vc_game_seat_';
 export const markPrefix = 'vc_table_marks_';
@@ -12,7 +13,8 @@ export function readSeatKey(roomId: string) {
   catch { return fallback.get(roomId); }
 }
 
-export function saveSeatKey(roomId: string, key?: string) {
+export function saveSeatKey(roomId: string, key?: string, watch = false) {
+  if (key && watch) key = 'ghost:' + key;
   if (key) fallback.set(roomId, key);
   else fallback.delete(roomId);
   try {
@@ -30,8 +32,34 @@ export function forgetSeatKeys() {
   } catch { /* No persistent session data available. */ }
 }
 
-export function joinPayload(roomId: string, extra?: { password?: string; invite?: string }) {
-  return { roomId, tableVersion: 1, seatKey: readSeatKey(roomId), ...extra };
+export function joinPayload(roomId: string, extra?: { password?: string; invite?: string; watch?: boolean }) {
+  const saved = readSeatKey(roomId);
+  const watching = !!saved?.startsWith('ghost:');
+  return { roomId, tableVersion: 1, seatKey: watching ? saved?.slice(6) : saved,
+    watch: watching, ...extra };
+}
+
+export async function walk(view: GameView, step: number, dir: Point): Promise<boolean | { retryAfterMs: number }> {
+  const socket = getSocket();
+  if (!socket?.connected || useUserStore.getState().connectionState !== 'connected') return false;
+  const sid = socket.id;
+  const { roomId, id, epoch } = view;
+  try {
+    const reply: { motion?: Motion; retryAfterMs?: number } = await socket.timeout(1600).emitWithAck('game:step', {
+      roomId, id, epoch, step, dx: dir.x, dy: dir.y,
+    });
+    if (reply.motion && socket.id === sid) {
+      useGameStore.getState().move(reply.motion);
+      return true;
+    }
+    if (reply.retryAfterMs && reply.retryAfterMs > 0 && reply.retryAfterMs <= 100 && socket.id === sid) {
+      return { retryAfterMs: reply.retryAfterMs };
+    }
+  } catch { /* Resolve a lost movement ACK from the authoritative board. */ }
+  if (socket.connected && socket.id === sid && useGameStore.getState().view?.epoch === epoch) {
+    socket.emit('game:sync', { roomId });
+  }
+  return false;
 }
 
 export async function sendGameAction(view: GameView, action: GameAction) {

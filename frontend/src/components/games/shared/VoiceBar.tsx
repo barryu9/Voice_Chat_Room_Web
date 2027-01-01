@@ -5,7 +5,7 @@ import { requestMicrophone } from '../../../services/microphoneService';
 import type { TableController } from '../types';
 import { Tool } from './Primitives';
 
-const scopes = { public: '全桌', team: '阵营密谈', pair: '双人密谈', floor: '个人发言', listen: '仅旁听', locked: '系统闭麦' };
+const scopes = { public: '全桌', team: '阵营密谈', pair: '双人密谈', floor: '个人发言', listen: '仅旁听', locked: '系统闭麦', scene: '同场景' };
 
 export function VoiceBar({ table }: { table: TableController }) {
   const { game, voice, open } = table;
@@ -14,7 +14,7 @@ export function VoiceBar({ table }: { table: TableController }) {
   const ptt = useMediaStore(s => s.pushToTalk);
   const muted = useMediaStore(s => s.isMicMuted);
   const restricted = useMediaStore(s => s.amIServerMuted);
-  const canAuto = voice.connected && !restricted && !ptt && !game.result;
+  const canAuto = voice.connected && !restricted && !ptt && !game.result && !game.me.ghost;
   const caption = !voice.connected ? '未加入语音' : restricted ? '已禁言' :
     (game.audio.grant ? (muted ? '静音 · ' : '发言 · ') : '') + scopes[mode];
   function toggleAuto() {

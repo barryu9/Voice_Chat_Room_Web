@@ -1,0 +1,65 @@
+.dr-extend { position:relative; flex-shrink:0; z-index:10; font-size:13px; }
+.dr-room-head .dr-extend { margin-left:auto; }
+.dr-room-head .dr-extend + time { margin-left:0; }
+.dr-extend button {
+  display:flex; align-items:center; gap:4px; padding:4px 8px; min-height:30px;
+  color:var(--gold); background:#deb2620d; border:1px solid #dfb97870; border-radius:7px; white-space:nowrap;
+}
+.dr-extend button svg { width:16px; height:16px; }
+.dr-extend button:enabled:is(:focus-visible,:hover) { background:var(--gold); color:var(--ink); }
+.dr-extend button:disabled { cursor:default; color:var(--dim); opacity:.8; }
+.dr-extend .dr-time-button .gt-timer { color:inherit; font-size:12px; }
+.dr-extend .dr-time-button b { font-weight:500; }
+.dr-time-vote, .dr-time-result {
+  position:absolute; right:0; top:calc(100% + 8px); padding:10px 12px; width:max-content;
+  border-radius:12px; background:#112528f7; border:1px solid #c59451;
+  color:#ffedcf; box-shadow:0 6px 24px #020a0fb3; line-height:1.5; text-align:left;
+}
+.dr-time-vote > div { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.dr-time-vote > div+div { margin-top:6px; }
+.dr-time-vote em { color:var(--green); font-style:normal; }
+.dr-time-vote b { font-size:12px; font-weight:500; margin-right:auto; }
+.dr-time-vote button:first-of-type { color:#9ce8c5; border-color:#8fe5ca82; background:#16413e; }
+.dr-time-vote .gt-timer { font-size:14px; margin:0; }
+/* Keep the scene's upper-right activity stream and the players on the map
+   unobstructed while another seat has an open request. */
+.dr-close-tools .dr-extend { position:static; }
+.dr-close-tools .dr-extend :is(.dr-time-vote,.dr-time-result) {
+  top:calc(100% + 8px); left:var(--margin); right:auto; pointer-events:auto;
+}
+.dr-room-head .dr-extend :is(.dr-time-vote,.dr-time-result) {
+  position:static; display:flex; align-items:center; gap:12px; padding:4px 8px;
+}
+.dr-room-head .dr-time-vote > div+div { margin:0; }
+.dr-room-head .dr-time-vote + button, .dr-room-head .dr-time-result + button { display:none; }
+.dr-debate .dr-extend :is(.dr-time-vote,.dr-time-result) {
+  top:auto; bottom:calc(100% + 8px); left:50%; transform:translateX(-50%);
+}
+@media (max-width:1160px) {
+  .dr-room-head:has(.dr-time-vote) > span { display:none; }
+  .dr-room-head .dr-extend .dr-time-vote { display:block; }
+  .dr-room-head .dr-time-vote button { min-height:22px; padding:2px 6px; }
+}
+@media (max-width:720px) {
+  .dr-room-head:has(.dr-time-vote) > .dr-visible { display:none; }
+  .dr-room-head:has(.dr-time-vote) h2 { white-space:nowrap; font-size:13px; }
+  .dr-room-head .dr-time-vote button { gap:1px; }
+  .dr-room-head .dr-extend .dr-time-vote > div { gap:5px; }
+  .dr-room-head .dr-extend .dr-time-vote { font-size:11px; }
+  .dr-room-head .dr-time-vote button svg { display:none; }
+  .dr-stream .dr-line { max-width:51vw; }
+}
+@media (max-width:1150px) {
+  .dr-closeup .dr-close-tools .dr-time-button b, .dr-closeup .dr-close-tools .dr-time-button time { display:none; }
+  .dr-closeup > header h2 { left:35%; }
+}
+@media (max-width:850px), (max-height:480px) {
+  .dr-time-button b, .dr-time-button time, .dr-closeup > header h2::before, .dr-closeup > header h2::after { display:none; }
+  .dr-extend .dr-time-button { min-height:24px; padding:3px 6px; }
+  .dr-closeup > header h2 { left:29%; }
+  .dr-time-vote,.dr-time-result { font-size:12px; padding:7px; }
+}
+@media (max-width:640px) {
+  .dr-closeup > header:has(.dr-extend) h2 { font-size:12px; letter-spacing:0; max-width:28%; overflow:hidden; }
+  .dr-room-head:has(.dr-extend) > span { display:none; }
+}

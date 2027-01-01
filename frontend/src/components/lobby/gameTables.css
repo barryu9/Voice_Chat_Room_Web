@@ -25,6 +25,16 @@
 }
 .table-tile.moon::before { background-image: url('../games/assets/village-night.webp'); }
 .table-tile.harbor::before { background-image: url('../games/assets/harbor.webp'); background-position: center 33%; }
+.table-tile.mystery::before { background-image: url('../games/assets/cinema-night.webp'); background-position: center 42%; }
+.table-tile.inn::before { background-image:url('../games/assets/inn-night.webp'); }
+.table-tile .tile-watch {
+  position:absolute; right:14px; bottom:62px; display:flex; gap:5px; align-items:center;
+  font-size:12px; padding:6px 9px; background:#102128e8; border:1px solid #9be7d9aa; color:#b2ffef; border-radius:9px;
+}
+.tile-watch:enabled:hover { background:#183d45; }
+.tile-watch:disabled { opacity:.6; }
+.table-tile:has(.tile-watch) .tile-title { max-width:calc(100% - 98px); }
+.table-tile:has(.tile-watch) .tile-info { min-height:146px; }
 .table-tile::after {
   border: 1px solid #fff3;
   border-radius: inherit;

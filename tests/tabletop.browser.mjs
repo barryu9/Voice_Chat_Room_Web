@@ -25,7 +25,7 @@ async function checkLayout(name, sizes) {
     await page.evaluate(() => new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok))));
     const results = await page.evaluate(() => {
       const failures = [];
-      for (const el of document.querySelectorAll('.gt-target,.gt-pin,.gt-turn button,.gt-tool,.gt-footer button')) {
+      for (const el of document.querySelectorAll('.gt-target,.gt-pin,.gt-turn button,.gt-tool,.gt-footer button,.dr-hot,.dr-inspector button.gt-btn')) {
         const r = el.getBoundingClientRect();
         if (!r.width || !r.height) continue;
         if (r.x < -1 || r.y < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1) {
@@ -254,11 +254,77 @@ async function practice(kind, title) {
     sizes.length, 'screens, annotations, refresh, recap, rematch');
 }
 
+async function cinema() {
+  const { table } = getRoom('table-mystery');
+  await tap('入座 · 雨夜末场');
+  await see('单人练习');
+  await checkLayout('cinema-lobby', sizes);
+  await scan('cinema-lobby');
+  await tap('游戏手册');
+  await tap('图鉴');
+  assert.equal(await page.locator('.dr-cast-member').count(), 6);
+  await scan('cinema-cast');
+  await tap('收起手册');
+  await tap('单人练习');
+  await tap('开始练习');
+  await tap('快进');
+  await stage('opening');
+  await tap('快进');
+  await tap('拆开剧本');
+  await tap('任务');
+  await scan('cinema-script');
+  await tap('我已读完');
+  await stage('scene');
+  await tap('快进');
+  await stage('explore');
+  await checkLayout('cinema-investigation', sizes);
+  await scan('cinema-investigation');
+  await tap('在场');
+  await page.getByTitle('标注 2 号', { exact: true }).click();
+  await tap('标为存疑');
+  await tap('保存标注');
+  await page.locator('.dr-roster').getByText('存疑').waitFor();
+  await page.locator('.dr-door').tap();
+  await page.locator('[data-map="hall"]').waitFor();
+  const before = await snapshot(page);
+  await page.reload();
+  await login(page, '老水手');
+  await stage('explore');
+  await page.locator('[data-map="hall"]').waitFor();
+  assert.deepEqual((await snapshot(page)).me.role, before.me.role);
+  await tap('在场');
+  await page.locator('.dr-roster').getByText('存疑').waitFor();
+  await tap('快进');
+  await page.getByText('即将集合').waitFor();
+  await tap('快进');
+  await stage('gather');
+  await tap('快进');
+  await stage('discuss');
+  await scan('cinema-discussion');
+  await tap('结束讨论');
+  await stage('ballot');
+  await checkLayout('cinema-vote', sizes);
+  await tap('弃票');
+  await stage('verdict');
+  for (let pass = 0; pass < 16 && table.state.phase !== 'end'; pass++) await deadline(table);
+  await stage('end');
+  await tap('复盘');
+  await page.getByText('查看完整真相').click();
+  await scan('cinema-verdict');
+  await press('Escape');
+  await tap('再来一局');
+  await stage('lobby');
+  await tap('离开游戏桌');
+  await see('入座 · 雨夜末场');
+  console.log('PASS 雨夜末场, 6 participants, touch, recovery, handbook, marks, ballot, reveal');
+}
+
 try {
   fixture = await openBrowser(server.origin);
   page = await guest(fixture, '老水手', '', errors, { hasTouch: true });
   await practice('moon', '月隐村');
   await practice('harbor', '雾港议会');
+  await cinema();
   await page.setViewportSize({ width: 667, height: 375 });
   await tap('+ 创建频道');
   await page.getByLabel('房间类型').selectOption('harbor');

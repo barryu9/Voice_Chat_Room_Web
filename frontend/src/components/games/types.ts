@@ -39,6 +39,10 @@ export interface TargetMode {
 }
 
 export interface GameSpec {
+  Rules?: ComponentType<{ table: TableController }>;
+  Identity?: ComponentType<{ table: TableController }>;
+  Almanac?: ComponentType<{ table: TableController }>;
+  Verdict?: ComponentType<{ table: TableController }>;
   // UI-side public descriptions only. Eligibility and results always come
   // from a projected server snapshot.
   Board: ComponentType<BoardProps>;

@@ -54,6 +54,8 @@ export const RoomPanel: React.FC = () => {
   const announcements = useRoomStore((s) => s.announcements);
   const selfLatency = useRoomStore(s => myUserId ? s.peerLatencies.get(myUserId) : undefined);
   const isVoiceConnected = useMediaStore((s) => s.isVoiceConnected);
+  const hasSender = useMediaStore(s => !!s.producer);
+  const prepareReviewMic = !!game?.me.ghost && !!game.audio.grant && isVoiceConnected && !hasSender;
   const setVoiceConnected = useMediaStore((s) => s.setVoiceConnected);
   const isAllMuted = useMediaStore((s) => s.isAllMuted);
   const toggleMuteAll = useMediaStore((s) => s.toggleMuteAll);
@@ -212,14 +214,23 @@ export const RoomPanel: React.FC = () => {
     try {
       // Start the context inside the user's gesture on mobile browsers.
       void initAudioContext().catch(() => {});
+      const view = useGameStore.getState().view;
+      const review = view?.me.ghost && useMediaStore.getState().isVoiceConnected ? view.audio.grant : undefined;
+      if (view?.me.ghost && !review) {
+        if (!useMediaStore.getState().isVoiceConnected) await handleVoiceConnect();
+        return;
+      }
       const input = await runVoicePreflight();
-      if (session !== voiceGeneration() || useMediaStore.getState().voiceReconnectPending) {
+      if (session !== voiceGeneration() || useMediaStore.getState().voiceReconnectPending ||
+          (review && review !== useGameStore.getState().view?.audio.grant)) {
         input?.stream.getTracks().forEach(track => track.stop());
         return;
       }
       if (input) {
         setShowPreflight(false);
-        await handleVoiceConnect(input);
+        const ready = await handleVoiceConnect(input);
+        if (ready && review && review === useGameStore.getState().view?.audio.grant &&
+            !useMediaStore.getState().pushToTalk && !document.hidden) await requestMicrophone(false);
       } else {
         setShowPreflight(true);
       }
@@ -227,6 +238,18 @@ export const RoomPanel: React.FC = () => {
       socket.off('disconnect', interrupted);
     }
   }, [connecting, preflightRunning, currentRoom, connectionState, runVoicePreflight, handleVoiceConnect]);
+
+  // At rematch the server has already revoked speech. Release local capture
+  // too, then reconnect the observer without asking for the microphone.
+  useEffect(() => {
+    if (!game?.me.ghost || game.result || !currentRoom || game.roomId !== currentRoom) return;
+    setShowPreflight(false);
+    if (!hasSender) return;
+    stopProduce();
+    const media = useMediaStore.getState();
+    media.requestVoiceReconnect(currentRoom);
+    media.setVoiceReconnectRoomReady(true);
+  }, [game?.me.ghost, game?.result, game?.roomId, hasSender, currentRoom, stopProduce]);
 
   useEffect(() => {
     if (!voiceReconnectPending || !voiceReconnectTargetRoom || !voiceReconnectRoomReady) return;
@@ -295,7 +318,7 @@ export const RoomPanel: React.FC = () => {
     getSocket()?.emit(EVENTS.CLIENT.ROOM_LEAVE);
     const table = useGameStore.getState();
     if (table.view) {
-      if (['lobby', 'end'].includes(table.view.phase)) saveSeatKey(table.view.roomId);
+      if (table.view.me.ghost || ['lobby', 'end'].includes(table.view.phase)) saveSeatKey(table.view.roomId);
       table.clear();
     }
     useMediaStore.getState().reset();
@@ -484,7 +507,9 @@ export const RoomPanel: React.FC = () => {
 
   const controls = (
     <AudioControls
-      micLock={game ? !isVoiceConnected ? '请先加入语音' : !game.audio.grant ? '当前阶段由系统闭麦' : undefined : undefined}
+      micLock={game ? !isVoiceConnected ? '请先加入语音' : !game.audio.grant ? '当前阶段由系统闭麦' :
+        prepareReviewMic && (preflightRunning || connecting) ? '正在接入麦克风' : undefined : undefined}
+      prepareReviewMic={prepareReviewMic}
       gain={gain}
       muted={muted}
       threshold={threshold}
@@ -496,7 +521,7 @@ export const RoomPanel: React.FC = () => {
       echoCancellationEnabled={echoCancellationEnabled}
       autoGainControlEnabled={autoGainControlEnabled}
       vocalEnhancerEnabled={vocalEnhancerEnabled}
-      onToggleMute={handleMicToggle}
+      onToggleMute={prepareReviewMic && !amIServerMuted ? handleVoiceJoinRequest : handleMicToggle}
       onGainChange={updateGain}
       onThresholdChange={updateThreshold}
       onNoiseSuppressionToggle={handleNoiseSuppressionToggle}

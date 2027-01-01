@@ -13,6 +13,7 @@ import { useMarks } from './useMarks';
 const common: Record<string, string> = { lobby: '等待入座', countdown: '即将发牌', reveal: '确认身份', end: '本局结束' };
 
 function interaction(game: GameView, spec: GameSpec) {
+  if (game.me.ghost) return;
   if (game.phase === 'lobby') {
     const seats = Array.from({ length: game.options.size }, (_, i) => i + 1)
       .filter(n => !game.seats.some(s => s.no === n));
@@ -55,6 +56,7 @@ function useKeys(table: TableController, cancel: () => void) {
       if (!holding) return;
       const grant = holding;
       holding = '';
+      useGameStore.setState({ heldGrant: undefined });
       if (grant === useGameStore.getState().view?.audio.grant) void requestMicrophone(true);
     }
     function up(e: KeyboardEvent) { if (e.code === 'KeyV') release(); }
@@ -70,6 +72,7 @@ function useKeys(table: TableController, cancel: () => void) {
           !media.amIServerMuted && media.isMicMuted && !media.micOpening && !useGameStore.getState().automatic) {
         e.preventDefault();
         holding = game.audio.grant;
+        useGameStore.setState({ heldGrant: holding });
         void requestMicrophone(false);
         return;
       }

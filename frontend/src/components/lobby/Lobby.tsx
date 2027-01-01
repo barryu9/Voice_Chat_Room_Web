@@ -98,13 +98,15 @@ export const Lobby: React.FC = () => {
     setPendingChannelId('');
   }, [pendingChannelId, channels, showAdmin]);
 
-  const handleJoin = (roomId: string) => {
-    getSocket()?.emit(EVENTS.CLIENT.ROOM_JOIN, joinPayload(roomId));
+  const watching = useRef(false);
+  const handleJoin = (roomId: string, watch = false) => {
+    getSocket()?.emit(EVENTS.CLIENT.ROOM_JOIN, joinPayload(roomId, { watch }));
   };
 
-  const handleJoinWithPwd = (roomId: string) => {
+  const handleJoinWithPwd = (roomId: string, watch = false) => {
+    watching.current = watch;
     if (showAdmin) {
-      handleJoin(roomId);
+      handleJoin(roomId, watch);
       return;
     }
     setPwdRoomId(roomId);
@@ -112,10 +114,11 @@ export const Lobby: React.FC = () => {
   };
 
   const handlePwdSubmit = async (password: string) => {
-    getSocket()?.emit(EVENTS.CLIENT.ROOM_JOIN, joinPayload(pwdRoomId, { password }));
+    getSocket()?.emit(EVENTS.CLIENT.ROOM_JOIN, joinPayload(pwdRoomId, { password, watch: watching.current }));
   };
 
   const handlePwdClose = () => {
+    watching.current = false;
     setPwdRoomId('');
     setPwdError('');
     setPendingChannelId('');

@@ -1,0 +1,514 @@
+const {
+  GameError, check, integer, stage, living, log, finish, voiceGroup, seatAt, leaders,
+  numbers, voteLog, submitted, submit,
+} = require('../rules');
+const activity = require('./activity');
+const extension = require('./extension');
+const casting = require('./casting');
+const relations = require('./relations');
+const { inventory } = require('./inventory');
+
+const standardClocks = [
+  { key: 'read', title: '独立读本', seconds: 240, min: 180, max: 300 },
+  { key: 'explore', title: '每幕探索', seconds: 180, min: 45, max: 3600 },
+  { key: 'grace', title: '集合缓冲', seconds: 30, min: 5, max: 120 },
+  { key: 'discuss', title: '集中讨论', seconds: 120, min: 30, max: 1800 },
+  { key: 'ballot', title: '每次投票', seconds: 40, min: 10, max: 90 },
+];
+const lineSeconds = 25;
+const sides = ['平民', '凶手'];
+const onTile = (a, b) => a.x === b.x && a.y === b.y;
+const occupations = c => ({ skill: c.id, name: c.name, count: 1, limit: 0, unique: false, side: '剧中人' });
+
+// An independent case owns every secret and prop. Only whitelisted fields may
+// appear in the room schema, the moving figures or another player's notebook.
+function createMystery(book) {
+  const { id, title, edition, min, max, acts, cast, maps, spawns } = book;
+  const clocks = standardClocks.map(c => ({ ...c, seconds: book.timers?.[c.key] ?? c.seconds }));
+  const votes = book.votes || [];
+  const doors = m => [m.door, ...(m.exits || [])];
+  const everyone = g => g.seats.concat(g.ghosts || []);
+  const roleOf = seat => cast.find(c => c.id === seat.role.skill);
+  const killer = game => game.seats.find(s => s.role.skill === book.culprit);
+  const act = g => acts[g.round - 1];
+  const mapOf = name => maps.find(m => m.id === name);
+  const where = (game, seat) => game.data.positions[seat.no];
+  const places = maps.flatMap(m => m.places.map(p => ({ ...p, map: m.id })));
+  const site = key => places.find(p => p.id === key);
+  const clues = acts.flatMap(a => a.clues);
+  const clue = key => clues.find(c => c.id === key);
+  const bag = inventory(book,clue,roleOf);
+  const found = (g, key) => g.data.evidence.some(e => e.id === key);
+  const available = (g,s,c) => c && !bag.owned(g,s,c.id) && !s.emptySites?.includes(c.at) &&
+    !(c.unique && found(g,c.id));
+  const exposed = (g,c) => c && !!g.data.traces?.[c.id];
+  const required = seat => !roleOf(seat).required || seat.requiredDone;
+
+  check(cast.length === max && spawns.length >= max && acts.length > 0);
+  check(cast.slice(0, min).some(c => c.id === book.culprit && c.required));
+  check(new Set(clues.map(c => c.id)).size === clues.length);
+  check(new Set(cast.map(c => c.id)).size === cast.length);
+  check(new Set(places.map(p => p.id)).size === places.length);
+  for (const map of maps) {
+    const walkable = (x, y) => map.tiles[y]?.[x] === '.';
+    check(doors(map).every(d => mapOf(d.to) && doors(mapOf(d.to)).filter(o => o.to === map.id).length === 1) && map.tiles.every(row => row.length === map.tiles[0].length));
+    check([...doors(map), ...map.places].every(p => walkable(p.x, p.y)));
+    check([map.start, ...(map.entries || []), ...(map === maps[0] ? spawns : [])].every(([x, y]) => walkable(x, y)));
+  }
+  for (const c of cast) check(site(c.task[0]) && (!c.required || site(c.required[0])) && (!c.power || site(c.power.at)));
+  check(votes.every(n => Number.isInteger(n) && n > 0 && n < acts.length));
+  for (const a of acts) {
+    check(a.keys.length && a.keys.every(key => a.clues.some(c => c.id === key)));
+    check((a.callNeeds || []).every(key => a.clues.some(c => c.id === key)));
+    check(new Set(a.clues.map(c => c.at)).size === a.clues.length);
+    for (const c of a.clues) {
+      check(site(c.at) && c.story);
+      if (c.forRole) check(cast.slice(0,min).some(p => p.id === c.forRole));
+      for (const needed of [].concat(c.needs || [])) {
+        check(a.clues.slice(0, a.clues.indexOf(c)).some(x => x.id === needed), '证物依赖顺序错误');
+        check(c.thoughts?.[needed], '缺少角色内心提示');
+      }
+      if (c.puzzle) check(c.puzzle.question && c.puzzle.answer && c.puzzle.explain && !c.readOpen);
+    }
+  }
+
+  function configure(input, cap) {
+    const size = integer(input?.size, min, Math.min(cap, max), '人数');
+    for (const flag of ['hideChecked','puzzleHelp']) check(input[flag] === undefined || typeof input[flag] === 'boolean');
+    check(input.edition === edition, '剧本版本已更新，请重新配局');
+    check(typeof input.interim === 'boolean', '幕间投票设置无效');
+    const timers = {};
+    for (const c of clocks) timers[c.key] = integer(input.clocks?.[c.key], c.min, c.max, c.title);
+    return { size, edition, hideChecked:!!input.hideChecked, puzzleHelp:input.puzzleHelp ?? true, interim: !!votes.length && input.interim, clocks: timers, roles: cast.slice(0, size).map(occupations) };
+  }
+  const defaults = size => configure({ size, edition, interim: true,
+    clocks: Object.fromEntries(clocks.map(c => [c.key, c.seconds])) }, max);
+  function schema(cap) {
+    return { skills: [], clocks, presets: Array.from({ length: cap - min + 1 }, (_, i) => defaults(min + i)),
+      script: { edition, title, acts: acts.length, votes, maps, cast: cast.map(({ id, name, public: bio, job, power }) =>
+        ({ id, name, job, bio, ability: power?.name })) } };
+  }
+  function objectives() {
+    return [
+      { side: '平民', text: '任一轮投出凶手即胜。终投后凶手仍未完成必做任务，平民也获胜。所有平民任务均为选做。' },
+      { side: '凶手', text: '完成本人剧本上的必做任务，并躲过全部投票。选做任务只影响补充情报和结局。' },
+    ];
+  }
+
+  function deal(g) {
+    const deck = casting.deal(g);
+    g.seats.forEach((s, i) => {
+      const role = deck[i];
+      s.role = { ...role, side: role.skill === book.culprit ? '凶手' : '平民' };
+      s.taskDone = false;
+      s.requiredDone = false;
+    });
+    g.data = { evidence: [], reports: [], offers: [], positions: {}, serial: 0 };
+  }
+  // Every line owns a server deadline and a fresh voice grant. A late or
+  // duplicated acknowledgement cannot skip another line, even by the same actor.
+  const performance = (g,phase) => phase === 'opening' ? book.opening : act(g).scene;
+  function cue(g, phase, index, now) {
+    const [name,text] = performance(g,phase)[index];
+    const actor = g.seats.find(s => s.alive && !s.bot && roleOf(s).name === name);
+    g.data.line = index;
+    stage(g,phase,now,actor ? lineSeconds : Math.max(7,Math.ceil(text.length/5)),actor?.no ?? 0);
+  }
+  function opening(g, now) { cue(g,'opening',0,now); }
+  function endPerformance(g,now) {
+    delete g.data.line;
+    if (g.phase === 'opening') stage(g,'read',now,g.options.clocks.read);
+    else explore(g,now);
+  }
+  function nextLine(g,now) {
+    const index = (g.data.line ?? 0) + 1;
+    if (index < performance(g,g.phase).length) return cue(g,g.phase,index,now);
+    endPerformance(g,now);
+  }
+  function startAct(g, now) {
+    g.round++;
+    g.data.ousted = 0;
+    cue(g,'scene',0,now);
+    log(g, act(g).title);
+  }
+  function landing(g, room, observer) {
+    const group = observer ? everyone(g) : living(g);
+    const occupied = group.map(s => where(g, s)).filter(p => p?.map === room.id);
+    const candidates = [room.start, ...(room.entries || [])];
+    return candidates.find(([x, y]) => !occupied.some(p => p.x === x && p.y === y)) || room.start;
+  }
+  function arrive(g, ghost) {
+    if (g.phase !== 'explore') return;
+    const [x, y] = landing(g, maps[0], true);
+    g.data.positions[ghost.no] = { x, y, map: maps[0].id, face: 'down', step: 0 };
+    g.data.serial++;
+  }
+  function explore(g, now) {
+    stage(g, 'explore', now, g.options.clocks.explore);
+    g.data.serial = 0;
+    delete g.data.gather;
+    g.data.positions = {};
+    for (const s of g.seats) {
+      delete s.challenge;
+      delete s.detail;
+      delete s.receipt;
+      s.emptySites = [];
+      const [x, y] = spawns[s.no - 1];
+      g.data.positions[s.no] = { x, y, map: maps[0].id, face: 'down', step: 0 };
+      if (s.bot && s.alive && roleOf(s).required) s.requiredDone = true;
+    }
+    for (const ghost of g.ghosts || []) arrive(g, ghost);
+  }
+  // Keep the same epoch and audio grants while the last searches finish.
+  // Further evidence cannot restart the countdown or shorten it.
+  function summon(g, now, reason) {
+    if (g.data.gather) return;
+    extension.clear(g);
+    g.data.gather = reason;
+    g.until = now + 1000 * (g.options.clocks.grace ?? 30);
+    log(g, reason + '，请完成手头的调查');
+  }
+  function gather(g, now) {
+    stage(g, 'gather', now, 6);
+    g.data.offers = [];
+    for (const s of g.seats) {
+      delete s.challenge;
+      delete s.detail;
+    }
+  }
+  function discuss(g, now) {
+    if (!act(g).keys.every(key => found(g, key))) {
+      g.data.reports.push({ round: g.round, text: act(g).fallback });
+    }
+    log(g, '全员集中讨论');
+    stage(g, 'discuss', now, g.options.clocks.discuss);
+  }
+  function closeAct(g, now) {
+    extension.clear(g);
+    for (const s of g.seats) delete s.exhibit;
+    const final = g.round === acts.length;
+    if (!final && (!votes.includes(g.round) || !g.options.interim || living(g).length <= 3)) {
+      log(g, !votes.includes(g.round) ? '本幕只讨论，不投票' :
+        g.options.interim ? '剩余三人，保留终投席位，跳过幕间投票' : '房规关闭了幕间投票');
+      return startAct(g, now);
+    }
+    stage(g, 'ballot', now, g.options.clocks.ballot);
+    // Practice seats never read the private solution to choose a target.
+    // Their abstentions let a solo player exercise either outcome.
+    for (const s of living(g)) if (s.bot) g.choices[s.no] = 0;
+    if (submitted(g)) verdict(g, now);
+  }
+  function ending(g, now, branch, winner, reason) {
+    const actor = killer(g);
+    const [title, story] = book.endings[branch];
+    g.data.resolution = { title, story, truth: book.truth, culprit: actor.no,
+      required: !!required(actor), optional: actor.taskDone, assignment: roleOf(actor).required[1] };
+    finish(g, now, winner, reason);
+  }
+  function verdict(g, now) {
+    voteLog(g, g.round === acts.length ? '最终投票' : '幕间投票');
+    const top = leaders(g.choices);
+    if (top.length === 1) {
+      const seat = seatAt(g, top[0]);
+      seat.alive = false;
+      g.data.ousted = seat.no;
+      log(g, seat.no + ' 号 ' + seat.role.name + ' 出局');
+      if (seat === killer(g)) return ending(g, now, 'caught', '平民', seat.role.name + ' 被投出，凶手落网');
+    } else log(g, top.length ? '最高票并列，无人出局' : '全员弃票，无人出局');
+    if (g.round < acts.length) return stage(g, 'verdict', now, 7);
+    const actor = killer(g);
+    if (!required(actor)) return ending(g, now, 'failed', '平民', '凶手躲过终投，但未完成必做任务');
+    ending(g, now, actor.taskDone ? 'perfect' : 'escaped', '凶手', '凶手完成必做任务并躲过终投');
+  }
+  function advance(g, now) {
+    switch (g.phase) {
+      case 'opening':
+      case 'scene': return nextLine(g,now);
+      case 'read': return startAct(g, now);
+      case 'explore': return g.data.gather ? gather(g, now) : summon(g, now, '探索时间到');
+      case 'gather': return discuss(g, now);
+      case 'discuss': return closeAct(g, now);
+      case 'ballot': return verdict(g, now);
+      case 'verdict': return startAct(g, now);
+      default: check(false);
+    }
+  }
+
+  function canCall(g, seat) {
+    return !!(g.phase === 'explore' && !g.data.gather && seat.alive &&
+      (act(g).callNeeds || []).every(key => bag.usable(g,seat,key)) &&
+      act(g).keys.some(key => bag.usable(g,seat,key)));
+  }
+  function passage(g, seat, cmd) {
+    const here = where(g, seat);
+    const room = mapOf(here.map);
+    const door = doors(room).find(p => onTile(here, p));
+    check(door && cmd.step === here.step, '请先走到门口');
+    const dest = mapOf(door.to);
+    const back = doors(dest).find(d => d.to === room.id);
+    const dx = back.x < 4 ? 1 : back.x >= dest.tiles[0].length - 4 ? -1 : 0;
+    const dy = dx ? 0 : back.y < dest.tiles.length / 2 ? 1 : -1;
+    // Walk through the matching threshold, spreading arrivals along its inside edge.
+    const spots = [1,2,3].flatMap(depth => [0,-1,1,-2,2].map(side => ({
+      x:back.x + dx * depth + dy * side, y:back.y + dy * depth + dx * side,
+    }))).filter(p => dest.tiles[p.y]?.[p.x] === '.' && !dest.places.some(q => onTile(q,p)));
+    const others = seat.ghost ? everyone(g) : living(g);
+    const arrival = spots.find(p => !others.some(s => where(g,s).map === dest.id && onTile(p,where(g,s)))) || spots[0];
+    check(arrival);
+    Object.assign(here,arrival);
+    here.map = dest.id;
+    here.face = dx > 0 ? 'right' : dx < 0 ? 'left' : dy > 0 ? 'down' : 'up';
+    here.step++;
+    g.data.serial++;
+    bag.cancel(g,seat.no);
+    delete seat.challenge;
+    delete seat.detail;
+  }
+  function missing(g, seat, next) {
+    if (next?.readOpen && exposed(g,next)) return;
+    const key = [].concat(next?.needs || []).find(id => !bag.usable(g,seat,id));
+    if (!key) return;
+    return roleOf(seat).voice + next.thoughts[key];
+  }
+
+  // Entering, examining and claiming are separate decisions. No room log.
+  function inspect(g, seat, now, cmd) {
+    const here = where(g, seat);
+    const room = mapOf(here.map);
+    const place = room.places.find(p => onTile(here, p));
+    check(place, '请站在闪光格或门口再按 E');
+    const profile = roleOf(seat);
+    const personal = profile.task[0] === place.id;
+    const mandatory = profile.required?.[0] === place.id;
+    const current = act(g).clues.find(c => c.at === place.id);
+    const next = available(g,seat,current) ? current : undefined;
+    if (cmd.action === 'inspect') {
+      if (!seat.detail) {
+        const mine = current && bag.owned(g,seat,current.id);
+        const spent = !mine && !next && !!current;
+        const quiet = !current && !personal && !mandatory && profile.power?.at !== place.id;
+        seat.detail = { at:place.id, step:here.step, open:!!(mine || spent || quiet || exposed(g,next) || (next && seat.challenge === next.id)), spent, quiet };
+        if (spent && !seat.emptySites?.includes(place.id)) (seat.emptySites ??= []).push(place.id);
+      }
+      return;
+    }
+    check(seat.detail?.step === here.step && seat.detail.at === place.id && cmd.at === place.id, '请先查看此处的近景');
+    if (cmd.action === 'arrange') return bag.arrange(g,seat,cmd);
+    if (cmd.action === 'uncover') {
+      check(!seat.detail.open, '已经翻开了');
+      seat.detail.open = true;
+      if (current && !next && !bag.owned(g,seat,current.id)) {
+        seat.detail.spent = true;
+        (seat.emptySites ??= []).push(place.id);
+      }
+      return;
+    }
+    check(seat.detail.open, '请先找到画面中的物件');
+    if (cmd.action === 'personal') {
+      check((personal && !seat.taskDone) || (mandatory && !seat.requiredDone), '此处没有待办的个人任务');
+      if (personal) seat.taskDone = true;
+      if (mandatory) seat.requiredDone = true;
+      const [, title, text] = personal ? profile.task : profile.required;
+      bag.remember(g,seat,personal ? 'task' : 'required',place.id,title,text);
+      return;
+    }
+    if (cmd.action === 'power') {
+      const power = profile.power;
+      check(power && !seat.powerUsed && power.at === place.id, '此处无法施展此能力');
+      seat.powerUsed = true;
+      bag.remember(g,seat,'power',place.id,power.name,power.reward);
+      return;
+    }
+    if (!next && current && !bag.owned(g,seat,current.id) && !seat.detail.spent) {
+      seat.detail.spent = true;
+      (seat.emptySites ??= []).push(place.id);
+      delete seat.challenge;
+      return;
+    }
+    check(next, '这里已经没有新的发现');
+    const hint = missing(g,seat,next);
+    check(!hint, hint);
+    if (cmd.action === 'solve') {
+      check(next.puzzle && seat.challenge === next.id && cmd.clue === next.id, '机关已变化，请重新调查');
+      check(!seat.retryAt || seat.retryAt <= now, '请稍候再试');
+      check(typeof cmd.answer === 'string' && cmd.answer.length <= 24, '答案格式有误');
+      if (cmd.answer.normalize('NFKC').trim() !== next.puzzle.answer) {
+        seat.retryAt = now + 3000;
+        seat.mistakes = (seat.mistakes || 0) + 1;
+        return;
+      }
+    }
+    if (next.puzzle && cmd.action !== 'solve') {
+      if (seat.lastLock !== next.id) { seat.mistakes = 0; seat.retryAt = 0; }
+      seat.lastLock = next.id;
+      seat.challenge = next.id;
+      return;
+    }
+    delete seat.challenge;
+    g.data.evidence.push({ round:g.round, id:next.id, by:seat.no, owner:seat.no });
+    bag.notify(seat,next.id);
+    // Default to putting things back. Only an explicit choice leaves an open site.
+    (g.data.traces ??= {})[next.id] = !!next.unique;
+    (g.data.lastFind ??= {})[next.id] = seat.no;
+  }
+  function play(g, seat, cmd, now, context) {
+    if (cmd.action === 'finishLine' || cmd.action === 'skipLine') {
+      check((g.phase === 'opening' || g.phase === 'scene') && !g.pausedAt &&
+        g.speaker === seat.no && !seat.bot, '请等到自己的台词');
+      return nextLine(g,now);
+    }
+    if (cmd.action === 'extend' || cmd.action === 'voteTime') return extension.play(g,seat,cmd,now);
+    if (cmd.action === 'offer' || cmd.action === 'exchange') return bag.exchange(g,seat,cmd,now,context);
+    if (cmd.action === 'exhibit') return bag.exhibit(g,seat,cmd);
+    if (g.phase === 'read' || g.phase === 'discuss') {
+      check(cmd.action === (g.phase === 'read' ? 'seen' : 'conclude'));
+      submit(g, seat, 1, [1]);
+      if (submitted(g, living(g).filter(s => !s.bot))) advance(g, now);
+    } else if (g.phase === 'explore') {
+      if (['inspect','uncover','take','personal','power','solve','arrange','leaveSite','gesture'].includes(cmd.action)) {
+        const pos = where(g, seat);
+        check(cmd.step === pos.step, '位置有变，请重新互动');
+        const room = mapOf(pos.map);
+        if (cmd.action === 'inspect' && doors(room).some(p => onTile(pos,p))) return passage(g,seat,cmd);
+        const here = room.places.find(p => onTile(pos,p));
+        check(here, '请站在调查点上');
+        activity.checkAccess(g,seat,here,cmd,now);
+        if (cmd.action === 'leaveSite') {
+          delete seat.detail;
+          return;
+        }
+        if (cmd.action !== 'gesture') inspect(g,seat,now,cmd);
+        activity.record(g,seat,here,cmd,now);
+        return;
+      }
+      check(cmd.action === 'summon' && canCall(g, seat), '现在还不能发起召集');
+      summon(g, now, seat.no + ' 号 · ' + roleOf(seat).name + ' 发起了讨论');
+    } else if (g.phase === 'ballot') {
+      check(cmd.action === 'choose');
+      submit(g, seat, cmd.target, [0, ...numbers(living(g)).filter(n => n !== seat.no)]);
+      if (submitted(g)) verdict(g, now);
+    } else check(false);
+  }
+
+  function move(g, s, cmd, now) {
+    const { dx, dy } = cmd;
+    const pos = where(g, s);
+    check(Number.isInteger(dx) && Number.isInteger(dy) && Math.abs(dx) + Math.abs(dy) === 1);
+    check(pos.step === cmd.step, '位置已更新');
+    if (pos.last && now < pos.last + 100) {
+      throw Object.assign(new GameError('移动太快'), { retryAfterMs: pos.last + 100 - now });
+    }
+    check(mapOf(pos.map).tiles[pos.y + dy]?.[pos.x + dx] === '.', '这里无法通过');
+    pos.x += dx;
+    pos.y += dy;
+    pos.face = dx < 0 ? 'left' : dx > 0 ? 'right' : dy < 0 ? 'up' : 'down';
+    pos.last = now;
+    const wasInspecting = !!s.detail;
+    activity.clear(s);
+    pos.step++;
+    g.data.serial++;
+    return wasInspecting;
+  }
+  function motion(g, seat) {
+    if (g.phase !== 'explore') return;
+    const map = where(g, seat).map;
+    const figures = everyone(g).filter(s => (s.ghost || s.alive || s === seat) && where(g, s).map === map).map(s => {
+      const { x, y, face, step } = where(g, s);
+      return { no: s.no, x, y, face, step, ...(s.ghost && { ghost: true }) };
+    });
+    return { id: g.id, epoch: g.epoch, map, serial: g.data.serial, figures };
+  }
+  function audio(g) {
+    if (g.phase === 'discuss') return [voiceGroup('public', living(g), everyone(g))];
+    if (g.phase !== 'explore') return [];
+    return maps.map(m => {
+      const audience = everyone(g).filter(s => where(g, s).map === m.id);
+      return { ...voiceGroup('scene', audience.filter(s => s.alive), audience), space: m.id };
+    });
+  }
+  function project(g, seat) {
+    if (g.phase === 'lobby' || g.phase === 'countdown') return seat.ghost ? {} : casting.view(g,seat);
+    if (!seat.role && !seat.ghost) return {};
+    if (g.phase === 'opening') return { drama: { lines: book.opening, line:g.data.line } };
+    const chapter = act(g);
+    const profile = seat.ghost ? null : roleOf(seat);
+    const power = profile?.power;
+    const puzzle = g.phase === 'explore' && seat.detail && seat.challenge && clue(seat.challenge);
+    const detail = g.phase === 'explore' && seat.detail;
+    const focused = detail && !detail.spent && chapter.clues.find(c => c.at === detail.at && !bag.owned(g,seat,c.id));
+    const hint = detail?.open ? missing(g,seat,focused) : undefined;
+    function task(data, done, mandatory) {
+      const spot = site(data[0]);
+      return { at: spot.id, place: mapOf(spot.map).title + ' · ' + spot.name, label: data[1], mandatory,
+        done, reward: done ? data[2] : undefined };
+    }
+    const tasks = profile ? [task(profile.task, seat.taskDone, false)] : [];
+    if (profile?.required) tasks.unshift(task(profile.required, seat.requiredDone, true));
+    const inventory = bag.project(g,seat);
+    const locations = g.phase === 'explore' ? chapter.clues
+      .filter(c => !bag.owned(g,seat,c.id) && !seat.emptySites?.includes(c.at)).map(c => c.at) : [];
+    // Observers see the environment, never owners, text, inventory or private actions.
+    const scenery = g.phase === 'explore' ? clues.flatMap(c => {
+      if (!exposed(g,c) || site(c.at).map !== where(g,seat).map) return [];
+      const e = g.data.evidence.find(v => v.id === c.id);
+      return e ? [{ at:c.at, round:e.round }] : [];
+    }) : undefined;
+    return {
+      role: seat.role, choice: g.choices[seat.no],
+      targets: g.phase === 'ballot' && seat.alive ? numbers(living(g)).filter(n => n !== seat.no) : [],
+      drama: {
+        title: chapter?.title, question: chapter?.question, lines: g.phase === 'scene' ? chapter.scene : undefined, line:g.data.line,
+        recap: [
+          { title: '序幕', lines: book.opening },
+          ...acts.slice(0, g.phase === 'scene' ? g.round - 1 : g.round).map(a => ({ title: a.title, lines: a.scene })),
+        ],
+        profile: profile ? { impressions:g.seats.filter(p => p !== seat).map(p => ({
+          no:p.no, character:p.role.skill, text:relations[profile.id][p.role.skill],
+        })), story: profile.story, timeline: profile.timeline, secret: profile.secret, question: profile.question, tasks,
+          power: power && { at: power.at, name: power.name, place: mapOf(site(power.at).map).title + ' · ' + site(power.at).name,
+            text: power.text, reward: seat.powerUsed ? power.reward : undefined } } : undefined,
+        detail: detail ? { at: detail.at, step: detail.step, open: detail.open,
+          quiet:detail.quiet, spent:detail.spent, needs:hint, exposed:!!(focused?.readOpen && exposed(g,focused)), lock:!!focused?.puzzle && !hint } : undefined,
+        challenge: puzzle && !hint ? { id: puzzle.id, at: puzzle.at, question: puzzle.puzzle.question,
+          digits: puzzle.puzzle.answer.length, mistakes: seat.mistakes,
+          materials: [].concat(puzzle.needs || []),
+          hint: seat.mistakes >= 2 ? puzzle.puzzle.hint : undefined,
+          solution: seat.mistakes >= 3 && g.options.puzzleHelp ?
+            { answer:puzzle.puzzle.answer, steps:puzzle.puzzle.explain } : undefined } : undefined,
+        gathering: g.phase === 'explore' ? g.data.gather : g.phase === 'gather' ? book.gathering : undefined,
+        players: g.seats.map(s => ({ no: s.no, character: s.role.skill,
+          map: g.phase === 'explore' ? where(g, s).map : undefined })),
+        extension: extension.project(g,seat),
+        activities:activity.activities(g,seat), locations, scenery, ...inventory, reports:g.data.reports, emptySites:seat.emptySites,
+        collected:inventory.evidence.filter(e => e.key && e.round === g.round).length,
+        call: canCall(g, seat), resolution: g.result ? g.data.resolution : undefined,
+      },
+    };
+  }
+
+  return { id, title, min, max, defaults, configure, schema, objectives, deal, opening, advance, play, audio,
+    project, motion, move, passage, arrive, watchLimit: 6, skills: sides.map(side => ({ side })),
+    endPerformance, lobby:casting.lobby, pendingSwap:casting.pending, resetLobby:casting.reset,
+    restore(g) { bag.restore(g); g.seats.forEach(activity.clear); },
+    disconnect(g,no) {
+      casting.release(g,no);
+      if (['lobby','countdown'].includes(g.phase)) {
+        const seat = seatAt(g,no);
+        if (seat) delete seat.pick;
+      }
+      activity.clear(seatAt(g,no));
+      bag.disconnect(g,no);
+    },
+    nextWake:g => Math.min(extension.nextWake(g),bag.nextWake(g),activity.nextWake(g), ...(g.data.swaps || []).map(t => t.until)),
+    expire(g,now) {
+      if (g.data.swaps) g.data.swaps = g.data.swaps.filter(t => t.until > now);
+      extension.expire(g,now);
+      activity.expire(g,now);
+      bag.expire(g,now);
+    },
+    accepts: g => g.options.edition === edition,
+    reveal: g => g.seats.map(s => ({ no: s.no, role: s.role })),
+  };
+}
+
+module.exports = { createMystery };

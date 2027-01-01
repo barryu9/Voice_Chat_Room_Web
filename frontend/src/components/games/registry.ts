@@ -2,5 +2,6 @@ import type { GameKind } from '../../types/game';
 import type { GameSpec } from './types';
 import { moon } from './moon/MoonBoard';
 import { harbor } from './harbor/HarborBoard';
+import { inn, mystery } from './mystery/MysteryBoard';
 
-export const games = { moon, harbor } satisfies Record<GameKind, GameSpec>;
+export const games: Record<GameKind, GameSpec> = { moon, harbor, mystery, inn };

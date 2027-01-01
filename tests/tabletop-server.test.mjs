@@ -25,8 +25,8 @@ test('table commands, membership, private snapshots and guest recovery', async t
     for (const p of peers) p.socket.disconnect();
     await server.close();
   });
-  async function login(nickname) {
-    const socket = io(server.origin, { transports: ['websocket'], reconnection: false, forceNew: true });
+  async function login(nickname, auth = {gameKinds:['moon','harbor','mystery','inn']}) {
+    const socket = io(server.origin, { auth, transports: ['websocket'], reconnection: false, forceNew: true });
     const peer = { socket, views: [] };
     peers.push(peer);
     socket.on('game:state', view => {
@@ -54,6 +54,21 @@ test('table commands, membership, private snapshots and guest recovery', async t
   const outsider = await login('海鸥');
   const id = 'table-moon';
   const room = getRoom(id);
+  await t.test('a cached lobby sees supported rooms only on login, refresh, broadcast and direct join', async () => {
+    const legacy = await login('旧访客',{});
+    const games = rooms => rooms.filter(r=>r.gameKind).map(r=>r.gameKind);
+    assert.deepEqual(games(legacy.login.rooms),['moon','harbor']);
+    assert.deepEqual(games((await receive(legacy.socket,'room:list','room:list',{})).rooms),['moon','harbor']);
+    assert.match((await receive(legacy.socket,'error','room:join',{roomId:'table-inn',tableVersion:1})).message,/新版/);
+    assert.deepEqual(games(owner.login.rooms),['moon','harbor','mystery','inn']);
+    const oldList = receive(legacy.socket,'room:list');
+    const newList = receive(owner.socket,'room:list');
+    backend('./src/socket/handlers/connection').emitToGuests(room.io,'room:list',{rooms:owner.login.rooms});
+    assert.deepEqual(games((await oldList).rooms),['moon','harbor']);
+    assert.deepEqual(games((await newList).rooms),['moon','harbor','mystery','inn']);
+    legacy.socket.disconnect();
+  });
+
   await t.test('old clients cannot enter, room limits and ready checks apply', async () => {
     assert.match((await receive(owner.socket, 'error', 'room:join', { roomId: id })).message, /新版/);
     await join(owner, id);
@@ -225,8 +240,55 @@ test('table commands, membership, private snapshots and guest recovery', async t
     assert.equal(getRoom(roomId).table.state.owner, outsider.login.userId);
   });
 
+  await t.test('a spectator cannot take a character or keep an empty game active', async () => {
+    const host = await login('掌灯');
+    const guest = await login('夜客');
+    const roomId = 'table-inn';
+    const table = getRoom(roomId).table;
+    await join(guest, roomId, { watch: true });
+    assert.ok(guest.current.me.ghost);
+    assert.equal(guest.current.audio.grant, undefined);
+    assert.equal(table.summary().taken, 0);
+    assert.equal(table.summary().watching, 1);
+    await join(host, roomId);
+    assert.equal(host.current.owner, 1);
+    await act(host, 'fill');
+    await act(host, 'ready', { ready: true });
+    await act(host, 'fast');
+    await act(host, 'fast');
+    await act(host, 'seen');
+    await act(host, 'fast');
+    const frame = await receive(guest.socket, 'game:state', 'game:sync', { roomId });
+    assert.equal(frame.phase, 'explore');
+    assert.ok(!frame.me.role && !frame.me.drama.profile && frame.me.ghost);
+    assert.match((await receive(guest.socket, 'error', 'room:join', {
+      roomId, watch: false, tableVersion: 1, seatKey: guest.key,
+    })).message, /席位类型/);
+    const original = table.state.id;
+    await join(host, 'lobby');
+    await table.chain;
+    assert.notEqual(table.state.id, original);
+    assert.equal(table.state.phase, 'lobby');
+    assert.equal(table.summary().watching, 1);
+    assert.equal(table.summary().taken, 0);
+    assert.equal(await Snapshot.countDocuments({ _id: table.key }), 0);
+    await join(guest, 'lobby');
+    await table.chain;
+    assert.equal(table.summary().watching, 0);
+  });
+
   await t.test('administrator can open a fixed table without changing existing rooms', async () => {
     assert.ok((await receive(member.socket, 'admin:auth-result', 'admin:auth', server.credentials())).success);
+    await receive(member.socket, 'admin:channel-created', 'admin:channel-create',
+      { roomId: 'test-cinema', gameKind: 'mystery', maxUsers: 5, name: '旧影院' });
+    await join(member, 'test-cinema');
+    assert.equal(member.current.options.size, 5);
+    assert.equal(member.current.kind, 'mystery');
+    assert.equal(member.current.schema.script.title, '雨夜末场');
+    assert.deepEqual(member.current.schema.presets.map(p => p.size), [4, 5]);
+    assert.equal(member.current.me.drama, undefined);
+    await receive(member.socket, 'admin:channel-deleted', 'admin:channel-delete', { roomId: 'test-cinema' });
+    assert.equal(getRoom('test-cinema'), undefined);
     await receive(member.socket, 'admin:channel-created', 'admin:channel-create',
       { roomId: 'test-dock', gameKind: 'harbor', maxUsers: 7, name: '码头' });
     await join(member, 'test-dock');

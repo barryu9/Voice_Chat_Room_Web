@@ -38,10 +38,30 @@ function visibleUsers(users, scope) {
     ? { ...user, roomId: null, inVoice: false } : user);
 }
 
+// Older lobbies assume every advertised table has a local board. Negotiate
+// rendering support per connection, independently of seat and access checks.
+function lobbyGames(socket) {
+  const declared = socket.handshake.auth?.gameKinds;
+  if (!Array.isArray(declared)) return ['moon','harbor'];
+  return require('../../games/catalog').games.map(game => game.id).filter(id => declared.includes(id));
+}
+
+function visibleRooms(conn, rooms) {
+  return rooms.filter(room => !room.gameKind || conn.gameKinds.includes(room.gameKind));
+}
+
 function emitToGuests(io, event, payload) {
-  const ids = [];
-  for (const user of connections.values()) if (!user.disconnected) ids.push(user.socketId);
-  if (ids.length) io.to(ids).emit(event, payload);
+  const groups = new Map();
+  const list = event === EVENTS.SERVER.ROOM_LIST;
+  for (const conn of connections.values()) {
+    if (conn.disconnected || (payload.gameKind && !conn.gameKinds.includes(payload.gameKind))) continue;
+    const key = list ? conn.gameKinds.join(',') : '';
+    if (!groups.has(key)) groups.set(key, {
+      ids: [], data: list ? { ...payload, rooms:visibleRooms(conn,payload.rooms) } : payload,
+    });
+    groups.get(key).ids.push(conn.socketId);
+  }
+  for (const {ids,data} of groups.values()) io.to(ids).emit(event,data);
 }
 
 function broadcastOnlineUsers(io) {
@@ -141,9 +161,10 @@ function handleConnection(socket, io) {
       };
       // Only needed while counting temporary channels from older releases.
       if (!recovered) Object.defineProperty(conn, 'legacyDeviceId', { value: inputId });
+      conn.gameKinds = lobbyGames(socket);
       connections.set(socket.id, conn);
       socket.emit(EVENTS.SERVER.LOGIN_SUCCESS, {
-        userId: conn.userId, nickname: trimmed, deviceId, rooms: serializeChannels(channels),
+        userId: conn.userId, nickname: trimmed, deviceId, rooms: visibleRooms(conn,serializeChannels(channels)),
         recoveryToken: conn.recoveryToken, recoveredRoom: conn.currentRoom,
         recoveredVoice: !!conn.recoveredVoice, isAdmin: isUserIdAdmin(conn.userId), adminProfile: adminProfile(conn.userId),
       });
@@ -240,4 +261,4 @@ function getConnection(socketId) {
   return connections.get(socketId);
 }
 
-module.exports = { handleConnection, getConnections, getConnection, broadcastOnlineUsers, emitToGuests };
+module.exports = { handleConnection, getConnections, getConnection, broadcastOnlineUsers, emitToGuests, visibleRooms };

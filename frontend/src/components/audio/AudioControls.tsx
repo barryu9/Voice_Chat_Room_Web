@@ -10,6 +10,7 @@ import { VoiceChangerControls } from './VoiceChangerControls';
 
 interface AudioControlsProps {
   micLock?: string;
+  prepareReviewMic?: boolean;
   gain: number; muted: boolean; threshold: number; audioLevel: number;
   noiseSuppressionEnabled: boolean;
   echoCancellationEnabled: boolean;
@@ -140,7 +141,7 @@ const Popover: React.FC<{
 export const AudioControls: React.FC<AudioControlsProps> = ({
   gain, muted, threshold, audioLevel,
   noiseSuppressionEnabled, echoCancellationEnabled, autoGainControlEnabled, vocalEnhancerEnabled,
-  onToggleMute, onGainChange, onThresholdChange, micLock,
+  onToggleMute, onGainChange, onThresholdChange, micLock, prepareReviewMic,
   onNoiseSuppressionToggle, onEchoCancellationToggle, onAutoGainControlToggle, onVocalEnhancerToggle, noiseTransiting, echoTransiting, agcTransiting, vocalEnhancerTransiting,
   inputs, outputs, selectedInput, selectedOutput,
   onInputChange, onOutputChange,
@@ -153,6 +154,7 @@ export const AudioControls: React.FC<AudioControlsProps> = ({
   const ptt = usePushToTalk();
   const micOpening = useMediaStore(s => s.micOpening);
   const micTitle = micLock ? micLock : amIServerMuted ? '已被禁言'
+    : prepareReviewMic ? (ptt.enabled ? '接入复盘麦克风' : '开启复盘麦克风')
     : micOpening ? (ptt.enabled ? '正在开麦，松开取消' : '正在开麦，点击取消')
     : ptt.enabled ? '按住说话 (V)' : muted ? '取消静音' : '静音';
   const micBtnRef = useRef<HTMLButtonElement>(null);
@@ -263,7 +265,7 @@ export const AudioControls: React.FC<AudioControlsProps> = ({
           onPointerCancel={ptt.pointerUp} onLostPointerCapture={ptt.pointerUp}
           onContextMenu={e => { if (ptt.enabled) e.preventDefault(); }}
           style={ptt.enabled ? { touchAction: 'none', userSelect: 'none', WebkitTouchCallout: 'none' } : undefined}
-          onClick={(e) => { e.stopPropagation(); if (!ptt.enabled) onToggleMute(); }}
+          onClick={(e) => { e.stopPropagation(); if (prepareReviewMic || !ptt.enabled) onToggleMute(); }}
           className={`relative p-3 sm:p-2.5 rounded-xl transition-all active:scale-95 overflow-hidden ${
             muted || amIServerMuted
               ? 'audio-muted-mic border'

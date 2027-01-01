@@ -82,11 +82,11 @@ export function CardTrigger({ table }: { table: TableController }) {
   const role = game.me.role;
   if (!role) return null;
   return <div className="gt-hand">
-    <button type="button" className="gt-btn" title="点击查阅，长按或按住空格速览" aria-label="身份牌与线索"
+    <button type="button" className="gt-btn" title="点击查阅，长按或按住空格速览" aria-label={game.me.drama ? '我的剧本' : '身份牌与线索'}
       onPointerDown={down} onPointerUp={end} onLostPointerCapture={end} onPointerCancel={end}
       onBlur={end} onContextMenu={e => e.preventDefault()} onKeyDown={keyDown} onKeyUp={end}
       onClick={e => { if (!held.current || e.detail === 0) open('identity'); held.current = false; }}>
-      <Eye /><span>身份牌</span>{!!game.me.notes?.length && <b aria-hidden="true">{game.me.notes.length}</b>}
+      <Eye /><span>{game.me.drama ? '剧本' : '身份牌'}</span>{!!game.me.notes?.length && <b aria-hidden="true">{game.me.notes.length}</b>}
     </button>
     {peeking && <aside className="gt-peek"><Emblem spec={spec} skill={role.skill} />
       <strong>{role.name}</strong><span>{role.side}</span></aside>}
@@ -99,9 +99,10 @@ export function RecordBook({ table, complete }: { table: TableController; comple
   const lines = result?.record ?? game.log;
   return <DialogBox title={result ? '本局复盘' : '公开记录'} close={() => table.open(null)} variant="gt-record">
     {result && <>
-      <h3>{result.winner === '平局' ? '本局平局' :
+      <h3>{game.me.ghost ? result.winner + '胜利' : result.winner === '平局' ? '本局平局' :
         (result.winner === game.me.role?.side ? '我方获胜' : '我方落败') + ' · ' + result.winner + '胜利'}</h3>
       <p>{result.reason}</p>
+      {spec.Verdict && <spec.Verdict table={table} />}
       <div className="gt-roll">
         {result.roles.map(({ no, role }) => <div key={no}>
           <Emblem spec={spec} skill={role.skill} />

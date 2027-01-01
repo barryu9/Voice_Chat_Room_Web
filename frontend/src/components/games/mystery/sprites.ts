@@ -1,0 +1,120 @@
+import type { Figure } from '../../../types/mystery';
+
+// 16 by 24 character cells. Hair, jacket, trim, shadow, and face.
+const palette: Record<string, string[]> = {
+  brother: ['#311e1c','#b76323','#ffd776','#653223','#eba97a'],
+  hostess: ['#261725','#cb303e','#ffe29c','#7a1431','#ffdab7'],
+  porter: ['#252031','#528abd','#bddcf4','#213a58','#de996e'],
+  fighter: ['#121923','#15958a','#a7fddb','#15424a','#ffce9b'],
+  projection: ['#282537','#308078','#ea3f36','#15414a','#ffcca1'],
+  press: ['#382533','#547ea2','#ece7cb','#273c60','#ffd4a8'],
+  tickets: ['#362437','#c83d3a','#ffe097','#7d273a','#ffdaac'],
+  repair: ['#67332c','#bb6d35','#ffedc0','#683c29','#e3a076'],
+  singer: ['#513052','#915093','#ffe4aa','#452153','#ffdbb0'],
+  keeper: ['#bab6a9','#386a65','#eab671','#18323b','#eeaf87'],
+};
+
+const sprite = [
+  '     ######     ',
+  '   ##hhhhhh##   ',
+  '  #hhhhhhhhhh#  ',
+  ' #hhhHHHhhhhhh# ',
+  ' #hhHhhhhhhhhh# ',
+  ' #hhhhhhffhhfh# ',
+  ' #hhffhffffhfh# ',
+  ' #hffffffffffh# ',
+  ' #hff##ff##ffh# ',
+  ' #fpf##ff##fpf# ',
+  ' #fpffffffffpf# ',
+  '  #ffppppppff#  ',
+  '   ##ffffff##   ',
+  '    #daaadd#    ',
+  '   #cddaadcc#   ',
+  '  #cccdadcccc#  ',
+  '  #dccdadcccd#  ',
+  '  #dcccdacccd#  ',
+  '  #ffdcdacddf#  ',
+  '   ##ddddd##    ',
+  '    #ddd#dd#    ',
+  '    #dd##dd#    ',
+  '   #hhh##hhh#   ',
+  '   ####  ####   ',
+];
+
+export function drawFigure(canvas: HTMLCanvasElement, who: string, { face, step }: Figure) {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  const [h, c, a, d, f] = palette[who] ?? palette.projection;
+  const colors: Record<string, string> = { h, c, a, d, f, H: '#ffffff47', '#': '#181322', p: '#d87f63' };
+  function paint(x: number, y: number, w: number, height: number, k: string) {
+    ctx!.fillStyle = colors[k];
+    ctx!.fillRect(x, y, w, height);
+  }
+  ctx.clearRect(0, 0, 16, 24);
+  const reverse = face === 'up';
+  const dx = face === 'left' ? -1 : face === 'right' ? 1 : 0;
+  sprite.forEach((row, y) => [...row].forEach((k, x) => {
+    if (k === ' ') return;
+    if (reverse && y >= 5 && y <= 12 && x > 1 && x < 14) k = 'h';
+    if (!reverse && dx && y >= 8 && y <= 9 && x >= 4 && x <= 11) k = row[x - dx];
+    if (y > 13 && y < 19 && reverse && x > 5 && x < 10) k = 'c';
+    if (k === 'H') paint(x, y, 1, 1, 'h');
+    const foot = y >= 20 && (step % 2 ? x < 8 : x >= 8);
+    paint(x, y - (foot && step ? 1 : 0), 1, 1, k);
+  }));
+  if (['brother','hostess','porter','fighter'].includes(who)) {
+    paint(3, 18, 10, 1, 'd');
+    paint(4, 19, 8, 2, 'c');
+    paint(5, 20, 6, 1, 'a');
+    if (who === 'porter') {
+      paint(1, 3, 14, 3, 'd');
+      paint(2, 4, 12, 1, 'c');
+      paint(0, 5, 2, 4, 'c');
+    } else {
+      paint(5, 0, 6, 3, 'h');
+      paint(5, 2, 6, 1, 'a');
+    }
+    if (who === 'brother' && !reverse) {
+      paint(4, 11, 8, 2, 'h');
+      paint(6, 13, 4, 1, 'h');
+    }
+    if (who === 'hostess' || who === 'fighter') {
+      paint(1, 9, 2, 9, 'h');
+      paint(13, 9, 2, 9, 'h');
+      paint(10, 2, 5, 1, 'a');
+      paint(12, 1, 2, 3, 'c');
+      if (who === 'fighter') paint(14, 4, 2, 12, 'h');
+    }
+  }
+  if (who === 'projection') {
+    paint(3, 13, 10, 2, 'a');
+    paint(4, 15, 2, 3, 'a');
+  }
+  if (who === 'tickets') {
+    paint(2, 1, 12, 3, 'c');
+    paint(3, 0, 10, 1, 'c');
+    paint(2, 3, 12, 1, 'a');
+    paint(1, 4, 14, 1, 'd');
+  }
+  if (who === 'singer') {
+    paint(1, 10, 2, 7, 'h');
+    paint(13, 10, 2, 7, 'h');
+    paint(11, 4, 5, 1, 'c');
+    paint(13, 2, 1, 5, 'c');
+    paint(13, 4, 1, 1, 'a');
+    paint(3, 18, 10, 3, 'c');
+  }
+  if (who === 'repair') {
+    for (let x = 4; x < 13; x += 3) paint(x, 0, 2, 2, 'h');
+    if (!reverse) paint(6, 12, 4, 1, 'h');
+  }
+  if (reverse) return;
+  if (who === 'press' || who === 'keeper') {
+    paint(3 + dx, 7, 10, 1, '#');
+    for (const x of [3, 9]) {
+      paint(x + dx, 8, 4, 3, '#');
+      paint(x + dx + 1, 8, 2, 2, 'a');
+    }
+    if (who === 'keeper') paint(5 + dx, 11, 6, 2, 'h');
+  }
+}
