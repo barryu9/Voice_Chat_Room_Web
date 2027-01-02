@@ -47,9 +47,47 @@
 .dr-frame {
   --mx:50%; --my:50%; --lens:clamp(64px,13cqw,140px);
   position:relative; overflow:hidden; isolation:isolate; aspect-ratio:1672/941;
-  width:min(100cqw,177.68cqh); box-shadow:0 0 54px #000a; user-select:none; touch-action:manipulation;
+  width:min(100cqw,177.68cqh); box-shadow:0 0 54px #000a; user-select:none; touch-action:none; cursor:grab;
 }
-.dr-frame[data-lens="true"] { touch-action:none; cursor:crosshair; }
+.dr-frame:active { cursor:grabbing; }
+.dr-frame[data-lens="true"] { cursor:crosshair; }
+.dr-zoom { display:flex; align-items:center; gap:3px; }
+.dr-zoom button:enabled:hover { background:#fcce8840; }
+.dr-camera[data-adjusted="true"],.dr-frame:has(.dr-camera[data-adjusted="true"]) .dr-loupe > div {
+  animation:none; transition:none;
+}
+/* The atlas stays mounted under its panorama. Keep hand-offs, tools and
+   lock dialogs free to open above the active painting. */
+.gt .gt-shade[inert]:has(.dr-atlas),.dr-spectate[data-panorama="true"][inert] { visibility:hidden; }
+.dr-closeup[data-from-panorama="true"] { z-index:41; }
+.dr-scene-pin {
+  position:absolute; transform:translate(-50%,-50%); display:grid; place-items:center; pointer-events:auto;
+  width:clamp(30px,5cqh,38px); aspect-ratio:1; padding:0; border-radius:50%; cursor:pointer;
+  background:#13191df0; color:var(--accent); border:1.5px solid currentColor; font:700 15px/1 var(--font);
+  box-shadow:0 0 0 3px #13191d70,0 3px 10px #0009;
+}
+.dr-scene-pin[data-personal="true"] { color:#92ffdc; }
+.dr-scene-pin[data-busy="true"] { color:#ffbb8f; cursor:help; }
+.dr-scene-pin > svg { width:16px; height:16px; }
+.dr-scene-pin[data-busy="false"] > svg {
+  position:absolute; right:-5px; bottom:-4px; background:#143f3c; padding:2px; border-radius:50%;
+}
+.dr-scene-pin > span {
+  position:absolute; top:calc(100% + 6px); width:max-content; max-width:150px; padding:5px 8px;
+  color:#fff3d0; background:#101719f5; border-radius:6px; font:600 13px/1.45 var(--font);
+  pointer-events:none; visibility:hidden;
+}
+.dr-scene-pin[data-above="true"] > span { bottom:calc(100% + 6px); top:auto; }
+.dr-scene-pin[data-side="left"] > span { left:0; }
+.dr-scene-pin[data-side="right"] > span { right:0; }
+.dr-scene-pin:is(:hover,:focus-visible) { z-index:1; background:#4b3823; }
+.dr-scene-pin:is(:hover,:focus-visible) > span { visibility:visible; }
+.gt[data-mobile="true"] .dr-scene-pin::before { content:""; position:absolute; inset:-5px; border-radius:50%; }
+@container game (max-width:1330px) {
+  .dr-closeup h2 { position:static; transform:none; overflow:hidden; text-overflow:ellipsis; }
+  .dr-closeup h2::before,.dr-closeup h2::after { display:none; }
+  .dr-close-tools { gap:6px; }
+}
 .dr-loupe,.dr-loupe>div,.dr-frame[data-lens="true"]::after { pointer-events:none; position:absolute; inset:0; }
 .dr-loupe {
   clip-path:circle(calc(var(--lens) / 2) at var(--mx) var(--my));

@@ -120,7 +120,8 @@ export type GameAction =
   | { action:'swap'; target:number }
   | { action:'replySwap'; token:string; accept:boolean }
   | { action:'arrange'; at:string; step:number; serial:number; leaveOpen:boolean }
-  | { action: 'inspect' | 'passage'; step: number }
+  | { action: 'passage'; step: number }
+  | { action: 'inspect'; step: number; at?: string }
   | { action:'gesture'; at:string; step:number; gesture:'lens'|'tool'|'reread'|'dial'|'book'|'adjust'|'tryLock'|'putAway'|'stow' }
   | { action: 'leaveSite' | 'uncover' | 'take' | 'confirmSite' | 'personal' | 'power'; at: string; step: number; tool?: string }
   | { action: 'solve'; at: string; step: number; clue: string; answer: string }

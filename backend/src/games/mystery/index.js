@@ -354,17 +354,13 @@ function createMystery(book) {
   }
 
   // Entering, examining and claiming are separate decisions. No room log.
-  function inspect(g, seat, now, cmd) {
+  function inspect(g, seat, now, cmd, place) {
     const here = where(g, seat);
-    const room = mapOf(here.map);
-    const place = room.places.find(p => onTile(here, p));
-    check(place, '请站在闪光格或门口再按 E');
     const profile = roleOf(seat);
     const personal = profile.tasks.find(t => t.at === place.id);
     const power = profile.powers.find(p => p.at === place.id);
     const current = act(g).clues.find(c => c.at === place.id);
     if (cmd.action === 'inspect') {
-      if (seat.detail?.until <= now) activity.clear(seat);
       if (!seat.detail) {
         const spent = !!(current?.unique && found(g,current.id) && !bag.owned(g,seat,current.id));
         const quiet = !current && !personal && !power;
@@ -373,7 +369,7 @@ function createMystery(book) {
         const resume = current?.puzzle && seat.challenge === current.id && !exposed(g,current);
         if (!resume) delete seat.challenge;
         const open = !!(quiet || recalled || resume || exposed(g,current) || (current?.observation && checked(seat,current)));
-        seat.detail = { at:place.id, step:here.step, open, spent, quiet };
+        seat.detail = { at:place.id, step:here.step, open, spent, quiet, panorama:cmd.at !== undefined };
       }
       return;
     }
@@ -465,16 +461,32 @@ function createMystery(book) {
         const pos = where(g, seat);
         check(cmd.step === pos.step, '位置有变，请重新互动');
         const room = mapOf(pos.map);
-        if (cmd.action === 'inspect' && doors(room).some(p => onTile(pos,p))) return passage(g,seat,cmd);
-        const here = room.places.find(p => onTile(pos,p));
-        check(here, '请站在调查点上');
+        const entering = cmd.action === 'inspect';
+        if (entering && seat.detail?.until <= now) activity.clear(seat);
+        // Only the initial request can choose a panorama site. All later
+        // actions stay bound to that validated site, even while standing on a door.
+        const panorama = entering ? cmd.at !== undefined : seat.detail?.panorama;
+        if (entering && panorama) {
+          check(survey(g,seat).panoramas.includes(room.id), '请先亲自确认本幕这里的所有公共调查点');
+        }
+        if (entering && !panorama && doors(room).some(p => onTile(pos,p))) {
+          check(!seat.detail, '请先退出当前调查');
+          return passage(g,seat,cmd);
+        }
+        const here = panorama
+          ? room.places.find(p => p.id === (entering ? cmd.at : seat.detail.at))
+          : room.places.find(p => onTile(pos,p));
+        check(here, panorama ? '这处调查点不在当前场景' : '请站在调查点上');
+        if (entering && seat.detail) {
+          check(seat.detail.at === here.id && !!seat.detail.panorama === panorama, '请先退出当前调查');
+        }
         activity.checkAccess(g,seat,here,cmd,now);
         if (cmd.action === 'leaveSite') {
           // A player who stays on this tile can resume an unfinished puzzle.
           delete seat.detail;
           return;
         }
-        const result = cmd.action === 'gesture' ? undefined : inspect(g,seat,now,cmd);
+        const result = cmd.action === 'gesture' ? undefined : inspect(g,seat,now,cmd,here);
         activity.record(g,seat,here,cmd,now,result);
         return;
       }
@@ -619,7 +631,7 @@ function createMystery(book) {
         })), story: profile.story, headings: profile.headings, timeline: profile.timeline, secret: profile.secret, question: profile.question,
           tasks:profile.tasks.map(t => ({ ...lead(t), label:t.label, hint:t.hint, title:bag.completed(seat,t) ? t.title : undefined })),
           powers:profile.powers.map(p => ({ ...lead(p), name:p.name, text:p.text })) } : undefined,
-        detail: detail ? { at: detail.at, step: detail.step, open: detail.open,
+        detail: detail ? { at: detail.at, step: detail.step, open: detail.open, panorama:detail.panorama || undefined,
           tool:tools[0], tools:tools.length ? tools : undefined,
           action, review:detail.decision?.review ? detail.decision.serial : undefined,
           revisit:revisit(seat,current,inventory.evidence), quiet:detail.quiet, spent:detail.spent, needs:hint,

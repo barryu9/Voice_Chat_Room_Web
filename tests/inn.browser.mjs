@@ -251,11 +251,23 @@ try {
   assert.equal(await ghost.locator('.dr-spectate [data-detail-action]').count(),0);
   await click(ghost,'返回地图');
   await ghost.locator('.dr-spectate').waitFor({state:'hidden'});
+  await click(ghost,'查看场景插画');
+  const overview = ghost.locator('.dr-spectate[data-panorama="true"]');
+  await overview.locator('[data-panorama-site="mengBody"]').click();
+  await ghost.locator('.dr-spectate[data-panorama="false"] [data-study="mengBody"]').waitFor();
+  assert.equal((await snapshot(ghost)).me.drama.detail,undefined);
+  assert.equal(await ghost.locator('[data-detail-action]').count(),0);
+  await click(ghost,'返回全景');
+  await click(ghost,'返回地图');
   await checkRoute(ghost, a, tones[0], false);
   console.log('Full room accepts spectator. Private scripts, read-only controls, two-way isolation, local display and music passed.');
   await ghost.locator('[data-watch="privy"]').click();
   await ghost.locator('.dr-spectate').waitFor();
-  assert.equal(await ghost.locator('.dr-spectate button').count(),1);
+  assert.deepEqual(await ghost.locator('.dr-spectate button').evaluateAll(items=>items.map(el=>el.getAttribute('aria-label'))),
+    ['返回地图','缩小插画','回到调查点','放大插画']);
+  await click(ghost,'放大插画');
+  assert.equal(await ghost.locator('.dr-spectate .dr-camera').getAttribute('data-adjusted'),'true');
+  await click(ghost,'回到调查点');
   const before = await ghost.locator('.dr-altered').evaluate(i => i.style.maskImage);
   // Reproduce a buffered pair of packets. The second arrives during the
   // movement cooldown. A single marker click must still reach the close-up.

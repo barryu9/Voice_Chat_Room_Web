@@ -162,6 +162,61 @@ test('opening and act lines use one server turn each, including skipped, stale a
   }
 });
 
+test('panorama visits require personal clearance, keep the actor in place and share normal investigation locks', () => {
+  const { start, act, view, pos, reveal, watch, identity, visit, inspect, due } = setup(4,false);
+  start();
+  watch(-1);
+  const me = identity('press'), other = identity('tickets');
+  const drama = n => view(n).me.drama;
+  const open = (n,at) => act(n,'inspect',{ step:pos(n).step,at });
+  assert.throws(() => open(me,'locker'),/亲自确认/);
+  assert.throws(() => open(-1,'locker'));
+  for (const at of ['clock','desk','ticket']) {
+    const site = reveal(me,at);
+    act(me,'take',site);
+    act(me,'leaveSite',site);
+  }
+  const before = {...pos(me)};
+  const locker = {at:'locker', step:before.step};
+  assert.throws(() => open(other,'locker'),/亲自确认/);
+  assert.throws(() => open(me,'tray'),/当前场景/);
+  assert.throws(() => open(me,'missing'),/当前场景/);
+  assert.throws(() => act(me,'inspect',{...locker,step:before.step-1}),/位置/);
+  visit(other,'locker');
+  inspect(other);
+  assert.throws(() => open(me,'locker'),/正在调查/);
+  assert.equal(drama(me).detail,undefined);
+  act(other,'leaveSite',{at:'locker',step:pos(other).step});
+  open(me,'locker');
+  assert.ok(drama(me).detail.panorama);
+  assert.equal(drama(other).activities[0].at,'locker');
+  assert.throws(() => inspect(other),/正在调查/);
+  assert.throws(() => open(me,'desk'),/先退出/);
+  assert.throws(() => act(me,'uncover',{...locker,at:'ticket'}));
+  act(me,'uncover',locker);
+  act(me,'personal',locker);
+  assert.ok(drama(me).profile.tasks.find(t=>t.at==='locker').done);
+  act(me,'leaveSite',locker);
+  assert.deepEqual(pos(me),before);
+  assert.throws(() => act(me,'personal',locker));
+  inspect(other);
+  const bag = drama(me).evidence;
+  const desk = {at:'desk',step:before.step};
+  open(me,'desk');
+  if (!drama(me).detail.open) act(me,'uncover',desk);
+  act(me,'confirmSite',desk);
+  act(me,'arrange',{...desk,serial:drama(me).detail.review,leaveOpen:false});
+  assert.equal(drama(me).detail.open,false);
+  assert.deepEqual(drama(me).evidence,bag);
+  visit(me,'clock');
+  assert.equal(drama(me).detail,undefined);
+  assert.throws(() => act(me,'uncover',desk));
+  open(me,'ticket');
+  due('discuss');
+  assert.throws(() => open(me,'clock'));
+  assert.equal(drama(me).detail,undefined);
+});
+
 test('discussion maps reveal only performed acts, and panorama progress survives restores and transfers', () => {
   const { start, act, view, reveal, watch, due, identity, g } = setup(4,false);
   act(1,'configure',{options:{...g.options,hideChecked:true}});

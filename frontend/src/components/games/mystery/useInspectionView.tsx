@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type { PointerEvent } from 'react';
 import { Focus, Minus, Plus } from 'lucide-react';
 import { gamePoint } from '../../../utils/gameViewport';
@@ -22,7 +22,7 @@ function project(bounds:Box, width:number, left:number, top:number):Shot {
 
 // Frame all currently available actions. A manual view lasts only for this
 // step and viewport, so a second object can never open off screen.
-export function useInspectionView(interactive:boolean, zoom:number, targets:Spot[], step:string, allowFull = false) {
+export function useInspectionView(zoom:number, targets:Spot[], step:string, allowFull = false) {
   const surface = useRef<HTMLDivElement>(null);
   const [bounds,measure] = useState<Box>({width:0,height:0});
   const [manual,move] = useState<{key:string; shot:Shot}>();
@@ -30,16 +30,16 @@ export function useInspectionView(interactive:boolean, zoom:number, targets:Spot
   const origin = useRef<XY>();
   const moved = useRef(false);
   const {width,height} = bounds;
-  const key = [step,interactive,allowFull,width,height,...targets.map(t=>t[4])].join('/');
+  const key = [step,allowFull,width,height,...targets.map(t=>t[4])].join('/');
   useLayoutEffect(() => {
     const el = surface.current;
-    if (!interactive || !el) return;
+    if (!el) return;
     const update = () => measure({width:el.clientWidth,height:el.clientHeight});
     update();
     const observer = new ResizeObserver(update);
     observer.observe(el);
     return () => observer.disconnect();
-  },[interactive]);
+  },[]);
   useLayoutEffect(() => {
     pointers.current.clear();
     move(undefined);
@@ -55,36 +55,54 @@ export function useInspectionView(interactive:boolean, zoom:number, targets:Spot
   }
   const initial = automatic();
   // A multi-object interaction may need a wider frame than a single clue.
-  // Never clip its targets, even before the read-only panorama is unlocked.
+  // Never clip its targets, even before the panorama is unlocked.
   const minimum = allowFull ? fit : Math.min(initial.width,fit*1.5);
   const shot = manual?.key === key ? manual.shot : initial;
   const current = useRef(shot);
   current.current = shot;
-  function adjust(scale:number, from = center, to = center) {
+  const adjust = useCallback((scale:number, from:XY, to = from) => {
     const old = current.current;
     if (!old.width) return;
     const span = clamp(old.width*scale,minimum,fit*5);
-    // Preserve the pixel under the fingers while both pinching and dragging.
-    const next = project(bounds,span,to.x-(from.x-old.left)*span/old.width,to.y-(from.y-old.top)*span/old.width);
+    // Keep the same image pixel under the cursor or the midpoint of a pinch.
+    const next = project({width,height},span,to.x-(from.x-old.left)*span/old.width,to.y-(from.y-old.top)*span/old.width);
+    if (next.width===old.width && next.left===old.left && next.top===old.top) return;
     current.current = next;
     move({key,shot:next});
-  }
+  },[fit,height,key,minimum,width]);
+  useLayoutEffect(() => {
+    const el = surface.current;
+    if (!el) return;
+    const wheel = (e:WheelEvent) => {
+      if (e.ctrlKey || e.metaKey || !e.deltaY) return;
+      e.preventDefault();
+      const unit = e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? height : 1;
+      const scale = Math.exp(-clamp(e.deltaY*unit,-320,320)*.002);
+      adjust(scale,gamePoint(el,e.clientX,e.clientY));
+    };
+    // React's wheel listeners are passive. Stop page scroll only on the artwork.
+    el.addEventListener('wheel',wheel,{passive:false});
+    return () => el.removeEventListener('wheel',wheel);
+  },[adjust,height]);
   type Touch = PointerEvent<HTMLDivElement>;
   const point = (e:Touch) => gamePoint(e.currentTarget,e.clientX,e.clientY);
   const release = (e:Touch) => pointers.current.delete(e.pointerId);
   const handlers = {
     onPointerDown(e:Touch) {
+      if (e.button !== 0) return;
       const fingers = pointers.current;
       const p = point(e);
       if (!fingers.size) { moved.current=false; origin.current=p; }
       else moved.current=true;
       fingers.set(e.pointerId,p);
-      (e.target as Element).setPointerCapture(e.pointerId);
+      const target = (e.target as Element).closest('button') ?? e.currentTarget;
+      target.setPointerCapture(e.pointerId);
     },
     onPointerMove(e:Touch) {
       const fingers = pointers.current;
       const p = fingers.get(e.pointerId);
       if (!p) return;
+      if (e.pointerType === 'mouse' && !(e.buttons & 1)) { release(e); return; }
       const next = point(e);
       if (!moved.current && origin.current && distance(next,origin.current)<7) return;
       moved.current=true;
@@ -115,11 +133,11 @@ export function useInspectionView(interactive:boolean, zoom:number, targets:Spot
     };
   }
   const resetName = targets.length ? '回到调查点' : '还原全景';
-  const controls = interactive && <div className="dr-zoom" role="group" aria-label="插画视野">
-    <button type="button" title="缩小插画" aria-label="缩小插画" disabled={shot.width<=minimum} {...control(() => adjust(.72))}><Minus /></button>
+  const controls = <div className="dr-zoom" role="group" aria-label="插画视野">
+    <button type="button" title="缩小插画" aria-label="缩小插画" disabled={shot.width<=minimum} {...control(() => adjust(.72,center))}><Minus /></button>
     <button type="button" title={resetName} aria-label={resetName} {...control(reset)}><Focus /></button>
-    <button type="button" title="放大插画" aria-label="放大插画" disabled={shot.width>=fit*5} {...control(() => adjust(1.4))}><Plus /></button>
+    <button type="button" title="放大插画" aria-label="放大插画" disabled={shot.width>=fit*5} {...control(() => adjust(1.4,center))}><Plus /></button>
   </div>;
-  const style = interactive && fit ? shot : targets.length ? camera(zoom,targets) : undefined;
+  const style = fit ? shot : targets.length ? camera(zoom,targets) : undefined;
   return { surface, handlers, controls, style, reset, adjusted:manual?.key===key };
 }

@@ -64,7 +64,7 @@ export interface CaseView {
     seconds:number; after?:number; result?:{ text:string; until:number };
     vote?:{ token:string; from:number; until:number; total:number; need:number; yes:number; choice?:'yes'|'no' };
   };
-  detail?: { at: string; step: number; open: boolean; action?: 'take' | 'confirmSite'; review?:number;
+  detail?: { at: string; step: number; panorama?: boolean; open: boolean; action?: 'take' | 'confirmSite'; review?:number;
     revisit?: string; needs?: string; tool?:string; tools?:string[]; spent?: boolean; quiet?: boolean; exposed?: boolean; lock: boolean };
   confirmed?: string[];
   counts?: Record<string,{ done:number; total:number }>;

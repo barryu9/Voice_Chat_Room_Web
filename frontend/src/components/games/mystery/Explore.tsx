@@ -102,8 +102,10 @@ function WalkMap({ table, map, motion, alive, track, marked }: Props & Tracking 
   const near = self && points.find(p => same(p, self));
   const doorway = self && doors.find(p => same(self, p));
   const figures = motion.figures.filter(f => !f.ghost || show || ghost);
-  const closeUp = alive && !ghost && self && near && drama.detail?.step === self.step &&
-    drama.detail.at === near.id && dismissed !== self.step;
+  const detail = drama.detail;
+  const current = detail?.panorama ? points.find(p => p.id === detail.at) : near;
+  const closeUp = alive && !ghost && self && current && detail?.step === self.step &&
+    detail.at === current.id && (detail.panorama || dismissed !== self.step);
   return <div className="dr-stage">
     <div className="dr-room-head">
       {table.mobile && <MenuButton table={table} />}
@@ -181,13 +183,13 @@ function WalkMap({ table, map, motion, alive, track, marked }: Props & Tracking 
         })}
       </div>
     </div>
-    {closeUp && <Illustration key={self.step} table={table} room={map.id}
-      title={map.title + ' · ' + near.name} close={async (panorama = false) => {
-        if (!await table.send({action:'leaveSite',at:near.id,step:self.step})) return;
+    {panoramic && watching && <SceneView table={table} room={map.id} title={map.title} focus={watching === 'panorama' ? undefined : watching} close={() => watch(undefined)} />}
+    {closeUp && <Illustration key={current.id + ':' + self.step} table={table} room={map.id}
+      title={map.title + ' · ' + current.name} close={async (panorama = false) => {
+        if (!await table.send({action:'leaveSite',at:current.id,step:self.step})) return;
         dismiss(self.step);
         if (panorama) preview();
       }} />}
-    {panoramic && watching && <SceneView table={table} room={map.id} title={map.title} focus={watching === 'panorama' ? undefined : watching} close={() => watch(undefined)} />}
     <div className="dr-hints">{(alive || ghost) && <>
       {route && lead && <div className="dr-path">
         <button disabled={!enabled} title={lead.hint} onClick={() => go(route.target,true)}>

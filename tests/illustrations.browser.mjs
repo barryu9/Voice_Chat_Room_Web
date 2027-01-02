@@ -14,6 +14,45 @@ let fixture;
 const mobile = process.argv.includes('--mobile');
 const viewport = mobile ? {viewport:{width:390,height:844},isMobile:true,hasTouch:true} : {};
 
+// Use real wheel + pointer events so a leaked click after dragging fails the test.
+async function mouseCamera(page, panel, target, reset) {
+  const camera = panel.locator('.dr-camera');
+  const steady = () => panel.evaluate(async el=>{
+    await new Promise(ok=>requestAnimationFrame(()=>requestAnimationFrame(ok)));
+    await Promise.all([el,el.querySelector('.dr-camera')].flatMap(e=>e.getAnimations().map(a=>a.finished)));
+  });
+  await steady();
+  const initial = await camera.boundingBox();
+  const frame = await panel.locator('.dr-frame').boundingBox();
+  const x = frame.x + frame.width*.37, y = frame.y + frame.height*.42;
+  await page.mouse.move(x,y);
+  await page.mouse.wheel(0,-160);
+  await page.waitForFunction(w=>document.querySelector('.dr-closeup:not([inert]) .dr-camera').offsetWidth > w, initial.width*1.1);
+  const enlarged = await camera.boundingBox();
+  assert.ok(Math.abs((x-initial.x)/initial.width-(x-enlarged.x)/enlarged.width)<.003,'zoom x anchor');
+  assert.ok(Math.abs((y-initial.y)/initial.height-(y-enlarged.y)/enlarged.height)<.003,'zoom y anchor');
+  await page.mouse.wheel(0,80);
+  await page.waitForFunction(w=>document.querySelector('.dr-closeup:not([inert]) .dr-camera').offsetWidth < w, enlarged.width*.95);
+  // Zoom around a clickable point and drag from its center.
+  await click(page,reset);
+  await steady();
+  const hot = await target.boundingBox();
+  const cx = hot.x + hot.width/2, cy = hot.y + hot.height/2;
+  await page.mouse.move(cx,cy);
+  await page.mouse.wheel(0,-160);
+  await page.waitForFunction(w=>document.querySelector('.dr-closeup:not([inert]) .dr-camera').offsetWidth > w, initial.width*1.1);
+  const from = await camera.boundingBox();
+  const dx = from.x < frame.x-(from.width-frame.width)/2 ? 55 : -55;
+  await page.mouse.down();
+  await page.mouse.move(cx+dx,cy,{steps:6});
+  await page.mouse.up();
+  await steady();
+  assert.ok(Math.abs((await camera.boundingBox()).x-from.x-dx)<2,'horizontal drag from marker');
+  await click(page,reset);
+  await steady();
+  assert.deepEqual(await camera.boundingBox(),initial);
+}
+
 async function snap(page, name) {
   if (!process.env.TABLE_SHOTS) return;
   await page.mouse.move(1, 1);
@@ -107,6 +146,67 @@ async function play(book) {
     await all(p => command(p,'seen'));
     await waitStage(pages,'scene');
     await next('explore');
+    if (process.argv.includes('--panorama')) {
+      const inn = book.id==='inn';
+      const p = inn ? host : players.press;
+      const hit = target => mobile ? target.tap() : target.click();
+      const map = book.maps.find(m=>m.id===(inn?'west':'foyer'));
+      const panel = p.locator('.dr-closeup:not([data-panorama])');
+      for (const at of inn ? ['lamp'] : ['clock','desk','ticket']) {
+        await visit(p,at,true);
+        if (!mobile && (at==='lamp'||at==='clock')) {
+          await mouseCamera(p,panel,button(p,'uncover'),'回到调查点');
+          assert.equal((await snapshot(p)).me.drama.detail.open,false);
+        }
+        if (await button(p,'uncover').count()) await hit(button(p,'uncover'));
+        await hit(button(p,'take'));
+        await click(p,'收进背包');
+        await click(p,'返回地图');
+      }
+      const overview = p.locator('.dr-closeup[data-panorama="true"]');
+      const key = inn?'medicine':'locker';
+      const point = overview.locator('[data-panorama-site="'+key+'"]');
+      const getPosition = () => p.evaluate(()=>window.game().motion.figures.find(f=>f.no===window.game().view.me.no));
+      const origin = await getPosition();
+      await click(p,'查看插画全景');
+      await point.waitFor();
+      assert.equal(await overview.locator('[data-panorama-site]').count(),map.places.length);
+      if (!mobile) await mouseCamera(p,overview,point,'还原全景');
+      assert.equal((await snapshot(p)).me.drama.detail,undefined);
+      await snap(p,book.id+'-pins'+(mobile?'-mobile':''));
+      await click(p,'放大插画');
+      await point.click({trial:true});
+      const saved = await overview.locator('.dr-camera').boundingBox();
+      await hit(point);
+      await panel.waitFor();
+      const detail = (await snapshot(p)).me.drama.detail;
+      assert.equal(detail.at,key);
+      assert.equal(detail.panorama,true);
+      assert.deepEqual(await getPosition(),origin);
+      if (!inn) {
+        if (!detail.open) await hit(button(p,'uncover'));
+        await hit(button(p,'personal'));
+        await click(p,'收进背包');
+        assert.ok((await snapshot(p)).me.drama.profile.tasks.find(t=>t.at===key).done);
+      }
+      await click(p,'返回全景');
+      await point.waitFor();
+      assert.deepEqual(await overview.locator('.dr-camera').boundingBox(),saved);
+      assert.equal((await snapshot(p)).me.drama.detail,undefined);
+      await click(p,'返回地图');
+      await click(p,'全局地图');
+      await click(p,'查看'+map.title+'平面图');
+      await hit(p.locator('.dr-atlas .dr-panorama-button'));
+      await hit(point);
+      await panel.waitFor();
+      await p.keyboard.press('Escape');
+      await point.waitFor();
+      await click(p,'返回地图');
+      await click(p,'关闭地图');
+      assert.deepEqual(errors,[]);
+      console.log(book.id,mobile?'portrait':'desktop','panorama and close-up controls passed');
+      return;
+    }
     if (process.argv.includes('--bounds')) {
       const hit = target=>mobile ? target.tap() : target.click();
       if (book.id==='inn') {
@@ -400,6 +500,7 @@ async function play(book) {
       await click(finder,'退出调查并查看全景');
       await panorama.waitFor();
       assert.equal((await snapshot(finder)).me.drama.detail,undefined);
+      assert.equal(await panorama.locator('[data-panorama-site]').count(),ofInterest.places.length);
       assert.equal(await panorama.locator('[data-detail-action]').count(),0);
       assert.equal(await panorama.locator('.dr-altered').evaluate(el=>el.style.visibility),'visible');
       assert.ok(await panorama.locator('.dr-frame').evaluate(el=>{

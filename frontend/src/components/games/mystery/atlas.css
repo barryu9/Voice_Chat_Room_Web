@@ -135,12 +135,8 @@
 .dr-chart .dr-pin[aria-pressed="true"],.dr-site-list button[aria-pressed="true"] { background:var(--gold); color:var(--ink); }
 .dr-closeup[data-panorama="true"] { --touch:clamp(36px,10dvmin,44px); }
 /* In exploration, incoming hand-offs must still open above this view. */
-.gt[data-phase="discuss"] .dr-closeup[data-panorama="true"] { z-index:46; }
+.gt[data-phase="discuss"] .dr-spectate { z-index:46; }
 .dr-closeup[data-panorama="true"] :is(.dr-zoom,.dr-close-tools) { display:flex; align-items:center; gap:5px; }
-.dr-closeup[data-panorama="true"] .dr-frame { touch-action:none; cursor:grab; }
-.dr-closeup[data-panorama="true"] .dr-frame:active { cursor:grabbing; }
-.dr-closeup[data-panorama="true"] .dr-camera[data-adjusted="true"] { transition:none; }
-.dr-closeup[data-panorama="true"] .dr-zoom button:enabled:hover { background:#fcce8840; }
 @container game (max-width:1000px) {
   .gt .dr-room-head .dr-panorama-button { padding:3px 7px; }
   .gt .dr-room-head > span { display:none; }
