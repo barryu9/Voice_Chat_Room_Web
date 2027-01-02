@@ -57,6 +57,7 @@
 - 工具尚未到手时，只有可以先挪动的外层物件才启用 `previewBeforeTools`。移开枕头能看见上锁的木匣，拿到半印之前仍然不能取出里面的契纸。
 - [inspect-bed-fold.webp](../frontend/src/components/games/assets/inspect-bed-fold.webp) 来自西厢原画的局部重绘。原画尺寸 1672 × 941，截取区域左上角为 (0, 216)，宽 544，高 400。沿褥子和刀盒边缘裁切，保留枕匣的独立状态。
 - [供桌局部](../frontend/src/components/games/assets/inspect-offerings.webp) 同时用于现场和背包。手绘小件来自[细节图集](../frontend/src/components/games/assets/inspect-details.webp)，表背、刻度和指针来自[钟表图集](../frontend/src/components/games/assets/inspect-clockwork.webp)。核对这些实物时要把底图、局部和最后显示的图标放在一起看，避免重复绘制或留下原物的影子。
+- 场景道具用正方形图格，在 `loose` 和 `attached` 里只指定占整幅插画宽度的百分比，按原图等比显示。最后一个可选参数 `depth` 控制平放物件因透视而缩短的高度。取物和角色专属操作的点击范围在 `inspection.ts` 里单独设置。导出前检查各格的透明通道，放大看一遍支点、遮挡和比例。
 - [inspect-props.webp](../frontend/src/components/games/assets/inspect-props.webp) 是四行四列的透明图集，按行从零编号。柜门上的簪子、门柱里的断尖（第 2 格）、抽屉里缺尖的匕身（第 3 格）、票窗的票根、设备台的两种带子分别有独立图层。
 - [inspect-wristwatch.webp](../frontend/src/components/games/assets/inspect-wristwatch.webp) 保留了断口和白线。前厅里用空位图块遮住原画上带扣的完整手表。翻表前只显示表背，翻过来后用 [Timepieces.tsx](../frontend/src/components/games/mystery/Timepieces.tsx) 在场景和背包中画出同一对指针。表停在 21:10，墙上的挂钟对应 21:20 封场的镜头。
 - [items-casework.webp](../frontend/src/components/games/assets/items-casework.webp) 有四行四列图标，由 [Items.tsx](../frontend/src/components/games/mystery/Items.tsx) 对应到证物和个人记录。场景小物件单独显示。顾伯拂掉铁盒上的灰，蜡封和盖子保持原状。思娘能看门环下的交班签，前门封纸不动。没有物证支持时，不显示比对结果。

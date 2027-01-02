@@ -34,6 +34,13 @@ article div{display:grid;gap:14px;align-items:start}
 .pixel img,.floor img{image-rendering:pixelated}
 .pixel img,.small img{max-height:285px}
 .item img{aspect-ratio:1}
+.sequence{display:flex;flex-wrap:wrap;gap:6px;position:relative}
+.sequence input{position:absolute;opacity:0;width:1px;height:1px}
+.sequence label{border:1px solid var(--edge);border-radius:6px;padding:6px 10px;color:var(--muted);font-size:14px}
+.sequence label:hover,.sequence input:checked+label{color:#151d21;background:var(--brass)}
+.sequence input:focus-visible+label{outline:2px solid white;outline-offset:2px}
+.sequence .scene{display:none;order:1;width:100%;margin-top:8px}
+.sequence input:checked+label+.scene{display:block}
 .picture i{display:none;position:absolute;outline:2px solid #ffd479;box-shadow:0 0 0 3px #21140c;pointer-events:none}
 .toolbar:has(#areas:checked)~section .picture i{display:block}
 #areas{width:18px;height:18px;margin:0 8px 0 0;accent-color:var(--brass);vertical-align:middle}

@@ -66,6 +66,9 @@ async function checkArtwork(panel, room) {
     const urls = selectors.map(selector => {
       const layer = el.querySelector(selector);
       if (!layer || !layer.offsetWidth || !layer.offsetHeight) throw Error('missing layer ' + selector);
+      if (layer.classList.contains('dr-painted') && Math.abs(layer.offsetWidth-layer.offsetHeight)>1) {
+        throw Error('the camera stretched an atlas cell ' + selector);
+      }
       return getComputedStyle(layer).backgroundImage.slice(5,-2);
     });
     return Promise.all([...new Set(urls)].map(async url => {
@@ -251,6 +254,28 @@ async function play(book) {
         await snap(host,'pole-cleared');
       } else {
         const p=players.press;
+        await visit(players.tickets,'locker');
+        const clipboard=players.tickets.locator('.dr-camera .dr-clipboard');
+        const board=await clipboard.boundingBox();
+        const region=await button(players.tickets,'power').boundingBox();
+        assert.ok(board && region && Math.abs(board.x+board.width/2-region.x-region.width/2)<region.width/2 &&
+          Math.abs(board.y+board.height/2-region.y-region.height/2)<region.height/2,'clipboard outside its action');
+        const marker=await button(players.tickets,'power').locator('span').boundingBox();
+        const mx=board.x+board.width/2, my=board.y+board.height/2;
+        assert.ok(marker && Math.abs(marker.x+marker.width/2-mx)<2 && Math.abs(marker.y+marker.height/2-my)<2,
+          'the action marker misses the clipboard');
+        // In portrait emulation the whole board is rotated, so use local offsets.
+        assert.ok(await clipboard.evaluate(el=>{
+          const frame=el.offsetParent;
+          const top=el.offsetTop/frame.offsetHeight*100;
+          const half=el.offsetHeight/frame.offsetHeight*50;
+          return top-half>=34.4 && top+half<=45.3;
+        }), 'clipboard overlaps the green lamp or the next locker');
+        await snap(players.tickets,'clipboard-alignment');
+        if (mobile) await players.tickets.touchscreen.tap(mx,my);
+        else await players.tickets.mouse.click(mx,my);
+        await click(players.tickets,'收进背包');
+        await click(players.tickets,'返回地图');
         for (let round=1;round<=3;round++) {
           if (round===3) {
             await visit(p,'safelight');
@@ -398,6 +423,7 @@ async function play(book) {
         if (loose || ['duty','labels'].includes(c.id)) {
           await object.waitFor({timeout:3000});
           await object.evaluate(async el => {
+            if (Math.abs(el.offsetWidth-el.offsetHeight)>1) throw Error('stretched prop '+el.dataset.region);
             const sprite = new Image();
             sprite.src = getComputedStyle(el).backgroundImage.slice(5,-2);
             await sprite.decode();

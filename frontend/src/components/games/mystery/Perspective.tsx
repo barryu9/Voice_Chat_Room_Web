@@ -34,8 +34,10 @@ export const eyes: Record<string, Eye> = {
     note:'守夜这些年，先查的总是门锁和时间。' },
 };
 
-export function position([x,y,w,h]: Spot) {
-  return { left:x + '%', top:y + '%', width:w + '%', height:h + '%' };
+// A wide touch zone can extend into free space without moving its marker off the prop.
+export function position([x,y,w,h,,markerX=x]: Spot) {
+  return { left:x + '%', top:y + '%', width:w + '%', height:h + '%',
+    '--marker-x': (50 + (markerX-x)*100/w) + '%' };
 }
 
 // A distant second step gets a new shot. Simultaneous actions share a shot.
@@ -59,6 +61,7 @@ export function camera(zoom: number, targets: Spot[]) {
 // Extra ellipses also feed the Markdown dossier and the bounds check.
 const detailMasks: Record<string,Patch> = {
   poleTop:[12,25,6,25], poleHook:[17,52,7,32],
+  bookSpine:[70,70,6,11], bookCorner:[80,83,7.4,10],
   receiver:[91,36,9,14],
   clock:[48,74,10,8], cage:[76,31,8,9], blade:[15,71,14,8],
 };
@@ -104,31 +107,33 @@ function Cutout({ name }: { name:string }) {
 
 // Portable items sit above the opened furniture only while in view. Anchor
 // them to the plate so the loupe, overview and other players see the same pose.
-type Prop = [slot:number | 'roster', x:number, y:number, width:number, height:number, tilt:number];
+// Every source cell is square. Size it once in scene-width units. Only objects
+// resting on a receding surface get explicit foreshortening, before rotation.
+type Prop = [slot:number | 'roster', x:number, y:number, width:number, tilt:number, depth?:number];
 const loose: Record<string, Prop> = {
-  'bed:3':       [0, 15.5,53, 8,7.4,-10],
-  'wardrobe:2':  [1, 87,16, 6,11,-14],
-  'privy:3':     [2, 61,39, 4.3,6.8,-16],
-  'drawer:3':    [3, 56,69, 13.8,11,-4],
-  'sabre:2':     [4, 6,84, 6,14,-20],
-  'books:3':     [5, 71,77, 10,12,-9],
-  'ink:2':       [7, 70,86, 10,13,-8],
-  'projector:2': [8, 10,70, 9,11,-9],
-  'safelight:3': [9, 89,60, 8,16,0],
-  'desk:2':      [10, 71,70, 11,12,-6],
-  'desk:3':      [11, 71,74, 14,16,-7],
-  'ticket:1':    [12, 19,86, 11,11,12],
+  'bed:3':       [0, 15.5,53, 6.4,-9,.8],
+  'wardrobe:2':  [1, 87,16, 5.6,-14],
+  'privy:3':     [2, 60.8,38.7, 2.9,8],
+  'drawer:3':    [3, 55.8,69.3, 11.9,-4,.77],
+  'sabre:2':     [4, 6,84, 6.6,-14],
+  'books:3':     [5, 70.9,77, 8.4,-8,.8],
+  'ink:2':       [7, 69.65,86.2, 6.25,-5,.8],
+  'projector:2': [8, 9,77.8, 7.45,8],
+  'safelight:3': [9, 87.05,55.8, 9.5,6],
+  'desk:2':      [10, 70.1,70, 9.3,-4,.78],
+  'desk:3':      [11, 71.8,74.8, 12.3,-3,.79],
+  'ticket:1':    [12, 19,86, 7.7,13,.76],
 };
 // These marks stay with the room until the investigator restores the site.
 const attached: Record<string, Prop> = {
-  'laundry:3': [14, 84,64, 10,10,7],
-  'ticket:3':  ['roster', 15.5,48, 9,14,0],
+  'laundry:3': [14, 83.9,64.5, 7.9,1],
+  'ticket:3':  ['roster', 15.5,47.3, 7.8,0],
 };
-function ObjectLayer({ name, prop:[slot,x,y,width,height,tilt] }: { name:string; prop:Prop }) {
+function ObjectLayer({ name, prop:[slot,x,y,width,tilt,depth=1] }: { name:string; prop:Prop }) {
   const roster = slot === 'roster';
   return <span className={roster ? 'dr-scene-object dr-painted dr-roster' : 'dr-scene-object'} data-region={name} style={{
-    left:x+'%', top:y+'%', width:width+'%', height:height+'%',
-    transform:roster ? undefined : 'translate(-50%,-50%) rotate('+tilt+'deg)',
+    left:x+'%', top:y+'%', width:width+'%',
+    transform:roster ? undefined : 'translate(-50%,-50%) rotate('+tilt+'deg) scaleY('+depth+')',
     backgroundPosition:roster ? undefined : (slot%4*100/3)+'% '+(Math.floor(slot/4)*100/3)+'%',
   }} />;
 }
@@ -183,7 +188,13 @@ export function Painting({ room, table, art }: { room: string; table: TableContr
     if (!preview && (key === 'ticket:2' || key === 'locker:2')) continue;
     if (!cleared || at === 'screen') {
       const patch = sceneSite(at,round).patch;
-      if (patch) changes.add(paint(patch));
+      // The open lid and the ledger nearly touch. Keep the transition on
+      // the tabletop, outside both silhouettes, even if only one is open.
+      if (patch) changes.add(paint(patch, at === 'palm' || at === 'books' ? 96 : undefined));
+      if (at === 'books') {
+        changes.add(paint(detailMasks.bookSpine,96));
+        changes.add(paint(detailMasks.bookCorner,96));
+      }
     }
     if (at === 'well' && !preview) {
       // The ends of the diagonal pole lie close to the rim of each ellipse.

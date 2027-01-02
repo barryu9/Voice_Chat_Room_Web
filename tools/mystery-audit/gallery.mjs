@@ -6,6 +6,25 @@ import { personalIcons, personalChanges } from './personal.mjs';
 const raw = name=>'art/originals/'+name+'.webp';
 const picture = (label,path,kind='',spot)=>({label,path,kind,spot});
 const escape = x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+
+// Keep the replay order, including returns to a previous image after taking
+// an item. A separate body close-up must never replace the whole room.
+export function sceneSequence(map,room,frames) {
+  const views=[picture('初始全景',room.initial,'scene')];
+  const steps=[['before','查看前'],['preview','调查中'],['after','完成后']];
+  for (const [i,end] of room.rounds.entries()) {
+    const act='第 '+(i+1)+' 幕';
+    for (const f of Object.values(frames)) {
+      if (f.room!==map.id || f.round!==i+1 || f.at===map.body?.at) continue;
+      const place=map.places.find(p=>p.id===f.at);
+      for (const [step,state] of steps) {
+        if (views.at(-1).path!==f[step]) views.push(picture(act+' · '+place.name+' · '+state,f[step],'scene'));
+      }
+    }
+    views.push(picture(act+' · 幕末全景',end,'scene'));
+  }
+  return views;
+}
 const originalNames = {
   'inn-night':'客栈夜景','cinema-night':'影院外景','cinema-booth':'放映间',
   'inn-cast':'客栈人物立绘','cinema-cast':'影院人物立绘','items-cinema':'影院道具、人物记录及三廊灯样',
@@ -37,10 +56,13 @@ function catalog(cases,ui,art) {
         [picture('立绘',r.portrait),picture('四向行走',r.sprite,'pixel'),picture(ui.eyes[p.id].name,r.mark,'small')],ref('role-'+p.id));
     }
 
+    const wide=group(id+'-scenes',title+' · 全景复查','按满员回放的调查顺序切换同一机位。先看整幅，再点击大图看细节。相邻画面没变化时只列一次，每幕末尾保留全景。遗体近景单列在主调查里。');
     const plans=group(id+'-maps',title+' · 地图和插画','编号对应文字稿的 P 调查格。打开后的原图包含多个备用状态，游戏只显示当前变化的局部。请与合成全景对照。');
     plans(id+'-overview','全局地图','先核对房间之间的通路，再检查每个入口的落点。',[picture('案情地图',a.overview)],ref('maps'));
     for (const m of maps) {
       const r=a.rooms[m.id];
+      wide(id+'-scene-'+m.id,m.title,'看物件跟周围家具的大小是否相称，取走后还有没有残影，开合时会不会带动旁边的物件。',
+        sceneSequence(m,r,a.frames),ref('map-'+m.id));
       const name='inspect-'+m.id;
       originals[name]=m.title+'底图';
       originals[name+'-open']=m.title+'变化图';
@@ -147,11 +169,18 @@ export function gallery(cases,ui,art,css) {
       md.push(anchor(it.id),'### '+it.title,it.note,[link('并排查看','art.html#'+it.id),
         ...it.images.map(i=>link(i.label,i.path)),...(it.source?[link(ref,it.source)]:[])].join('　·　'));
       const count=it.images.length;
-      const cls=it.images[0].kind==='view'?'inspect':count===1?'single':count===2?'pair':'grid';
+      const cls=it.images[0].kind==='scene'?'sequence':it.images[0].kind==='view'?'inspect':count===1?'single':count===2?'pair':'grid';
+      const pictures=it.images.map((im,i)=>{
+        const shot=figure(im,art.sizes);
+        if (cls!=='sequence') return shot;
+        const key=it.id+'-'+i;
+        return '<input type="radio" name="'+it.id+'" id="'+key+'"'+(i===0?' checked':'')+'>'+
+          '<label for="'+key+'">'+escape(im.label)+'</label>'+shot;
+      }).join('');
       const check=it.record?'<details><summary>对照背包原文和重访提示</summary><p>'+escape(it.record.text)+
         '</p>'+(it.record.revisit?'<p><b>重访</b>　'+escape(it.record.revisit)+'</p>':'')+'</details>':'';
       html.push('<article id="'+it.id+'"><small>'+escape(it.id)+(it.source?' · '+tag(it.source,ref):'')+'</small><h3>'+
-        escape(it.title)+'</h3><p>'+escape(it.note)+'</p><div class="'+cls+'">'+it.images.map(im=>figure(im,art.sizes)).join('')+'</div>'+check+'</article>');
+        escape(it.title)+'</h3><p>'+escape(it.note)+'</p><div class="'+cls+'">'+pictures+'</div>'+check+'</article>');
     }
     html.push('</section>');
   }

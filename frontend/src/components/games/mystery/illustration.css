@@ -121,7 +121,12 @@
   background:url('../assets/inspect-bed-fold.webp') center / 100% 100% no-repeat;
   clip-path:polygon(0 0,23% 0,21% 47%,34% 48%,51% 46%,72% 42%,93% 39%,95% 64%,0 97%);
 }
-.dr-scene-object { position:absolute; filter:drop-shadow(0 2px 2px #120800b3); }
+/* The square atlas cells keep their pixel aspect at every camera zoom.
+   Click zones are independent and remain generous on touch screens. */
+.dr-paint .dr-painted,.dr-scene-object { aspect-ratio:1; }
+.dr-scene-object { position:absolute; filter:brightness(.91) drop-shadow(0 1px 1px #120800cf) drop-shadow(1px 2px 2px #1208008c); }
+.dr-scene-object[data-region="privy:3"] { filter:brightness(.84) drop-shadow(1px 1px 1px #200900e0); }
+.dr-scene-object[data-region="safelight:3"] { filter:drop-shadow(-1px 2px 2px #100605cc); }
 .dr-scene-object:not(.dr-painted) { background:url('../assets/inspect-props.webp') no-repeat; background-size:400% 400%; }
 
 /* Registered to the original 1672 × 941 plate. Blend only the tabletop,
@@ -143,27 +148,27 @@
   filter:brightness(var(--light,1)) drop-shadow(0 1px 1px #130806cf);
 }
 .dr-duty-tag { background-position:0 0; }
-.dr-paint .dr-duty-tag { left:67.75%; top:39.1%; width:5.8%; height:10.6%; --tilt:-4deg; --light:.8; }
-.dr-tin-seal { background-position:50% 0; left:56.25%; top:71.4%; width:4%; height:7.1%; --tilt:-3deg; }
+.dr-paint .dr-duty-tag { left:67.75%; top:39.1%; width:5.6%; --tilt:-4deg; --light:.8; }
+.dr-tin-seal { background-position:50% 0; left:56.25%; top:71.4%; width:3.45%; --tilt:-3deg; }
 .dr-paint .dr-tin-seal[data-clean="false"] { filter:sepia(.36) saturate(.65) brightness(.88) drop-shadow(0 1px 1px #100705); }
 .dr-buckle-diagram { background-position:100% 0; }
-.dr-paint .dr-buckle-diagram { left:61.5%; top:22.6%; width:3.7%; height:6.8%; --tilt:-2deg; --light:.73; }
+.dr-paint .dr-buckle-diagram { left:61.5%; top:22.6%; width:3.7%; --tilt:-2deg; --light:.73; }
 .dr-locker-stub { background-position:0 50%; }
-.dr-paint .dr-locker-stub { left:38.1%; top:21.2%; width:4.5%; height:8%; --tilt:4deg; --light:.75; --slope:-6deg; --depth:.86; }
+.dr-paint .dr-locker-stub { left:38.4%; top:20.6%; width:4%; --tilt:3deg; --light:.76; }
 .dr-clipboard { background-position:50% 50%; }
-.dr-paint .dr-clipboard { left:35.9%; top:48.5%; width:5.8%; height:10.3%; --tilt:-3deg; --light:.75; --slope:6deg; --depth:.9; }
+.dr-paint .dr-clipboard { left:38.75%; top:39.75%; width:5.6%; --tilt:1deg; --light:.82; --slope:-2deg; }
 .dr-refund { background-position:100% 50%; }
-.dr-paint .dr-refund { left:32.2%; top:72%; width:5.4%; height:7%; --tilt:-9deg; --light:.83; --slope:4deg; --depth:.7; }
+.dr-paint .dr-refund { left:32.2%; top:72%; width:4.65%; --tilt:-7deg; --light:.84; --slope:3deg; --depth:.7; }
 .dr-film-strip { background-position:0 100%; }
-.dr-paint .dr-film-strip { left:67.2%; top:87%; width:6%; height:8%; --tilt:-12deg; --light:.83; }
+.dr-paint .dr-film-strip { left:67.2%; top:87%; width:5.1%; --tilt:-12deg; --depth:.78; --light:.94; }
 .dr-instant-print { background-position:50% 100%; }
-.dr-paint .dr-instant-print { left:93.5%; top:72.05%; width:5.7%; height:8.8%; --tilt:34deg; --light:.71; }
-.dr-painted.dr-roster { background-position:100% 100%; --slope:-4deg; --depth:.92; --light:.77; }
+.dr-paint .dr-instant-print { left:94.2%; top:71.1%; width:5.55%; --tilt:27deg; --light:.74; }
+.dr-painted.dr-roster { background-position:100% 100%; --slope:-4deg; --light:.77; }
 .dr-paint :is(.dr-buckle-diagram,.dr-clipboard,.dr-roster,.dr-locker-stub,.dr-refund) {
   filter:saturate(.85) brightness(var(--light)) drop-shadow(1px 1px 1px #160701ca) drop-shadow(-1px 3px 2px #18090091);
 }
 .dr-guarantee {
-  position:absolute; left:52%; top:90%; width:20%; aspect-ratio:1;
+  position:absolute; left:52%; top:89.5%; width:16.8%; aspect-ratio:320/316;
   background:url('../assets/item-hospital-letter.webp') center / contain no-repeat;
   transform:translate(-50%,-50%) skewX(11deg) scaleY(.73) rotate(2deg);
   filter:brightness(.82) sepia(.14) drop-shadow(1px 3px 2px #1e0a01cf);
@@ -199,7 +204,7 @@
 .dr-thread-study strong { color:#fff; }
 .dr-thread-study em { color:#35dfec; }
 .dr-paint .dr-wristwatch {
-  position:absolute; width:11%; left:40.5%; top:86%;
+  position:absolute; width:8.2%; left:40.5%; top:87%;
   transform:translate(-50%,-50%) skewX(-12deg) scaleY(.68) rotate(-28deg);
   filter:brightness(.86) drop-shadow(0 2px 1px #120600ea) drop-shadow(-2px 5px 3px #250e05b3);
 }
@@ -241,6 +246,7 @@
 .dr-hit[data-private="true"] { color:#92ffdc; }
 .dr-hit i,.dr-hit span {
   position:absolute; pointer-events:none; filter:drop-shadow(0 1px 4px #130d06);
+  left:var(--marker-x,50%); translate:-50% 0;
 }
 .dr-hit i {
   width:17px; aspect-ratio:1; background:currentColor; box-shadow:0 0 12px white;

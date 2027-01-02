@@ -15,7 +15,8 @@ export const anchor=id=>'<a id="'+id+'"></a>';
 const pair = (name,text)=>'**'+name+'**　'+text;
 const list = values=>values.length ? values.join('、') : '无';
 const doorsOf = map=>doors(map).map((d,i)=>({...d,code:'D'+(i+1)}));
-const spotText = ([x,y,w,h,title])=>title+'　'+mono([x,y,w,h].join(', '));
+const spotText = ([x,y,w,h,title,markerX])=>title+'　'+mono([x,y,w,h].join(', '))+
+  (markerX===undefined?'':'，提示图标对准画面横向 '+markerX+'% 处');
 const reversible=c=>!c.observation&&!c.unique&&!c.irreversible&&!c.consumes;
 const preview=c=>!c.observation && (c.previewOpen ?? (!c.puzzle&&!c.irreversible));
 export const needs=c=>[].concat(c.needs||[]);
@@ -255,11 +256,16 @@ export function chapterFile({book:b,pack,replay,relations,readings},ui) {
       const layers=[];
       for(const [name,data] of [['展开时的物件',ui.loose[k]],['持续可见的物件',ui.attached[k]]]) {
         if (!data) continue;
-        const [,x,y,w,h,angle]=data;
-        layers.push(name+'中心 '+xy([x,y])+'，宽高 '+xy([w,h])+'，旋转 '+angle+'°');
+        const [,x,y,w,angle,depth=1]=data;
+        // Scene coordinates are percentages of a 1672 × 941 painting. The source cell is square.
+        const h=Number((w*1672/941*depth).toFixed(2));
+        layers.push(name+'中心 '+xy([x,y])+'，旋转前宽高 '+xy([w,h])+'，旋转 '+angle+'°'+
+          (depth===1?'，保持原比例':'，按桌面视角把高度收至原来的 '+Math.round(depth*100)+'%'));
       }
       if (ui.clearedTiles[k]) layers.push('净空区域 '+xy(ui.clearedTiles[k][1]));
       if (c.id==='hook') layers.push('长竿净空区域 '+xy(ui.detailMasks.poleTop)+' 和 '+xy(ui.detailMasks.poleHook));
+      if (c.id==='timer') layers.push('漆匣的蒙版从半径的 96% 处开始渐隐，盖子要挡住后面的长凳，右边的蓝皮账簿保持原样');
+      if (c.id==='pawn') layers.push('翻页时补上书脊 '+xy(ui.detailMasks.bookSpine)+' 和右下书角 '+xy(ui.detailMasks.bookCorner)+'，三处蒙版都从半径的 96% 处开始渐隐，左边漆匣的开合不受影响');
       if (c.id==='impact') layers.push('听筒移到桌面时，机座同步净空 '+xy(ui.detailMasks.receiver));
       if (layers.length) add(pair('独立图层',layers.join('。')+'。'));
       record(c.id);

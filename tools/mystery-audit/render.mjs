@@ -128,6 +128,7 @@ async function renderCase(page,{book,replay},save) {
   }
   for (const m of maps) {
     rooms[m.id].initial = await painting(m.id,undefined,1,[]);
+    rooms[m.id].rounds = [];
   }
   for (const [key,f] of Object.entries(replay.frames)) {
     const room = maps.find(m=>m.places.some(p=>p.id===f.at)).id;
@@ -139,6 +140,18 @@ async function renderCase(page,{book,replay},save) {
     frames[key]=item;
   }
   assert.equal(Object.keys(frames).length,Object.keys(replay.records).length);
+  // The last completed action in a room carries the room's public scenery.
+  // Render the wide shot even if that action used a separate close-up, or the
+  // room wasn't visited this round. Don't carry a temporary preview forward.
+  for (const m of maps) {
+    let scenery=[];
+    for (let round=1;round<=acts.length;round++) {
+      for (const [key,f] of Object.entries(frames)) {
+        if (f.round===round && f.room===m.id) scenery=replay.frames[key].after.filter(e=>!e.preview);
+      }
+      rooms[m.id].rounds.push(await painting(m.id,undefined,round,scenery));
+    }
+  }
   console.log(title+' · '+Object.keys(frames).length+' 项调查与个人行动，'+seen.size+' 张不同现场画面');
   return {roles,overview,rooms,stages,frames,hints};
 }

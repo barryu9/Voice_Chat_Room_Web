@@ -12,6 +12,7 @@ import { Emblem } from '../src/components/games/shared/Primitives';
 import { drawFigure } from '../src/components/games/mystery/sprites';
 import { Sigil, Lanterns, ThreadStudy } from '../src/components/games/mystery/Items';
 import { eyes, Painting, sceneArt } from '../src/components/games/mystery/Perspective';
+import { checkSceneSheet } from './mystery-cutouts.mjs';
 
 const stage = document.getElementById('stage');
 const root = createRoot(stage);
@@ -145,6 +146,7 @@ async function preload(files) {
     const img = new Image();
     img.src = '/src/components/games/assets/'+file;
     await img.decode();
+    checkSceneSheet(file,img);
     result[file] = [img.naturalWidth,img.naturalHeight];
   }));
   return result;

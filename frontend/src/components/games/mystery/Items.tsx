@@ -30,7 +30,7 @@ const cinemaItems = [
 // Correspondence between the scene artwork and the four-column supplements.
 // A note uses the image of the record or technique it describes.
 const relicSlots:Record<string,number> = {
-  gem:0, sword:1, pin:2, service:3, doses:6, shift:8,
+  gem:0, sword:1, pin:2, doses:6, shift:8,
   'projection-cover':14, 'projection-power':10,
   'press-power':11,
   'tickets-cover':12, 'tickets-insight':12,
@@ -44,7 +44,7 @@ const aliases:Record<string,string> = {
   'porter-cover':'porter-required', 'repair-cover':'repair-required',
 };
 const propSlots: Record<string,number> = {
-  tip:2, scabbard:4, portrait:7, lamp:9, call:10, stub:12, labels:14,
+  tip:2, scabbard:4, portrait:7, service:8, lamp:9, call:10, stub:12, labels:14,
 };
 
 const audited: Record<string, number> = {
