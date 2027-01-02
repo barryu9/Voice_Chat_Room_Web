@@ -81,6 +81,11 @@ function createMystery(book) {
   }
   check(votes.every(n => Number.isInteger(n) && n > 0 && n < acts.length));
   for (const a of acts) {
+    if (a.castCue) {
+      const cue=a.castCue;
+      check(cast.some(p=>p.id===cue.role && p.name===cue.line[0]) && cue.line[1]);
+      check(cue.replace===undefined || (Number.isInteger(cue.replace) && !!a.scene[cue.replace]));
+    }
     check(a.title && a.lead && a.question && a.fallback, '缺少本幕引导');
     if (book.callCount) {
       const shared = a.clues.filter(c => !c.unique && !c.observation);
@@ -156,7 +161,17 @@ function createMystery(book) {
   }
   // Every line owns a server deadline and a fresh voice grant. A late or
   // duplicated acknowledgement cannot skip another line, even by the same actor.
-  const performance = (g,phase) => phase === 'opening' ? book.opening : act(g).scene;
+  // Cast membership is fixed for a game. Elimination affects the reader,
+  // never the line indices in a resumed performance or its transcript.
+  function sceneFor(g, chapter) {
+    const cue = chapter.castCue;
+    if (!cue || !g.seats.some(s => s.role.skill === cue.role)) return chapter.scene;
+    const lines = chapter.scene.slice();
+    if (cue.replace === undefined) lines.push(cue.line);
+    else lines[cue.replace] = cue.line;
+    return lines;
+  }
+  const performance = (g,phase) => phase === 'opening' ? book.opening : sceneFor(g, act(g));
   function cue(g, phase, index, now) {
     const [name,text] = performance(g,phase)[index];
     const actor = g.seats.find(s => s.alive && !s.bot && roleOf(s).name === name);
@@ -289,7 +304,8 @@ function createMystery(book) {
     const chapter = act(g);
     const holds = key => bag.usable(g,seat,key);
     if (book.callCount && chapter.clues.filter(c => !c.observation && holds(c.id)).length < book.callCount) return false;
-    if ((chapter.callNeeds || []).every(holds) && chapter.keys.some(holds)) return true;
+    const required = chapter.callNeeds || [];
+    if (required.every(holds) && (required.some(k=>chapter.keys.includes(k)) || chapter.keys.some(holds))) return true;
     // A second route for cases with split originals. The lock still has to
     // be solved, but no individual has to surrender a find.
     return !!chapter.traceCall && found(g,chapter.traceCall) &&
@@ -324,15 +340,17 @@ function createMystery(book) {
     if (!next || opened(g,next)) return;
     const key = inputs(next).find(id => clue(id).item ? !usableTools(g,seat,next).length : !bag.usable(g,seat,id));
     if (!key) return;
+    // A visible trace isn't the original, a survey or a completed lock.
+    const lead = next.glance ? next.glance + ' ' : '';
     const input = clue(key).item && toolsFor(next).map(clue).find(t => t.forRole && bag.owned(g,seat,t.id));
     if (input) {
       const specialist = cast.find(p => p.id === input.forRole);
-      return roleOf(seat).voice + '这东西在我手里也使不好。得找' + specialist.name + '当面接过去试试。';
+      return roleOf(seat).voice + lead + '这东西在我手里也使不好。得找' + specialist.name + '当面接过去试试。';
     }
     if (!next.alternatives && clue(key).unique && seat.emptySites?.includes(clue(key).at)) {
-      return roleOf(seat).voice + '刚才那处已经空了。问问同伴有没有人收着，或许能一起查。';
+      return roleOf(seat).voice + lead + '刚才那处已经空了。问问同伴有没有人收着，或许能一起查。';
     }
-    return roleOf(seat).voice + next.thoughts[key];
+    return roleOf(seat).voice + lead + next.thoughts[key];
   }
 
   // Entering, examining and claiming are separate decisions. No room log.
@@ -364,14 +382,19 @@ function createMystery(book) {
     if (cmd.action === 'uncover') {
       check(!seat.detail.open, '已经翻开了');
       seat.detail.open = true;
-      return;
+      // A private examination in another chapter can use a different part of
+      // the illustration. Don't describe the public clue's action to bystanders.
+      return { personalOnly:!current && !(power?.previewOpen || personal?.previewOpen) };
     }
-    check(seat.detail.open, '请先找到画面中的物件');
     if (cmd.action === 'personal' || cmd.action === 'power') {
       const action = cmd.action === 'personal' ? personal : power;
       check(action, '此处不能执行该行动');
+      // An independent target (e.g. the duty tag) may be examined without
+      // uncovering the shared prop (e.g. the door seal) at the same tile.
+      check(seat.detail.open || (current && !action.previewOpen), '请先找到画面中的物件');
       return bag.remember(g,seat,action);
     }
+    check(seat.detail.open, '请先找到画面中的物件');
     const action = interaction(g,seat,current);
     check(action, '这里已经没有新的发现');
     check(cmd.action === action || cmd.action === 'solve', '现场已变化，请重新查看');
@@ -538,15 +561,20 @@ function createMystery(book) {
         if (entry) changes.push({ at:c.at, round:entry.round });
       } else if (g.phase === 'explore' && act(g).clues.includes(c) &&
         (c.previewOpen ?? (!c.puzzle && !c.irreversible)) &&
-        g.seats.some(s => s.detail?.at === c.at && s.detail.open && !missing(g,s,c))) {
+        g.seats.some(s => s.detail?.at === c.at && s.detail.open && (c.previewBeforeTools || !missing(g,s,c)))) {
         changes.push({ at:c.at, round:g.round, preview:true });
       }
     }
     for (const s of g.seats) {
-      for (const t of roleOf(s).tasks) {
-        if (!t.disturbs || !shown(t.at)) continue;
+      const profile = roleOf(s);
+      for (const t of [...profile.tasks, ...profile.powers]) {
+        if (!(t.disturbs || t.previewOpen) || !shown(t.at)) continue;
         const note = s.notes?.find(n => n.at === t.at);
-        if (note) changes.push({ at:t.at, round:note.round, secondary:true });
+        if (note && t.disturbs) changes.push({ at:t.at, round:note.round, secondary:true });
+        // A physical action can be visible without publishing the private finding.
+        if (!note && t.previewOpen && g.phase === 'explore' && s.detail?.at === t.at && s.detail.open) {
+          changes.push({ at:t.at, round:g.round, secondary:true, preview:true });
+        }
       }
     }
     return changes;
@@ -581,10 +609,10 @@ function createMystery(book) {
       drama: {
         title: chapter?.title,
         question: g.phase === 'explore' ? chapter.lead : g.phase === 'discuss' ? chapter.question : undefined,
-        lines: g.phase === 'scene' ? chapter.scene : undefined, line:g.data.line,
+        lines: g.phase === 'scene' ? sceneFor(g,chapter) : undefined, line:g.data.line,
         recap: [
           { title: '序幕', lines: book.opening },
-          ...acts.slice(0, g.phase === 'scene' ? g.round - 1 : g.round).map(a => ({ title: a.title, lines: a.scene })),
+          ...acts.slice(0, g.phase === 'scene' ? g.round - 1 : g.round).map(a => ({ title: a.title, lines: sceneFor(g,a) })),
         ],
         profile: profile ? { impressions:g.seats.filter(p => p !== seat).map(p => ({
           no:p.no, character:p.role.skill, text:relations[profile.id][p.role.skill],

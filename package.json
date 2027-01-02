@@ -22,6 +22,7 @@
     "test:mystery:layout": "node tests/mystery-layout.browser.mjs",
     "test:inn": "node tests/inn.browser.mjs",
     "test:illustrations": "node tests/illustrations.browser.mjs",
+    "export:mystery": "node tools/mystery-audit/export.mjs",
     "test:room": "node tests/room-features.browser.mjs",
     "test:voice": "node tests/voice-features.browser.mjs",
     "test:effects": "node tests/noise.browser.mjs && node tests/effects.browser.mjs && node tests/effects.browser.mjs --pitch",

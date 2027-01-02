@@ -554,7 +554,7 @@ test('exclusive activity discloses gestures to peers but private finds and memor
   assert.equal(drama(friend).detail, undefined);
   assert.equal(drama(-1).detail, undefined);
   assert.throws(() => act(owner, 'take', here));
-  assert.throws(() => act(owner, 'personal', here));
+  assert.throws(() => act(owner, 'personal', { ...here, at:'desk' }));
   assert.throws(() => act(owner, 'uncover', { ...here, at:'ticket' }));
   for (const verb of ['uncover', 'take', 'personal']) assert.throws(() => act(-1, verb, here));
   assert.throws(() => inspect(friend),/正在调查前厅钟/);
@@ -1137,7 +1137,9 @@ test('the inn links the family jewel to corroborating finds without publishing a
   const clue = id => inn.acts.flatMap(a=>a.clues).find(c=>c.id===id).text;
   assert.match(clue('mengPouch'),/蔡记.*三星抱月/);
   assert.match(clue('contract'),/夜明珠.*工钱/);
-  assert.match(clue('cloth'),/22:58.*金托是空的/);
+  assert.match(clue('cloth'),/酉时.*披风.*送回东厢衣柜/);
+  assert.doesNotMatch(clue('cloth'),/22:58|金托/);
+  assert.match(role('fighter').timeline.find(([t])=>t==='22:58')[1],/空金托/);
   assert.match(clue('gem'),/三点暗星.*细砂/);
   assert.match(clue('tablets'),/车旗.*明午/);
   assert.match(inn.truth.join(''),/夜明珠.*蔡家/);
@@ -1804,6 +1806,65 @@ test('every seat can confirm every public point across both scripts, even with a
   }
 });
 
+test('moving an outer cover can reveal a lock without giving away its contents', () => {
+  const { start, due, visit, reveal, watch, act, view } = setup(4,false,inn);
+  start();
+  watch(-1);
+  const me = i => view(i).me.drama;
+  for (const [at,round] of [['pillow',2],['wardrobe',3]]) {
+    due('discuss'); due('scene'); due('explore');
+    visit(-1,at);
+    const target = reveal(1,at);
+    assert.ok(me(1).detail.needs);
+    assert.deepEqual(me(-1).scenery,[{ at, round, preview:true }]);
+    assert.throws(()=>act(1,'take',target));
+    assert.equal(me(1).evidence.length,0);
+    assert.ok(!me(1).confirmed.includes(at));
+    act(1,'leaveSite',target);
+    assert.deepEqual(me(-1).scenery,[]);
+  }
+});
+
+test('the bed, blade and pigeon loft show separate actions to nearby players and ghosts', () => {
+  const { start, identity, reveal, visit, inspect, watch, act, due, view } = setup(4,false,inn);
+  start();
+  watch(-1);
+  const brother = identity('brother'), porter = identity('porter');
+  const seen = n => view(n).me.drama.scenery;
+  visit(-1,'blade');
+  visit(porter,'bed');
+  const blade = reveal(brother,'blade');
+  assert.deepEqual(seen(-1),[{ at:'blade', round:1, secondary:true, preview:true }]);
+  assert.deepEqual(seen(porter),seen(-1));
+  act(brother,'power',blade);
+  assert.deepEqual(seen(-1),[]);
+  act(brother,'leaveSite',blade);
+  visit(-1,'cage');
+  const cage = reveal(porter,'cage');
+  assert.deepEqual(seen(-1),[{ at:'cage', round:1, secondary:true, preview:true }]);
+  assert.deepEqual(seen(brother),[]);
+  act(porter,'personal',cage);
+  assert.deepEqual(seen(-1),[{ at:'cage', round:1, secondary:true }]);
+  act(porter,'leaveSite',cage);
+  for (let i=0;i<2;i++) { due('discuss'); due('scene'); due('explore'); }
+  visit(-1,'bed');
+  visit(porter,'bed');
+  visit(brother,'bed');
+  inspect(brother);
+  assert.deepEqual(seen(-1),[]);
+  const bed = reveal(brother,'bed');
+  assert.deepEqual(seen(-1),[{ at:'bed', round:3, preview:true }]);
+  assert.deepEqual(seen(porter),seen(-1));
+  act(brother,'leaveSite',bed);
+  assert.deepEqual(seen(-1),[]);
+  act(brother,'take',reveal(brother,'bed'));
+  assert.deepEqual(seen(-1),[{ at:'bed', round:3 }]);
+  act(brother,'leaveSite',bed);
+  inspect(porter);
+  assert.match(view(porter).me.drama.detail.revisit,/床幔.*木格.*空/);
+  assert.deepEqual(seen(porter),seen(-1));
+});
+
 test('uncommitted previews vanish on leave or timeout, and an expired decision cannot undo a later find', () => {
   const {g,start,act,reveal,inspect,watch,view,time,wait} = setup();
   const me = n => view(n).me.drama;
@@ -1980,4 +2041,165 @@ test('refusals and a phase ending close open requests, without letting the next 
   assert.throws(() => act(innocent,'extend'));
   act(3,'extend');
   assert.equal(view(3).me.drama.extension.vote.need,3);
+});
+
+test('a private inspection beside an untouched public prop does not preview or claim it', () => {
+  for (const [story,skill,at] of [[book,'repair','clock'],[inn,'fighter','seal']]) {
+    const { start, identity, visit, inspect, act, pos, view } = setup(4,false,story);
+    start();
+    const owner=identity(skill), peer=owner===1 ? 2 : 1;
+    const drama=n=>view(n).me.drama;
+    visit(owner,at);
+    visit(peer,at);
+    inspect(owner);
+    const target={at,step:pos(owner).step};
+    assert.equal(drama(owner).detail.open,false);
+    assert.throws(()=>act(peer,'personal',target));
+    act(owner,'personal',target);
+    assert.equal(drama(owner).detail.open,false);
+    assert.equal(drama(owner).evidence.length,1);
+    assert.equal(drama(owner).profile.tasks.find(t=>t.at===at).done,true);
+    // Removing the letter leaves its own trace, without turning the watch over.
+    assert.deepEqual(drama(peer).scenery,at==='clock' ? [{at,round:1,secondary:true}] : []);
+    assert.throws(()=>act(owner,'personal',target));
+    assert.throws(()=>act(owner,'take',target));
+    act(owner,'leaveSite',target);
+    inspect(peer);
+    assert.equal(drama(peer).detail.open,false);
+    assert.equal(drama(peer).detail.spent,false);
+  }
+});
+
+test('rain uses the actual cast for live lines, substituted speakers and the transcript', () => {
+  for (const size of [4,5,6]) {
+    const { g,act,due,view }=setup(size,false);
+    const me=()=>view(1).me.drama;
+    for (const s of g.seats) act(s.no,'ready',{ready:true});
+    due('opening'); due('read');
+    for (const s of g.seats) act(s.no,'seen');
+    for (const [i,name,min] of [[0,'黎音',5],[1,'顾伯',6]]) {
+      const lines=me().lines;
+      assert.equal(lines.filter(([who])=>who===name).length,Number(size>=min));
+      if (i===1) assert.equal(lines[1][0],size===6?'顾伯':book.acts[1].scene[1][0]);
+      assert.equal(me().recap.length,i+1);
+      due('explore');
+      assert.deepEqual(me().recap.at(-1).lines,lines);
+      if (!i) { due('discuss'); due('scene'); }
+    }
+  }
+});
+
+test('the backup key still works after the projectionist is voted out and the first key is hidden', () => {
+  const { start,identity,due,vote,act,reveal,view }=setup(4,true);
+  start();
+  due('discuss'); due('ballot'); vote(identity('projection')); due('scene'); due('explore');
+  const other=identity('tickets'), culprit=identity(book.culprit);
+  for (const [n,at] of [[culprit,'ticket'],[other,'projector']]) {
+    const target=reveal(n,at);
+    act(n,'take',target);
+    act(n,'leaveSite',target);
+  }
+  const target=reveal(other,'locker');
+  assert.deepEqual(view(other).me.drama.detail.tools,['service']);
+  act(other,'take',{...target,tool:'service'});
+  assert.ok(view(other).me.drama.evidence.some(e=>e.id==='ledger'));
+});
+
+test('a hidden tool leaves limited, private observations, never the full evidence', () => {
+  for (const [story,pairs] of [[inn,[['shed','kitchen','heel'],['privy','drawer','plum']]], [book,[['safelight','tray','photo']]]]) {
+    const { start,due,identity,reveal,view,act }=setup(4,false,story);
+    start();
+    for(let round=1;round<3;round++) { due('discuss'); due('scene'); due('explore'); }
+    const thief=identity(story.culprit), reader=identity(story===inn?'hostess':'press');
+    for (const [source,at,id] of pairs) {
+      const tool=reveal(thief,source);
+      act(thief,'take',tool);
+      act(thief,'leaveSite',tool);
+      const target=reveal(reader,at);
+      const c=story.acts[2].clues.find(c=>c.id===id);
+      const mine=view(reader).me.drama;
+      assert.ok(mine.detail.needs.includes(c.glance));
+      assert.ok(!mine.detail.needs.includes(c.text));
+      assert.ok(!JSON.stringify(view(thief)).includes(c.glance));
+      assert.throws(()=>act(reader,'take',target));
+      assert.ok(!view(reader).me.drama.evidence.some(e=>e.id===id));
+      act(reader,'leaveSite',target);
+    }
+  }
+});
+
+test('inn puzzles are solvable from each chapter alone and hints do not reveal held-back originals', () => {
+  const { start,due,identity,act,view,reveal,wait }=setup(4,false,inn);
+  start();
+  const n=identity('brother'), owner=identity(inn.culprit);
+  const me=()=>view(n).me.drama;
+  const cn=s=>'零一二三四五六七八九十'.indexOf(s);
+  const evidence=id=>me().evidence.find(e=>e.id===id).text;
+  const codes=[
+    () => {
+      const tags=Object.fromEntries(Array.from(evidence('bells').matchAll(/([东南西])廊[^，。]+?为(.)/g),m=>[m[1],cn(m[2])]));
+      assert.match(evidence('lamps'),/东廊.*点亮时，南廊.*已经燃着/);
+      assert.match(evidence('threshold'),/最后点亮的是西廊/);
+      const orders=['东南西','东西南','南东西','南西东','西东南','西南东'].filter(s=>s.endsWith('西') && s.indexOf('南')<s.indexOf('东'));
+      assert.equal(orders.length,1);
+      return Array.from(orders[0],k=>tags[k]).join('');
+    },
+    () => {
+      const map=evidence('routes');
+      const stops=Array.from(map.matchAll(/往(北岭|燕矶山)，(.)驿/g),m=>cn(m[2]));
+      const months=[cn(evidence('tablets').match(/北岭.*十年前(.)月/)[1]),cn(map.match(/燕矶山寨破于十年前(.)月/)[1])];
+      assert.match(map,/先亡一寨.*后亡一寨.*两数之差/);
+      assert.ok(months[0]>0 && months[0]<months[1]);
+      return stops.join('')+Math.abs(stops[1]-stops[0]);
+    },
+    () => {
+      const key=Object.fromEntries(Array.from(evidence('stitches').matchAll(/([黄白青])线绣成[^。]+?记(.)/g),m=>[m[1],cn(m[2])]));
+      const basin=evidence('labels');
+      assert.match(basin,/末格用前三数之和的个位/);
+      const digits=basin.match(/从贴腕处向外依次为([黄白青、]{5})/)[1].split('、').map(k=>key[k]);
+      assert.ok(!me().evidence.some(e=>e.id==='scrap'));
+      return digits.join('')+digits.reduce((a,b)=>a+b)%10;
+    },
+  ];
+  for (const [i,chapter] of inn.acts.entries()) {
+    if(i) { due('discuss'); due('scene'); due('explore'); }
+    const lock=chapter.clues.find(c=>c.puzzle);
+    if(i===1) {
+      const map=chapter.clues.find(c=>c.id==='routes');
+      const surveyed=reveal(n,map.at);
+      act(n,'take',surveyed);
+      const entry=me().evidence.find(e=>e.id===map.id);
+      assert.ok(entry);
+      assert.doesNotMatch(JSON.stringify(entry),/同姓|同一个姓|北岭洪|洪氏|两家洪/);
+      act(n,'leaveSite',surveyed);
+      const closed=reveal(n,lock.at);
+      assert.match(me().detail.needs,/东厢香案上供着牌位，得先去看看写着哪家香火、哪天上的香。/);
+      assert.doesNotMatch(me().detail.needs,/同一个姓|洪氏|北岭|燕矶/);
+      act(n,'leaveSite',closed);
+    }
+    for(const id of lock.needs) {
+      if (me().evidence.some(e=>e.id===id)) continue;
+      const point=reveal(n,chapter.clues.find(c=>c.id===id).at);
+      act(n,'take',point); act(n,'leaveSite',point);
+    }
+    const point=reveal(n,lock.at);
+    act(n,'take',point);
+    const solve=answer=>act(n,'solve',{...point,clue:lock.id,answer});
+    assert.equal(me().challenge.solution,undefined);
+    if(i===2) {
+      solve('0000'); wait(3000); solve('0000'); wait(3000);
+      assert.equal(me().challenge.hint,'从贴腕处向外读，依次是二白一黄。末格留不下两位数。');
+      assert.equal(me().challenge.solution,undefined);
+    }
+    solve(codes[i]());
+    assert.ok(evidence(lock.id));
+    act(n,'leaveSite',point);
+  }
+  const heel=inn.acts[2].clues.find(c=>c.id==='heel');
+  assert.match(heel.text,/东厢夜班旧公鞋.*东厢记号.*混穿.*缺角.*间距/);
+  assert.match(heel.glance,/东厢夜班旧公鞋.*没法核对/);
+  assert.doesNotMatch([heel.text,heel.story,heel.glance].join(''),/洪江水|水字|“水”|实名/);
+  const defense=view(owner).me.drama.profile.question;
+  assert.match(defense,/灶间旧公鞋.*思娘.*红生.*平票/);
+  assert.ok(!JSON.stringify(view(n)).includes(defense));
 });

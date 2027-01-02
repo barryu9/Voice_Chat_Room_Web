@@ -1,0 +1,35 @@
+// Editorial reading paths, kept separate from command/ending logic.
+// The section labels distinguish deductions from actual clues in the dossier.
+export const routes={
+  inn:[
+    ['何时动手，何时发现', ['bells','lamps','threshold','timer','lime','shut'], [],
+      '碎瓷对应第三次报滴，约 23:11。发现尸体时已是 23:20 的堂钟。进出脚印和门槛油滴能检验提灯者的叙述。',
+      '报时只给时间窗口。瓷碎与报滴的对应还要问蔡思娘，不能把发现人的喊声当成遇害时刻。'],
+    ['蓝布能否指向穿衣人', ['mengGrip','hook','scrap','labels','stitches','register'], ['hostess-power'],
+      '从死者手心找到衣物来源，把针脚次序换算成衣号，再找当晚领用者。核账只查领还手续，不会提前告诉玩家衣簿上有谁。',
+      '领过不等于当时穿着。把鞋底、时刻和衣服去向放在一起问。仅有一块蓝布还认不出人。'],
+    ['谁走过后庭', ['lime','clay','print','heel','threshold','gem','cloth'], [],
+      '鞋印的先后、缺口和碎瓷连起后庭与衣柜。夹单只记披风去处。22:58 看见空金托、23:18 撞见江水光着上身、左腕缠布的都是蔡思娘，要问她本人。',
+      '压模会破坏原印。没有鞋模仍可看灶下的缺角，无法确认钉距。公鞋常混穿，须把衣物领用、目击与鞋印先后合在一起。宝石入柜也不能单独证明柜主行凶。'],
+    ['真正的凶器', ['mengSeam','wound','tip','plum','sword'], ['brother-power','brother-insight','fighter-power'],
+      '对照外衣与内层受力，再看断尖与抽屉短匕的断面。擦刀布与验刃把龙纹刀上的暗红引向旧封蜡。',
+      '断尖被藏时仍可看见匕身的新断口与山雀纹，不能断定两段吻合。有杀意和动过刀都不能单独定罪。短匕归属与其当时使用人也要分开验证。'],
+    ['两座山寨与珠子的去向', ['mengPouch','tablets','routes','dispatch','doses','portrait','contract','gem','pawn'], ['porter-task','fighter-task'],
+      '路程和时间区分北岭与燕矶山。押货记号、私印和商契指向蔡家，估价、驿路和车期解释为何急需盘缠。',
+      '想典当不等于杀人。张红生的旧仇与洪江水寻找北岭的经历要分开，别把姓氏当成同案证明。'],
+  ],
+  mystery:[
+    ['两次声音对应什么', ['songStrap','watch','impact','track','call'], ['tickets-insight','singer-power','singer-insight'],
+      '手表与值班机互证 21:10 的撞击。末卷 21:05 起，声带第 12 分钟在 21:17。七分钟后的女声可以从银幕传出。',
+      '断表本身可能停早。要用独立时钟和录音校正。没有黎音时，值班机和片尺仍能验证时间差。'],
+    ['谁有机会进入楼座', ['door','ledger','duty','shift'], ['tickets-power','repair-power','keeper-insight'],
+      '转门先记经理，再记 17 号一进一出。着装、领牌、寄物和还包时间需要逐项核对。',
+      '工作牌可借，柜门又只认寄存签。压号和签名不能直接替代目击证词。'],
+    ['如何检验借用说法', ['songSleeve','songLapel','rack','snag','shift','photo'], ['press-task','press-power'],
+      '方扣与三角扣区分装备，同一侧的缺角连接湿漆和照片。缺手提灯时试印条只能看出亮纹和片盒。再向孟岚问取包时的勾线，她的个人时间线已有记载。核对机房里的人各在做什么。',
+      '工装也能借。照片、录像和领用图时间不同。需要解释工具带在案发前后如何流转，别把同一反光算成两人。'],
+    ['片尾去了哪里', ['track','call','photo','letter'], ['projection-power','projection-insight','repair-task'],
+      '片带与片盘表明用的是发行版。求助电话、旧货行和医院往来解释原片、钱和争执之间的关系。',
+      '经济压力不能锁定推人者。应先复核时间与通道。私人任务能补上动机，持有人可能只出示其中一部分。'],
+  ],
+};

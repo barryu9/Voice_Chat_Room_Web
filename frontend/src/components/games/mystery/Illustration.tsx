@@ -10,12 +10,12 @@ import { requestMicrophone } from '../../../services/microphoneService';
 import type { TableController } from '../types';
 import { DialogBox, Emblem, Timer, Tool } from '../shared/Primitives';
 import { Evidence, ScriptPages } from './Journal';
-import { sceneSite } from './inspection';
+import { powerSpots, roleSpots, sceneSite } from './inspection';
 import type { Spot } from './inspection';
 import { useInspectionView } from './useInspectionView';
 import { eyes, Painting, plate, position, sceneArt } from './Perspective';
 import { Lanterns, Sigil } from './Items';
-import { clueSound, gesture } from './effects';
+import { clueSound, gesture, investigationSound } from './effects';
 import { Extension } from './Extension';
 import { ActivityFeed } from './Activity';
 import { Lock } from './Lock';
@@ -105,8 +105,8 @@ export function Illustration({ table, room, title, close: leave }: Omit<Props,'c
   const [mode, view] = useState<Action>();
   const [folded, fold] = useState(false);
   const [feedback, flash] = useState<{ spot:Spot; serial:number; text:string }>();
-  function respond(spot:Spot,text:string) {
-    clueSound('inspect');
+  function respond(spot:Spot,text:string,kind?:Action) {
+    clueSound(kind ? investigationSound(at,game.round,kind,role.skill) : 'inspect');
     flash(last => ({ spot, text, serial:(last?.serial ?? 0)+1 }));
   }
   const [hovered, hover] = useState<string>();
@@ -119,15 +119,18 @@ export function Illustration({ table, room, title, close: leave }: Omit<Props,'c
   const task = drama.profile?.tasks.find(t => t.at === at);
   const privateAction = power ? 'power' : 'personal';
   const personal = power || task;
-  const extra = site.secondary ?? site.end;
+  const extra = roleSpots[role.skill + ':' + at] ?? (power ? powerSpots[at] : undefined) ?? site.secondary ?? site.end;
   const tools = drama.evidence?.filter(c => c.item && drama.detail?.tools?.includes(c.id)) ?? [];
   const selected = tools.find(t => t.id === equipped);
   useEffect(() => { if (!selected) equip(undefined); }, [selected]);
-  const primary = !open ? site.start : site.end;
+  const privateOnly = !!personal && !pending && !found && !drama.detail?.spent;
+  const start: Spot = privateOnly && (site.secondary || roleSpots[role.skill + ':' + at])
+    ? extra
+    : site.start;
+  const primary = !open ? start : site.end;
   const awaiting = open && !needs && pending;
   const hasPrivate = !!personal && !personal.reward;
   const stop = open && !pending && !hasPrivate;
-  const privateOnly = !!personal && !pending && !found && !drama.detail?.spent;
   const reviewSpot = privateOnly ? extra : site.end;
   const active = stop ? reviewSpot : open && !awaiting && hasPrivate ? extra : primary;
   const panoramic = drama.panoramas?.includes(room);
@@ -137,7 +140,8 @@ export function Illustration({ table, room, title, close: leave }: Omit<Props,'c
   const taskName = power?.name || task?.label || '';
   const insight = !pending && !found && personal ? (power?.text ?? task?.hint ?? taskName) : site.follow;
   const voice = game.schema?.script?.cast.find(c => c.id === role.skill)?.name || role.name;
-  const text = quiet ? site.thought + ' 眼下看不出别的端倪。' :
+  const text = quiet ? '我沿着边角又仔细看了一遍。这一趟没发现什么新东西。' :
+    privateOnly && start === extra ? insight :
     exposed && pending ? '像是有人翻到这里便停下了。顺着痕迹直接读一读。' : !open ? site.thought : drama.detail?.spent && !hasPrivate ? '这里被人翻过，只剩下一点旧痕。' : needs || insight;
   const readingPrivate = personal?.reward && (mode === privateAction || (!pending && !found));
   const again = revisit || personal?.reward || found?.story || text;
@@ -172,9 +176,9 @@ export function Illustration({ table, room, title, close: leave }: Omit<Props,'c
       show({ title: '需要工具', text: '先选中' + tools.map(t => '「' + t.title + '」').join('或') + '，也可以直接拖到物件上。' });
       return;
     }
-    const spot = kind === 'uncover' ? site.start : kind === 'take' ? site.end : extra;
+    const spot = kind === 'uncover' ? start : kind === 'take' ? site.end : extra;
     respond(spot,kind === 'power' || kind === 'personal' ? taskName :
-      kind === 'take' && !lock && confirm ? '现场已确认' : kind === 'take' && exposed ? '查阅现场' : spot[4]);
+      kind === 'take' && !lock && confirm ? '现场已确认' : kind === 'take' && exposed ? '查阅现场' : spot[4],kind);
     view(kind);
     if (kind === 'take') {
       fold(false);
@@ -185,7 +189,7 @@ export function Illustration({ table, room, title, close: leave }: Omit<Props,'c
   function target(kind: Action, spot: Spot) {
     const personalTarget = kind === 'power' || kind === 'personal';
     const verify = confirm && kind === 'take';
-    const label = verify && !lock ? revisitLabel : exposed && kind === 'take' ? '直接查阅' : personalTarget ? (power ? '施展' : '个人任务 · ') + taskName + ' · ' + (power?.text || task?.hint) : spot[4];
+    const label = verify && !lock ? revisitLabel : exposed && kind === 'take' ? '直接查阅' : personalTarget ? taskName + ' · ' + extra[4] : spot[4];
     const Icon = kind === 'power' ? WandSparkles : kind === 'personal' ? KeyRound :
       kind === 'uncover' ? Hand : lock ? LockKeyhole : verify ? Eye : Fingerprint;
     return <button key={kind} className={'dr-hit' + (verify && !lock ? ' dr-verify' : '')} data-detail-action={verify ? 'confirmSite' : kind} data-private={personalTarget}
@@ -247,7 +251,7 @@ export function Illustration({ table, room, title, close: leave }: Omit<Props,'c
           {painting}
           {!stop && (!needs || hasPrivate) && <svg className="dr-trace" viewBox="0 0 100 100" aria-hidden
             style={position(active)}><path d={eye.path} /></svg>}
-          {!open && target('uncover', site.start)}
+          {!open && target('uncover', start)}
           {awaiting && target('take', site.end)}
           {open && hasPrivate && target(privateAction, extra)}
           {stop && <button className="dr-hit dr-recheck" aria-label="再次检视" title="再次检视" style={position(reviewSpot)}
@@ -259,8 +263,19 @@ export function Illustration({ table, room, title, close: leave }: Omit<Props,'c
           {feedback && <div key={feedback.serial} className="dr-ripple" style={position(feedback.spot)} />}
         </div>
         <div className="dr-glass" aria-hidden />
+        {game.round === 3 && open && (at === 'loom' || at === 'laundry' || (at === 'wardrobe' && !needs &&
+          ['stitches','labels'].every(id => drama.evidence?.some(e => e.id === id)))) &&
+          <div className="dr-thread-study">
+            {at !== 'laundry' && <span>衣样　<b>×</b> 黄一　<strong>━</strong> 白二　<em>╱</em> 青三</span>}
+            {at !== 'loom' && <span>贴腕 → 向外　<strong>━　━</strong>　<b>×</b></span>}
+          </div>}
         {game.round === 1 && open && (at === 'gong' || at === 'lamp' || (at === 'palm' && !needs)) &&
           <div className="dr-study"><Lanterns numbered={at === 'gong' || !!drama.evidence?.some(e => e.id === 'bells')} /></div>}
+        {!open && hasPrivate && pending &&
+          <button className="dr-independent" type="button" disabled={table.busy}
+            title={'单独' + extra[4] + '，不翻动旁边的物件'} onClick={() => action(privateAction)}>
+            {power ? <WandSparkles /> : <KeyRound />}{extra[4]}
+          </button>}
         <ActivityFeed table={table} />
         {feedback && <div key={feedback.serial} role="status" className="dr-feedback">{feedback.text}</div>}
         {table.mobile && !shot.adjusted && !hints && !open && <span className="dr-pan-help">单指拖动 · 双指缩放</span>}

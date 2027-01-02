@@ -11,24 +11,76 @@
 
 ## 两部剧本共用的局部图块
 
-[inspect-cutouts.webp](../frontend/src/components/games/assets/inspect-cutouts.webp) 采用 4 列 4 行，从 0 起按行编号。每格 448 × 384 像素。图集只包含下表所列区域，格子按各自的椭圆边界缩放，显示时由 `clearedTiles` 还原到原画比例。超出画幅的部分保持原坐标并由场景边界裁切。新增区域要检查与其他调查点同时显示的效果。
+[inspect-cutouts.webp](../frontend/src/components/games/assets/inspect-cutouts.webp) 采用 4 列 4 行，从 0 起按行编号。每格 448 × 384 像素。图集只包含下表所列区域，格子按各自的椭圆边界缩放，显示时由 `clearedTiles` 还原到原画比例。所有蒙版的边缘都在画幅内。旧图块在画幅外的留白由 `gutters` 单独处理，避免重新缩放时拉长木纹。新增区域要检查与其他调查点同时显示的效果。
 
 | 格 | 来源场景 | 地点和幕号 | 中心与半径 (%) |
 | --- | --- | --- | --- |
-| 0 | foyer | `clock:1` | 40.5 / 89 / 14 / 24 |
-| 1 | hall | `screen:3` | 52 / 92 / 18 / 14.5 |
-| 2 | hall | `tray:3` | 84 / 84 / 19 / 15 |
-| 3 | east | `cabinet:2` | 42 / 29 / 15 / 33 |
+| 0 | foyer | `clock:1` | 40.5 / 82.5 / 14 / 17.5 |
+| 1 | hall | `screen:3` | 52 / 88.75 / 18 / 11.25 |
+| 2 | hall | `tray:3` | 82.5 / 84 / 17.5 / 15 |
+| 3 | east | `cabinet:2` | 42 / 31 / 15 / 31 |
 | 4 | east | `kitchen:3` | 34 / 65 / 9 / 10 |
 | 5 | east | `drawer:3` | 56 / 71 / 14 / 12 |
 | 6 | east | `laundry:2` | 83 / 78 / 9 / 9 |
 | 7 | east | `cage` | 76 / 31 / 8 / 8 |
 | 8 | west | `scroll:2` | 45 / 86 / 10 / 11 |
-| 9 | west | `wardrobe:3` | 78 / 25 / 11 / 29 |
+| 9 | west | `wardrobe:3` | 78 / 27 / 11 / 27 |
 | 10 | west | `pillow:2` | 18.5 / 38 / 14 / 11 |
 | 11 | yard | `mud:3` | 48 / 82 / 9 / 12 |
 | 12 | yard | `shed:3` | 90 / 72 / 6 / 6 |
-| 13 | yard | `pit:1` | 80 / 92 / 10 / 10 |
+| 13 | yard | `pit:1` | 80 / 91 / 10 / 9 |
+
+## 局部动作和能拿走的物件
+
+同一张图里，按实际发生的动作决定改哪里。以西厢为例，掀床幔只动床边布料，动刀只改刀盒里的刀刃。不能把掀床幔的蒙版借给相邻的刀盒。
+
+| 调查状态 | 床幔 | 擦刀布 | 龙纹刀 |
+| --- | --- | --- | --- |
+| 还没调查，或中途退出 | 垂下 | 看不见 | 保持原样 |
+| 掀起床幔 | 掖在褥子上 | 出现在床底木格 | 保持原样 |
+| 有人收走了布 | 保持掀起 | 木格空着 | 保持原样 |
+| 张金银正在验刃 | 沿用当前状态 | 沿用当前状态 | 露出一截刀刃，验完收回 |
+
+- `scenery` 仅同步场景变化。角色的私人记录、谜题答案和背包内容不随图片发给旁人。跨幕复用调查点时，以动作发生的幕次选择图层。比如第二幕洗衣夹单的空位和第三幕盆沿的袖布可以同时显示。
+- `loose` 放可以带走的物件，只在 `preview` 期间显示。`attached` 跟随现场痕迹，恢复时撤下。两者的五个定位参数依次是图上中心横纵坐标、宽高百分比和顺时针倾角。图层和点击区、放大镜都跟着场景镜头一起移动。
+- 工具尚未到手时，只有可以先挪动的外层物件才启用 `previewBeforeTools`。移开枕头能看见上锁的木匣，拿到半印之前仍然不能取出里面的契纸。
+- [inspect-bed-fold.webp](../frontend/src/components/games/assets/inspect-bed-fold.webp) 来自西厢原画的局部重绘。原画尺寸 1672 × 941，截取区域左上角为 (0, 216)，宽 544，高 400。沿褥子和刀盒边缘裁切，保留枕匣的独立状态。
+- [inspect-props.webp](../frontend/src/components/games/assets/inspect-props.webp) 是四行四列的透明图集，按行从零编号。柜门上的簪子、门柱里的断尖、票窗的票根、设备台的两种带子分别有独立图层。
+- [inspect-wristwatch.webp](../frontend/src/components/games/assets/inspect-wristwatch.webp) 保留了断口和白线。前厅里用空位图块遮住原画上带扣的完整手表。翻表前只显示表背，翻过来后用 [Timepieces.tsx](../frontend/src/components/games/mystery/Timepieces.tsx) 在场景和背包中画出同一对指针。表停在 21:10，墙上的挂钟对应 21:20 封场的镜头。
+- [items-casework.webp](../frontend/src/components/games/assets/items-casework.webp) 有四行四列图标，由 [Items.tsx](../frontend/src/components/games/mystery/Items.tsx) 对应到证物和个人记录。场景小物件单独显示。顾伯拂掉铁盒上的灰，蜡封和盖子保持原状。思娘能看门环下的交班签，前门封纸不动。没有物证支持时，不显示比对结果。
+- `detailMasks` 保存长竿、话筒以及私人调查用的独立蒙版。导出稿直接读取这些坐标。担保书使用单独的[医院长信封](../frontend/src/components/games/assets/item-hospital-letter.webp)，不占用其他剧本的图标。
+- 运行 `cmd /c "npm run export:mystery"` 可校验蒙版、点击范围、私人动作与公共动作是否重叠。`node tests/illustrations.browser.mjs --bounds` 检查井栏、即时照片、显影和担保书，附上 `--mobile` 可检查手机触控。`node tests/illustrations.browser.mjs --private` 快速验证同一处的独立调查。
+- 跑 `node tests/illustrations.browser.mjs inn` 和 `node tests/illustrations.browser.mjs rain`，加上 `--mobile` 核对移动端。设置环境变量 `TABLE_SHOTS=1` 可以在 `local-audio-review/table-shots` 对照动作前、展开和收取后的截图。
+
+<details>
+<summary>局部图与透明素材的 ImageGen 提示词</summary>
+
+### inspect-bed-fold.webp
+
+```text
+Precise local object edit for an existing illustrated point-and-click mystery game. Use the supplied 16:9 landscape room as the edit target. Keep the exact same full image composition, aspect ratio and camera, no crop, no zoom. Only change the red fabric hanging over the FRONT LOWER EDGE of the bed at LEFT just ABOVE and BEHIND the open sword case. It is the narrow horizontal strip from x=3% to 30%, y=44% to 59% of the image.
+Show that a player has now lifted the low red bed curtain and tucked the red floral bed valance upward. Bunch up its red and gold hem into very visible raised folds, curling back on the mattress. Pull the low left red curtain with the gold tassel back toward the left edge a little. Expose an EMPTY DARK rectangular recess of the carved brown wooden bed with a horizontal dark wooden ledge where the red bedding used to hang down. This dark empty exposed space needs to be clearly visible across the bed directly above the sword case, centered at x=16%, y=52%. Empty wooden ledge, bare, no objects at all, a separate game sprite will sit here later. There is NO cloth rag, no clue, no person, no hand in the recess. The raised hem should cast convincing warm shadow on the wood. Match original detailed rich painterly style and warm lamplight.
+Maintain exact placement of the golden red cylindrical pillow, tassels above the bed, open sword case in front of the bed with sheathed sword, stool, map on the table and ENTIRE rest of the image unchanged as the original. Do not change the height of the sword case or its angle. Do not add a different piece of furniture. Change only the hanging edge of the red bedcover and low curtain as described. No text or overlay.
+```
+
+### inspect-props.webp
+
+```text
+Original game art asset. A SQUARE 4 by 4 transparent sprite atlas of sixteen separate tiny, richly textured antique objects for a hand painted Chinese mystery room illustration. These are real objects to be overlaid onto tables, shelves and folded clothes. No border, no lettering or labels, no grid lines, no people, no background, no ground plane. Transparent pixels around every object. The four rows and four columns are equal cells, items centered at 12.5%, 37.5%, 62.5%, 87.5% of width and height. In every cell, center ONE object, maximize its size while keeping 13% transparent margin to all sides of the cell; every object is isolated. Rich hand painted naturalism, realistic proportions, sharp edges, warm orange lamplight from upper right, deep amber and bronze shadows, readable at small scale. Three-quarter view from slightly above. Fill the square, maintain precise spacing.
+ROW ONE from left to right: 1. a WIDE bundle of crumpled folded light ivory linen rag lying flat with ONE dark streak of black oil and three specks of crumbled dark red sealing wax, 2. a slender long golden hairpin on a diagonal, tiny white plum blossom on top, 3. very short, separate, small silver jagged broken tip of a knife blade with half a plum blossom engraving, triangular shape, no handle, 4. a tiny cast golden bronze sparrow figurine standing on a flat metal base.
+ROW TWO from left to right: 1. a SMALL ancient brass key hanging down from a short knotted red string, 2. a folded cream-colored brown paper receipt with a few faint illegible brush lines and a tiny red square stamp, lying flat, 3. a bent bamboo fishing hook tied with hemp twine, 4. a split half circular bronze seal next to a small open calligraphy scroll.
+ROW THREE from left to right: 1. a steely iron mechanical skeleton key with a squared tip in profile, 2. a tiny portable photographic darkroom lamp with a red glass bulb and wire handle, 3. a 1990s black audio cassette tape with two visible white reels, 4. an old black VHS videocassette with yellowing blank label.
+ROW FOUR from left to right: 1. one small torn off dusty pink paper cinema ticket with perforated edge and tiny star shaped punch hole, 2. an age yellowed small paper card pinned in place with a brass tack, fine sepia diagram of two buckles, 3. tiny indigo fabric scrap with two white stitches and one gold stitch with loose thread, 4. a small vintage off-white instant camera photograph with a very dark out of focus sepia interior shot, lying flat.
+Final reminder, 16 icons, 4 x 4, perfectly even alignment, sharp clean transparent alpha, no backgrounds, no words, unframed.
+```
+
+### inspect-wristwatch.webp
+
+```text
+Create an original transparent-background game item sprite. Single object for a Chinese 1990s mystery adventure in the hand-painted, highly detailed, antique gouache realism style of a detective game, warm amber lamplight from upper left, warm golden rim light, very sharp edges, looks painted rather than 3D render. SQUARE 1:1 PNG transparent canvas. Straight overhead flat lay view, no perspective, absolutely VERTICAL watch, the dial is a perfect circle exactly centered at the center of the square. A damaged single inexpensive vintage men's round analog wristwatch with an old golden brass case with a tiny chip on the lower right bezel, small crown on right. The beige ivory dial is exposed with no glass, a thin dark outer ring, a very fine set of precise hour tick marks ONLY around its perimeter. Keep the ivory face EMPTY of clock hands, time, logos, text or numbers, just subtle warm aged mottling and the hour ticks at edges. There must be NO hands, NO numerals, NO crystals or cracks over this face, the game will add dynamic hands. It is a BROKEN watch. On the TOP side of the case only a little 12mm dark walnut brown leather strap stub attached at the lugs ends in a ragged ripped edge with two loose white sewing threads sticking out. At the bottom of the watch there is also just a SHORT worn stitched brown leather strap with a single strap hole and a torn edge. NO BUCKLE anywhere, the part with the buckle broke off and is MISSING. The case occupies about 60% of the image width and is centered. Both stubs extend to near top and bottom, equally, entire watch in bounds, not cropped. Only one sprite, crisp silhouette, no cast shadow, completely transparent background, no typography, no other objects.
+```
+
+</details>
 
 ## 美术来源与提示词
 

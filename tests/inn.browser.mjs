@@ -299,7 +299,7 @@ try {
   await a.locator(feedActor).waitFor();
   await b.getByTitle('开启放大镜').click();
   await a.locator(feedActor).filter({hasText:'举起放大镜'}).waitFor();
-  await a.locator(feedActor).filter({hasText:'客堂 · 封门纸'}).first().waitFor();
+  await a.locator(feedActor).filter({hasText:'客堂 · 前门封纸'}).first().waitFor();
   await snap(a,'feed');
   // Both close-ups combine masks from the same physical room, even
   // though each investigator is focusing on a different object.

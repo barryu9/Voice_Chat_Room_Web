@@ -18,5 +18,7 @@ frontend/src/utils/blockedWords.ts
 backend/src/utils/blockedWords.js
 mediasoup_release/
 /local-audio-review/
+/mystery-audit/
+/mystery-audit.zip
 
 /backend/.admin-private/

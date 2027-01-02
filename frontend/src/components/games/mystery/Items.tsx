@@ -6,6 +6,10 @@ import cinema from '../assets/items-cinema.webp';
 import foyer from '../assets/inspect-foyer.webp';
 import hall from '../assets/inspect-hall.webp';
 import developed from '../assets/inspect-hall-open.webp';
+import props from '../assets/inspect-props.webp';
+import casework from '../assets/items-casework.webp';
+import hospitalLetter from '../assets/item-hospital-letter.webp';
+import { Watch } from './Timepieces';
 
 // Both hand-painted sheets have six columns and five rows.
 const innItems = [
@@ -17,7 +21,7 @@ const innItems = [
 ];
 const cinemaItems = [
   'track','watch','stub','key','ledger','door',
-  'call','lamp','photo','shift','letter','projection-task',
+  'call','lamp','photo','shift',null,'projection-task',
   'press-task','tickets-task','repair-task','repair-required','singer-task','keeper-task',
   'hostess-task','hostess-power','porter-task','porter-power','porter-required','fighter-task',
   'fighter-power','east-lantern','south-lantern','west-lantern','sparrow','duty',
@@ -26,32 +30,51 @@ const cinemaItems = [
 // Correspondence between the scene artwork and the four-column supplements.
 // A note uses the image of the record or technique it describes.
 const relicSlots:Record<string,number> = {
-  gem:0, sword:1, pin:2, service:3, scabbard:4, portrait:5, doses:6, scrap:7, shift:8,
-  'projection-cover':14, 'projection-power':10, 'projection-insight':11,
-  'press-cover':11, 'press-power':11, 'press-insight':10,
-  'tickets-cover':12, 'tickets-power':15, 'tickets-insight':12,
-  'repair-power':3, 'repair-insight':9,
-  'singer-cover':12, 'singer-power':10, 'singer-insight':9,
-  'keeper-cover':13, 'keeper-power':3, 'keeper-insight':15,
-  'brother-cover':13, 'brother-insight':1, 'hostess-cover':15, 'hostess-insight':5,
+  gem:0, sword:1, pin:2, service:3, doses:6, shift:8,
+  'projection-cover':14, 'projection-power':10,
+  'press-cover':11, 'press-power':11,
+  'tickets-cover':12, 'tickets-task':12, 'tickets-insight':12,
+  'repair-insight':9,
+  'singer-cover':12, 'singer-insight':9,
+  'keeper-power':3,
+  'brother-cover':13, 'hostess-cover':15, 'hostess-insight':5,
   'fighter-cover':14, 'fighter-insight':4,
 };
 const aliases:Record<string,string> = {
-  'porter-cover':'porter-required', 'repair-cover':'repair-required', 'porter-insight':'porter-power',
+  'porter-cover':'porter-required', 'repair-cover':'repair-required',
+};
+const propSlots: Record<string,number> = {
+  tip:2, scabbard:4, duty:5, portrait:7, lamp:9, call:10, stub:12, labels:14,
 };
 
+const audited: Record<string, number> = {
+  plum:0, scrap:1, register:2, 'brother-insight':3,
+  'porter-insight':4, lamps:5, stitches:6, 'keeper-task':7,
+  'tickets-power':8, 'keeper-insight':9, 'keeper-cover':10, 'projection-insight':11,
+  'press-insight':12, 'singer-power':13, 'repair-power':14,
+};
 const observations: Record<string, [string,string]> = {
   mengGrip:[meng,'9% 88%'], mengPouch:[meng,'51% 68%'], mengSeam:[meng,'90% 48%'],
   songStrap:[song,'30% 98%'], songSleeve:[song,'29% 50%'], songLapel:[song,'79% 41%'],
 };
 export function Sigil({ id }: {id:string}) {
+  if (id === 'watch') return <span className="dr-sigil" aria-hidden data-art={id}><Watch /></span>;
+  if (id === 'letter') return <span className="dr-sigil" aria-hidden data-art={id} style={{
+    backgroundImage:'url("' + hospitalLetter + '")', backgroundSize:'contain', backgroundPosition:'center',
+    backgroundColor:'#211b1c',
+  }} />;
+  const revised=audited[id];
+  if (typeof revised==='number') return <span className="dr-sigil" aria-hidden data-art={id} style={{
+    backgroundImage:'url("' + casework + '")', backgroundSize:'400% 400%',
+    backgroundPosition:(revised%4*100/3)+'% '+(Math.floor(revised/4)*100/3)+'%',
+  }} />;
   const study = observations[id];
   if (study) return <span className="dr-sigil" aria-hidden data-art={id} style={{
     backgroundImage:'url("' + study[0] + '")', backgroundSize:'560% auto', backgroundPosition:study[1],
   }} />;
-  const index = relicSlots[id];
+  const index = propSlots[id] ?? relicSlots[id];
   if (typeof index === 'number') return <span className="dr-sigil" aria-hidden data-art={id} style={{
-    backgroundImage:'url("' + relics + '")', backgroundSize:'400% 400%',
+    backgroundImage:'url("' + (id in propSlots ? props : relics) + '")', backgroundSize:'400% 400%',
     backgroundPosition:(index%4*100/3)+'% '+(Math.floor(index/4)*100/3)+'%',
   }} />;
   if (id === 'photo') return <span className="dr-sigil" aria-hidden data-art={id} style={{

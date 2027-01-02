@@ -162,10 +162,14 @@ export function drawRoom(canvas: HTMLCanvasElement, room: CaseMap) {
     glow(w / 2, 38, 148, '#fffac5');
     drape(210, 1, 62);
     drape(430, 1, 62);
+    // Rear projection booth, facing the north screen. Its side window
+    // looks diagonally across the auditorium to the turnstile.
+    ctx!.save();
+    ctx!.translate(7 * U + U/2 - 112, 11 * U - 8);
     box(95, 25, 36, 25, ink);
     box(108, 48, 8, 10, dark);
     box(99, 29, 27, 11, '#49646a');
-    box(131, 28, 9, 10, gold);
+    box(109, 21, 8, 8, gold);
     for (const x of [100, 123]) {
       box(x - 9, 5, 18, 21, ink);
       box(x - 11, 8, 22, 15, ink);
@@ -173,7 +177,8 @@ export function drawRoom(canvas: HTMLCanvasElement, room: CaseMap) {
       box(x - 6, 7, 12, 16, '#839497');
       box(x - 2, 12, 5, 5, ink);
     }
-    glow(140, 34, 34);
+    glow(112, 13, 34);
+    ctx!.restore();
     box(518, 316, 82, 15, '#b89978');
     box(522, 318, 74, 10, '#522431');
     box(547, 319, 17, 8, '#e5c699');

@@ -5,14 +5,29 @@ import { useMediaStore } from '../../../stores/mediaStore';
 import { useSoundStore } from '../../../stores/soundStore';
 
 const clips = new Map<string, HTMLAudioElement>();
-export function clueSound(name:'inspect'|'discover') {
+type Cue = 'inspect' | 'discover' | 'boards' | 'rope' | 'gong' | 'tape' | 'receiver' | 'cone';
+export function investigationSound(at:string, round:number, kind:string, role:string): Cue {
+  if (kind==='power') {
+    if (at==='rail') return 'boards';
+    if (at==='well') return 'rope';
+    if (at==='screen' && role==='singer') return 'cone';
+    if (at==='desk') return 'receiver';
+  }
+  if (kind==='personal' && at==='projector' && role==='singer') return 'tape';
+  if (kind==='uncover') {
+    if (round===1 && at==='gong') return 'gong';
+    if (at==='desk') return round===1 ? 'receiver' : 'tape';
+  }
+  return 'inspect';
+}
+export function clueSound(name:Cue) {
   if (document.hidden || useMediaStore.getState().isAllMuted || !useSoundStore.getState().enabled.tableAlert) return;
   let clip = clips.get(name);
   if (!clip) {
     clip = new Audio('/sounds/case-' + name + '.wav');
     clips.set(name,clip);
   }
-  clip.volume = name === 'inspect' ? .32 : .55;
+  clip.volume = name === 'discover' ? .55 : name === 'inspect' ? .32 : .25;
   clip.currentTime = 0;
   void clip.play().catch(() => { /* A click can unlock later sounds. */ });
 }

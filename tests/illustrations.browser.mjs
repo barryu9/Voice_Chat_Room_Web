@@ -35,7 +35,7 @@ async function play(book) {
     .map(n => guest(fixture,n,id,errors,viewport))));
   const next = async phase => { await deadline(table); await waitStage(pages,phase); };
   const button = (page, kind) => page.locator('[data-detail-action="' + kind + '"]');
-  async function visit(page, at) {
+  async function visit(page, at, stayClosed=false) {
     await page.locator('.dr-closeup').waitFor({state:'hidden'});
     const overview = async () => {
       if (mobile) await page.getByRole('button',{name:'查看全图'}).tap();
@@ -78,7 +78,15 @@ async function play(book) {
     };
     await checkTargets();
     assert.equal((await snapshot(page)).me.drama.detail.at, at);
+    if (stayClosed) return;
     if (await button(page,'uncover').count()) {
+      if (at === 'clock' && (await snapshot(page)).round === 1) {
+        await panel.locator('.dr-camera .dr-wristwatch[data-face="back"]').waitFor({timeout:3000});
+      }
+      if (at === 'bed') {
+        assert.equal(await panel.locator('.dr-camera .dr-bed-fold').count(),0);
+        await snap(page,'bed-before');
+      }
       if (mobile) await button(page,'uncover').tap();
       else await button(page,'uncover').click();
       await page.locator('.dr-closeup[data-open="true"]').waitFor();
@@ -99,6 +107,91 @@ async function play(book) {
     await all(p => command(p,'seen'));
     await waitStage(pages,'scene');
     await next('explore');
+    if (process.argv.includes('--bounds')) {
+      const hit = target=>mobile ? target.tap() : target.click();
+      if (book.id==='inn') {
+        assert.match(roster.find(v=>v.me.role.skill==='hostess').me.drama.profile.timeline
+          .find(([time])=>time==='23:03–09')[1],/好像又听见廊下有人轻步走过/);
+        await visit(host,'well');
+        await hit(button(host,'take'));
+        await click(host,'收进背包');
+        const mask=await host.locator('.dr-camera .dr-altered').evaluate(el=>el.style.maskImage);
+        assert.match(mask,/6% 25% at 12% 25%/);
+        assert.match(mask,/7% 32% at 17% 52%/);
+        await snap(host,'pole-cleared');
+      } else {
+        const p=players.press;
+        for (let round=1;round<=3;round++) {
+          if (round===3) {
+            await visit(p,'safelight');
+            await hit(button(p,'take'));
+            await click(p,'收进背包');
+            await click(p,'返回地图');
+          }
+          await visit(p,'tray');
+          const photo=button(p,'personal');
+          assert.deepEqual(await photo.evaluate(el=>[el.style.left,el.style.top,el.style.width,el.style.height]),
+            ['92%','76%','10%','13%']);
+          if (round===3) {
+            const develop=button(p,'take');
+            assert.ok(await develop.evaluate(el=>parseFloat(el.style.left)+parseFloat(el.style.width)/2 < 87));
+            await snap(p,'tray-targets');
+            await hit(photo);
+            await click(p,'收进背包');
+            assert.ok((await snapshot(p)).me.drama.profile.tasks.find(t=>t.at==='tray').done);
+            await hit(p.locator('[data-tool="lamp"]'));
+            await hit(develop);
+            await click(p,'收进背包');
+          }
+          await click(p,'返回地图');
+          if (round<3) {
+            await next('explore'); await next('gather'); await next('discuss');
+            await next('scene'); await next('explore');
+          }
+        }
+        await visit(p,'screen');
+        await hit(button(p,'take'));
+        const icon=p.locator('.dr-item [data-art="letter"]');
+        await icon.waitFor();
+        await icon.evaluate(async el=>{
+          const img=new Image();
+          img.src=getComputedStyle(el).backgroundImage.slice(5,-2);
+          await img.decode();
+        });
+        assert.match(await icon.evaluate(el=>getComputedStyle(el).backgroundImage),/item-hospital-letter/);
+        await snap(p,'hospital-letter');
+        await click(p,'收进背包');
+      }
+      assert.deepEqual(errors,[]);
+      console.log(book.id, mobile?'mobile':'desktop','illustration bounds passed');
+      return;
+    }
+    if (process.argv.includes('--private')) {
+      const inn=book.id==='inn';
+      const p=players[inn?'fighter':'repair'], at=inn?'seal':'clock';
+      await visit(p,at,true);
+      const panel=p.locator('.dr-closeup');
+      await panel.locator('.dr-independent').waitFor();
+      await snap(p,at+'-separate');
+      if (mobile) await panel.locator('.dr-independent').tap();
+      else await panel.locator('.dr-independent').click();
+      await click(p,'收进背包');
+      const personal=(await snapshot(p)).me.drama;
+      assert.equal(personal.detail.open,false);
+      assert.ok(personal.profile.tasks.find(t=>t.at===at).done);
+      if (!inn) await panel.locator('.dr-camera .dr-wristwatch[data-face="back"]').waitFor();
+      assert.equal(personal.scenery.some(c=>c.at===at && !c.secondary),false);
+      await click(p,'返回地图');
+      if (!inn) {
+        await visit(players.tickets,'locker');
+        await snap(players.tickets,'locker-clipboard');
+        await visit(players.projection,'tray');
+        await snap(players.projection,'tray-film');
+      }
+      assert.deepEqual(errors,[]);
+      console.log(book.id,'independent investigation left public object untouched');
+      return;
+    }
     if (book.id === 'inn') {
       const traces = new Set();
       for (const [role,p] of Object.entries(players)) {
@@ -141,6 +234,10 @@ async function play(book) {
         await visit(p,target.at);
         const action = button(p,kind);
         assert.ok((await action.getAttribute('aria-label')).includes(target.name || target.label));
+        if (target.at === 'clock') {
+          const y = await action.evaluate(el=>parseFloat(el.style.top));
+          assert.ok(kind === 'power' ? y < 24 : y > 60,'clock face and envelope must be distinct');
+        }
         if (target.name) await snap(p,target.at + '-private');
         await action.click();
         await p.waitForFunction(place => {
@@ -165,6 +262,31 @@ async function play(book) {
           ['lamp','photo'].includes(c.id) ? players.press : host;
         if (p !== host) unconfirmed.push(c);
         await visit(p,c.at);
+        const regionKey = c.at + ':' + (index+1);
+        const object = p.locator('.dr-camera .dr-scene-object[data-region="' + regionKey + '"]');
+        const loose = ['sword','pin','tip','scabbard','pawn','portrait','service','lamp','call','shift','stub'].includes(c.id);
+        if (loose || ['duty','labels'].includes(c.id)) {
+          await object.waitFor({timeout:3000});
+          await object.evaluate(async el => {
+            const sprite = new Image();
+            sprite.src = getComputedStyle(el).backgroundImage.slice(5,-2);
+            await sprite.decode();
+          });
+          await snap(p,regionKey.replace(':','-') + '-open');
+        }
+        if (c.id === 'sword') {
+          await p.locator('.dr-camera .dr-bed-fold').waitFor();
+          const mask = await p.locator('.dr-camera .dr-altered').evaluate(el=>el.style.maskImage);
+          assert.doesNotMatch(mask,/at 15% 71%/,'lifting the curtain must not draw the blade');
+        }
+        if (c.id === 'rack') await p.locator('.dr-camera .dr-buckle-diagram').waitFor();
+        if (c.id === 'watch') {
+          const watch = p.locator('.dr-camera .dr-wristwatch[data-face="dial"]');
+          await watch.waitFor({timeout:3000});
+          assert.deepEqual(await watch.locator('path').evaluateAll(paths=>paths.map(el=>el.getAttribute('transform'))),
+            ['rotate(275)','rotate(60)']);
+          await snap(p,'watch-dial');
+        }
         if (c.observation) {
           const shot = p.locator('.dr-camera .dr-paint[data-study="' + c.at + '"] img');
           await shot.evaluate(img => img.decode());
@@ -199,6 +321,11 @@ async function play(book) {
           await p.locator('.dr-item [data-art="' + c.id + '"]').waitFor();
           if (index === 1) await snap(p,c.id+'-record');
         }
+        if (c.id === 'watch') {
+          await p.locator('.dr-item [data-art="watch"] .dr-wristwatch[data-face="dial"]').waitFor({timeout:3000});
+          assert.equal(await p.locator('.dr-camera .dr-wristwatch').count(),0);
+          await snap(p,'watch-bag');
+        }
         if (c.id === 'gem') {
           const sheet = await p.locator('.dr-item [data-art="gem"]').evaluate(el => getComputedStyle(el).backgroundSize);
           assert.equal(sheet,'400% 400%');
@@ -206,6 +333,12 @@ async function play(book) {
         }
         await click(p,'收进背包');
         assert.ok((await snapshot(p)).me.drama.detail.revisit,c.id);
+        if (loose) assert.equal(await object.count(),0,c.id + ' should leave the scene');
+        if (c.id === 'sword') await p.locator('.dr-camera .dr-bed-fold').waitFor();
+        if (c.id === 'labels') {
+          await object.waitFor();
+          await p.locator('.dr-camera .dr-cleared[data-region="laundry:2"]').waitFor();
+        }
         assert.equal(await button(p,'take').count(),0);
         if (['timer','hook','scrap','gem','dispatch','sword','register','photo','letter','plum','watch'].includes(c.id)) {
           await snap(p,c.id);
@@ -337,7 +470,7 @@ async function play(book) {
 try {
   fixture = await openBrowser(server.origin);
   for (const name of ['inn','rain']) {
-    if (!process.argv[2] || process.argv[2] === '--mobile' || process.argv[2] === name) await play(backend('./src/games/mystery/' + name));
+    if (!process.argv[2] || process.argv[2].startsWith('--') || process.argv[2] === name) await play(backend('./src/games/mystery/' + name));
   }
 } finally {
   for (const client of server.io.sockets.sockets.values()) client.disconnect(true);

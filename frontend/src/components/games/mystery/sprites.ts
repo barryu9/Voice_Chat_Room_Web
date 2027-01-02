@@ -6,10 +6,10 @@ const palette: Record<string, string[]> = {
   hostess: ['#261725','#cb303e','#ffe29c','#7a1431','#ffdab7'],
   porter: ['#252031','#528abd','#bddcf4','#213a58','#de996e'],
   fighter: ['#121923','#15958a','#a7fddb','#15424a','#ffce9b'],
-  projection: ['#282537','#308078','#ea3f36','#15414a','#ffcca1'],
+  projection: ['#282537','#323c66','#ea3f36','#181f38','#ffcca1'],
   press: ['#382533','#547ea2','#ece7cb','#273c60','#ffd4a8'],
   tickets: ['#362437','#c83d3a','#ffe097','#7d273a','#ffdaac'],
-  repair: ['#67332c','#bb6d35','#ffedc0','#683c29','#e3a076'],
+  repair: ['#67332c','#323c66','#ffedc0','#181f38','#e3a076'],
   singer: ['#513052','#915093','#ffe4aa','#452153','#ffdbb0'],
   keeper: ['#bab6a9','#386a65','#eab671','#18323b','#eeaf87'],
 };
@@ -84,6 +84,13 @@ export function drawFigure(canvas: HTMLCanvasElement, who: string, { face, step 
       paint(10, 2, 5, 1, 'a');
       paint(12, 1, 2, 3, 'c');
       if (who === 'fighter') paint(14, 4, 2, 12, 'h');
+    }
+  }
+  if (who === 'projection' || who === 'repair') {
+    for (const x of [2,12]) {
+      ctx!.fillStyle = '#e4e4db';
+      ctx!.fillRect(x,14,2,1);
+      ctx!.fillRect(x,16,2,1);
     }
   }
   if (who === 'projection') {

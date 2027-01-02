@@ -10,26 +10,41 @@ const gestures = {
 // Visible movements only. Task descriptions and rewards stay private.
 const special = {
   scroll:'将旧军函翻到背面细读', blade:'把刀刃斜对着烛火察看', medicine:'逐格清点药屉',
-  books:'拨动算盘，逐行核账', cage:'托起鸽笼查看笼底', map:'展开舆图，沿驿路逐段比对',
+  books:'拨动算盘，逐行核账', cage:'凑近鸽笼查看笼底', map:'掀起舆图一角，查看纸背',
   mengBody:'隔着门槛举灯查看掌柜的衣物', songBody:'俯身打着手电查看宋延身边的痕迹',
-  rail:'俯身听雨廊下的回声', pillow:'掀起锦枕查看背面', privy:'沿门槛比对两侧的痕迹',
-  screen:'靠近银幕检查接缝', tray:'低头翻看盆旁的即时照片', ticket:'逐张翻检售票窗的存根',
-  locker:'俯身查看柜子深处', clock:'走近挂钟，查看钟壳的背面', projector:'调整放映机，侧耳听声',
-  stairs:'翻看楼梯口的登记册',
+  rail:'俯身听雨廊下的回声', pillow:'沿着锦枕检查缝边', privy:'沿门槛比对两侧的痕迹',
+  screen:'翻看银幕前的场记板', tray:'低头翻看盆旁的即时照片', ticket:'逐张翻检售票窗的存根',
+  locker:'俯身查看柜子深处', clock:'在钟下打开信封，翻看里面的单据', projector:'调整放映机，侧耳听声',
+  stairs:'拂去楼梯口铁盒上的灰，俯身瞧了瞧封口',
+  seal:'查看门闩旁的签绳',
+};
+const powerMovements = {
+  clock:'核对前厅挂钟和校时条', stairs:'沿楼梯查看门框和闭门器', screen:'靠近银幕，留意声光的变化',
+  projector:'俯身查看压片轮两侧', desk:'检查值班机的线路', tray:'把盆边的废片对着光看',
+};
+// Only visible gestures. The public label never mentions the result.
+const roleMovements = {
+  'tickets:ticket':'把票窗下的单据挨张铺开', 'keeper:ticket':'俯身查看传单小窗边的签章',
+  'singer:ticket':'翻看票窗边的票联', 'press:locker':'查看寄物格旁的存根',
+  'tickets:locker':'侧过身看寄物格旁的夹板', 'keeper:locker':'把手搭在寄物格的小锁上轻轻试转',
+  'repair:locker':'摆弄寄物格里帆布包的侧扣', 'press:stairs':'沿着楼梯扶手看倒影',
+  'repair:stairs':'查看闭门器里的弹簧', 'press:screen':'把手电光投在银幕旁的白墙上',
+  'singer:screen':'侧耳听着扬声器的尾音', 'porter:well':'轻晃井绳，听铜箍的声音',
+  'fighter:privy':'沿着门框上的刻痕比划', 'singer:desk':'俯身贴近线路，侧耳细听',
 };
 // These are visible parts of the set. Avoid indicating what is hidden inside.
 const focus = {
-  shrine:'供桌上的香炉', gong:'铜锣和悬着的木签', books:'摊开的蓝皮账簿', seal:'门缝上的封条',
+  shrine:'灯下的供桌', gong:'铜锣和悬着的木签', books:'桌上的蓝皮账簿', seal:'门缝上的封条',
   wine:'酒壶和杯沿', loom:'衣架上的锦缎', map:'桌面的驿路图', palm:'竹筹和漆匣',
   mengBody:'孟三春身上的痕迹', songBody:'宋延身上的痕迹',
   privy:'门槛两侧的碎瓷', pit:'排水口铁格栅', rail:'雨廊的木板', tree:'滴水的枫树枝',
   stele:'石碑表面的划痕', well:'井栏旁的绳结', mud:'石灰道上的脚印', shed:'檐下的柴堆',
-  bed:'床幔下的床沿', blade:'刀盒正面的搭扣', scroll:'旧军函的系带', medicine:'药箱里的小屉',
-  lamp:'回廊的三盏灯', wardrobe:'衣橱的柜门', pillow:'榻上的锦枕', ink:'妆台的菱花镜',
+  bed:'床幔下的床沿', blade:'盒子里的长刀', scroll:'旧军函的系带', medicine:'药箱里的小屉',
+  lamp:'廊灯下的红穗', wardrobe:'衣橱的柜门', pillow:'榻上的锦枕', ink:'妆台的菱花镜',
   altar:'香案上的供器', apron:'衣架上的围裙', cabinet:'柜门和柜内衣物', sabre:'刀架上的刀鞘',
-  kitchen:'灶膛下的暗处', drawer:'蓝漆抽屉', cage:'信鸽笼的底板', laundry:'盆中浸湿的衣物',
+  kitchen:'灶膛下的暗处', drawer:'垫蓝布的小屉', cage:'信鸽笼的底板', laundry:'盆里和盆旁的衣物',
   projector:'放映机的片盘', screen:'银幕和幕前的桌面', stairs:'楼梯口的打卡机', tray:'显影盆和盆旁的避光袋',
-  locker:'寄物柜里的帆布包', desk:'设备台上的电话和簿册', ticket:'售票窗和票卷', clock:'墙上的挂钟',
+  locker:'寄物格与登记夹板', desk:'设备台上的电话和簿册', ticket:'售票窗和票卷', clock:'墙上的挂钟',
   safelight:'楼梯边的暗房灯座',
 };
 const duration = 75000;
@@ -48,21 +63,22 @@ function checkAccess(g,s,site,cmd,now) {
     s.detail.gestureAt = now + 350;
   }
 }
-function record(g,s,site,cmd,now,{ direct = false } = {}) {
+function record(g,s,site,cmd,now,{ direct = false, personalOnly = false } = {}) {
   const detail = s.detail;
+  const visible = roleMovements[s.role.skill+':'+site.id];
   const verbs = {
     inspect:'俯身察看' + (focus[site.id] || site.name),
-    uncover:'翻开外层，检查内部', take:direct ? '俯下身，仔细读着已经露出的痕迹' : '仔细查验物件',
+    uncover:personalOnly ? '凑近查看' + (focus[site.id] || site.name) + '的细节' : '翻开外层，检查内部', take:direct ? '俯下身，仔细读着已经露出的痕迹' : '仔细查验物件',
     confirmSite:'俯身核对这里留下的痕迹',
     solve:s.challenge ? '试转锁扣，机关仍未打开' : '转动锁扣，打开了机关',
-    personal:special[site.id] || '俯身检查物件背面', power:special[site.id] || '仔细比对细微痕迹',
+    personal:visible || special[site.id] || '俯身检查物件背面', power:visible || powerMovements[site.id] || special[site.id] || '仔细比对细微痕迹',
     arrange:cmd.leaveOpen ? '收回手，向后退了半步' : '临走前又俯下身，仔细抹了抹方才碰过的地方',
   };
   const text = cmd.action === 'gesture' ? gestures[cmd.gesture] : verbs[cmd.action];
   detail.until = now + duration;
   // The client resolves public hit-area labels from the same artwork metadata
   // used by the active player. Do not echo any supplied text or puzzle input.
-  const spot = cmd.action === 'uncover' ? 'start' : cmd.action === 'take' && !direct ? 'end' : undefined;
+  const spot = cmd.action === 'uncover' && !personalOnly ? 'start' : cmd.action === 'take' && !direct ? 'end' : undefined;
   const note = { text, when:now, spot, ...(cmd.action === 'arrange' && !cmd.leaveOpen && { emphasis:true }) };
   detail.history = [note,...(detail.history || []).filter(n => now-n.when < 6500)].slice(0,4);
 }

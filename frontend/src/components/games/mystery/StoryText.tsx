@@ -5,7 +5,7 @@ import { DialogBox, Emblem } from '../shared/Primitives';
 
 // Public definitions only. Do not identify aliases or connect secret evidence.
 const inn = {
-  凉城:'江湖客栈所在的城镇。商队往来频繁，从这里出发有通向两座山的驿路。',
+  凉城:'江湖客栈所在的城镇。商队往来频繁，城里有驿站，能替人往外捎信。',
   江湖客栈:'孟三春和张金银十年前合开的客栈。客堂两侧是东西厢，穿过廊道便到后庭。',
   客堂:'众人用饭、看账和散席的地方。供桌和报更架也在这里。',
   东厢:'伙计住的那侧厢房，靠近灶间、洗衣处和鸽笼。',

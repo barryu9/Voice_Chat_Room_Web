@@ -77,6 +77,53 @@
   background-size:400% 400%;
   mask-image:radial-gradient(ellipse closest-side,black 77%,transparent 100%);
 }
+.dr-bed-fold {
+  /* Below the bolster, above the lip of the sword case. */
+  position:absolute; top:22.9543%; left:0; width:32.5359%; height:42.508%;
+  background:url('../assets/inspect-bed-fold.webp') center / 100% 100% no-repeat;
+  clip-path:polygon(0 0,23% 0,21% 47%,34% 48%,51% 46%,72% 42%,93% 39%,95% 64%,0 97%);
+}
+.dr-scene-object,.dr-buckle-diagram { position:absolute; filter:drop-shadow(0 2px 2px #120800b3); }
+.dr-scene-object { background:url('../assets/inspect-props.webp') no-repeat; background-size:400% 400%; }
+.dr-buckle-diagram { width:7%; left:58%; top:26%; transform:rotate(-4deg); }
+.dr-cleared[data-region="clock:1"] { clip-path:polygon(0 0,35% 0,50% 42%,63% 51%,100% 100%,0 100%); mask-image:radial-gradient(ellipse 50% 69% at 50% 69%,black 78%,transparent 100%); }
+.dr-wristwatch {
+  display:block; position:relative; aspect-ratio:1; width:100%;
+  background:no-repeat center / contain; filter:drop-shadow(0 2px 2px #170d06a6);
+}
+.dr-wristwatch[data-face="back"]::after {
+  content:""; position:absolute; left:25.5%; top:26.5%; width:45.5%; aspect-ratio:1; border-radius:50%;
+  background:radial-gradient(circle,transparent 53%,#743e19 56%,#bc8545 59%,transparent 61%),
+    linear-gradient(132deg,#6e3e17,#ddb673 37%,#875025 71%,#39210f);
+}
+.dr-wristwatch { clip-path:polygon(0 0,100% 0,100% 73%,60% 73%,56% 76%,50% 74%,45% 76%,39% 73%,0 73%); }
+.dr-desk-details { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+.dr-desk-details g { filter:drop-shadow(0 1px 1px #190b05cc); }
+.dr-duty-tag { width:2.6%; left:66.45%; top:35.45%; }
+.dr-offerings,.dr-tin-seal,.dr-duty-tag { position:absolute; pointer-events:none; filter:drop-shadow(0 1px 1px #1d100a); }
+.dr-offerings { width:8.2%; left:35.4%; top:36.1%; }
+.dr-tin-seal { width:6.6%; left:55.4%; top:65.4%; transform:rotate(-1deg); }
+.dr-tin-seal[data-clean="true"] { filter:drop-shadow(0 0 4px #ffac5c88) brightness(1.17); }
+.dr-independent,.dr-thread-study { position:absolute; z-index:7; left:12px; top:10px;
+  display:flex; gap:6px; flex-wrap:wrap; align-items:center; border:1px solid #d9b77b80; border-radius:8px;
+  color:#ffebbf; background:#150f11ed; padding:7px 10px; font-size:13px; max-width:65%; }
+.dr-independent { pointer-events:auto; color:#a7fae3; min-height:38px; }
+.dr-independent svg { width:17px; height:17px; }
+.dr-independent:hover { background:#203c39; }
+.dr-thread-study { pointer-events:none; font-size:clamp(11px,1.6vw,14px); gap:10px; }
+.dr-thread-study b { color:#ffca28; }
+.dr-thread-study strong { color:#fff; }
+.dr-thread-study em { color:#35dfec; }
+.dr-wristwatch svg { display:block; width:100%; height:100%; }
+.dr-paint .dr-wristwatch {
+  position:absolute; width:11%; left:40.5%; top:86%;
+  transform:translate(-50%,-50%) scaleY(.81) rotate(-28deg);
+}
+.dr-paint .dr-wristwatch[data-face="dial"] { transform:translate(-50%,-50%) scaleY(.89); }
+.dr-lobby-dial {
+  position:absolute; left:59.55%; top:8.15%; width:4.05%; height:8.55%;
+  background:radial-gradient(ellipse closest-side,#ddb47d 56%,#e0b67ef5 80%,transparent);
+}
 .dr-paint::after { content:""; mix-blend-mode:soft-light; }
 .dr-paint[data-act="2"]::after { background:linear-gradient(22deg,#22668665,transparent 80%); }
 .dr-paint[data-act="3"]::after { background:linear-gradient(186deg,#e9906688,#fcd79321 46%,transparent); }

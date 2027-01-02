@@ -182,6 +182,21 @@ export function drawInn(canvas: HTMLCanvasElement, room: CaseMap) {
     }
   }
   c.resetTransform();
+  if (hall) {
+    const seal = room.places.find(p=>p.id==='seal')!;
+    const x = seal.x*u, y = (seal.y-1)*u;
+    rect(x,y,u,u,ink);
+    for (const start of [x+1,x+13]) {
+      rect(start,y+1,10,22,'#723324');
+      rect(start+2,y+10,6,2,gilt);
+    }
+    for (let i=0;i<11;i++) rect(x+5+i,y+16-i,4,3,'#edc391');
+    const shrine=room.places.find(p=>p.id==='shrine')!;
+    for (const offset of [3,10,17]) {
+      rect(shrine.x*u+offset,(shrine.y-1)*u+5,5,3,'#e3d7b6');
+      rect(shrine.x*u+offset+1,(shrine.y-1)*u+8,3,1,'#ac9472');
+    }
+  }
   rect(0, 0, w, h, '#0911222e');
   for (const [x, y] of lights) light(x, y, 86, '#ff8c3366');
   for (const door of [room.door, ...(room.exits ?? [])]) {
@@ -191,5 +206,14 @@ export function drawInn(canvas: HTMLCanvasElement, room: CaseMap) {
     rect(x - 6, y - 6, u + 12, 2, gilt);
     rect(x - 6, y + u + 4, u + 12, 2, gilt);
     light(x + 12, y + 12, 46, '#96fff941');
+    if (!hall && door.to!=='lodge') {
+      // L-shaped brass marks show the corridor bends before the other door.
+      const sign = door.to==='west' || room.id==='east' ? -1 : 1;
+      const bendX=x+(outside ? -sign*2*u : sign*u);
+      rect(bendX,y+6,24,13,wood);
+      rect(bendX+11,y+8,2,7,gilt);
+      rect(bendX+(sign<0?5:11),y+13,8,2,gilt);
+      for (let i=0;i<4;i++) rect(bendX+11+sign*(8-i),y+13-i,2,2*i+2,gilt);
+    }
   }
 }
