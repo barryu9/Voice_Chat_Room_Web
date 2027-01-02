@@ -78,14 +78,16 @@ function play(book, pack, size, route, interim) {
     walk(dest.places.find(p=>p.id===at)); enter();
     const target = {at,step:position().step};
     const before = me(i).scenery;
-    if (!me(i).detail.open && !(independent && me(i).detail.action)) act(i,'uncover',target);
-    return {target,before,preview:me(i).scenery};
+    const {open,action} = me(i).detail;
+    const entry = open ? 'open' : independent && action ? 'button' : action ? 'public' : 'personal';
+    if (entry==='public' || entry==='personal') act(i,'uncover',target);
+    return {target,before,entry,preview:me(i).scenery};
   }
   function record(key,i,stage) {
     const result = me(i);
     const item = result.evidence.find(e=>e.id===key);
     assert.ok(item,key);
-    frames[key] = {before:stage.before,preview:stage.preview,after:result.scenery,at:stage.target.at,round:g.round,role:seats[i-1].id};
+    frames[key] = {entry:stage.entry,before:stage.before,preview:stage.preview,after:result.scenery,at:stage.target.at,round:g.round,role:seats[i-1].id};
     records[key] = {revisit:result.detail.revisit, title:item.title, text:item.text};
     act(i,'leaveSite',stage.target);
   }

@@ -22,9 +22,9 @@ const innItems = [
 const cinemaItems = [
   'track','watch','stub','key','ledger','door',
   'call','lamp','photo','shift',null,'projection-task',
-  'press-task','tickets-task','repair-task','repair-required','singer-task','keeper-task',
+  null,null,'repair-task','repair-required','singer-task','keeper-task',
   'hostess-task','hostess-power','porter-task','porter-power','porter-required','fighter-task',
-  'fighter-power','east-lantern','south-lantern','west-lantern','sparrow','duty',
+  'fighter-power','east-lantern','south-lantern','west-lantern','sparrow',null,
 ];
 
 // Correspondence between the scene artwork and the four-column supplements.
@@ -32,26 +32,33 @@ const cinemaItems = [
 const relicSlots:Record<string,number> = {
   gem:0, sword:1, pin:2, service:3, doses:6, shift:8,
   'projection-cover':14, 'projection-power':10,
-  'press-cover':11, 'press-power':11,
-  'tickets-cover':12, 'tickets-task':12, 'tickets-insight':12,
+  'press-power':11,
+  'tickets-cover':12, 'tickets-insight':12,
   'repair-insight':9,
   'singer-cover':12, 'singer-insight':9,
   'keeper-power':3,
-  'brother-cover':13, 'hostess-cover':15, 'hostess-insight':5,
-  'fighter-cover':14, 'fighter-insight':4,
+  'hostess-cover':15, 'hostess-insight':5,
+  'fighter-insight':4,
 };
 const aliases:Record<string,string> = {
   'porter-cover':'porter-required', 'repair-cover':'repair-required',
 };
 const propSlots: Record<string,number> = {
-  tip:2, scabbard:4, duty:5, portrait:7, lamp:9, call:10, stub:12, labels:14,
+  tip:2, scabbard:4, portrait:7, lamp:9, call:10, stub:12, labels:14,
 };
 
 const audited: Record<string, number> = {
   plum:0, scrap:1, register:2, 'brother-insight':3,
   'porter-insight':4, lamps:5, stitches:6, 'keeper-task':7,
-  'tickets-power':8, 'keeper-insight':9, 'keeper-cover':10, 'projection-insight':11,
+  'keeper-insight':9, 'keeper-cover':10,
   'press-insight':12, 'singer-power':13, 'repair-power':14,
+};
+// Reuse the illustration players just saw when they inspect their evidence.
+const detailArt: Record<string,string> = {
+  'fighter-cover':'dr-duty-tag',
+  'press-cover':'dr-locker-stub', 'tickets-power':'dr-clipboard', 'tickets-task':'dr-refund',
+  'projection-insight':'dr-film-strip', 'press-task':'dr-instant-print',
+  duty:'dr-roster', rack:'dr-buckle-diagram',
 };
 const observations: Record<string, [string,string]> = {
   mengGrip:[meng,'9% 88%'], mengPouch:[meng,'51% 68%'], mengSeam:[meng,'90% 48%'],
@@ -59,6 +66,8 @@ const observations: Record<string, [string,string]> = {
 };
 export function Sigil({ id }: {id:string}) {
   if (id === 'watch') return <span className="dr-sigil" aria-hidden data-art={id}><Watch /></span>;
+  if (id === 'brother-cover') return <span className="dr-sigil dr-cup-note" aria-hidden data-art={id} />;
+  if (detailArt[id]) return <span className={'dr-sigil dr-painted ' + detailArt[id]} aria-hidden data-art={id} />;
   if (id === 'letter') return <span className="dr-sigil" aria-hidden data-art={id} style={{
     backgroundImage:'url("' + hospitalLetter + '")', backgroundSize:'contain', backgroundPosition:'center',
     backgroundColor:'#211b1c',
@@ -80,9 +89,9 @@ export function Sigil({ id }: {id:string}) {
   if (id === 'photo') return <span className="dr-sigil" aria-hidden data-art={id} style={{
     backgroundImage:'url("' + developed + '")', backgroundSize:'830% auto', backgroundPosition:'86.4% 93%',
   }} />;
-  if (id === 'impact' || id === 'rack' || id === 'snag') return <span className="dr-sigil" aria-hidden data-art={id} style={{
+  if (id === 'impact' || id === 'snag') return <span className="dr-sigil" aria-hidden data-art={id} style={{
     backgroundImage:'url("' + (id === 'snag' ? hall : foyer) + '")', backgroundSize:'545% auto',
-    backgroundPosition:id === 'snag' ? '91% 7%' : id === 'rack' ? '64% 8%' : '97% 30%',
+    backgroundPosition:id === 'snag' ? '91% 7%' : '97% 30%',
   }} />;
   const slot = innItems.indexOf(id);
   const other = cinemaItems.indexOf(aliases[id] ?? id);
@@ -91,6 +100,13 @@ export function Sigil({ id }: {id:string}) {
     backgroundImage:'url("' + (slot >= 0 ? inn : cinema) + '")',
     backgroundPosition:((cell%6)*20)+'% '+(Math.floor(cell/6)*25)+'%',
   }} />;
+}
+
+export function ThreadStudy({ at }: { at:string }) {
+  return <div className="dr-thread-study">
+    {at !== 'laundry' && <span>衣样　<b>×</b> 黄一　<strong>━</strong> 白二　<em>╱</em> 青三</span>}
+    {at !== 'loom' && <span>贴腕 → 向外　<strong>━　━</strong>　<b>×</b></span>}
+  </div>;
 }
 
 export function Lanterns({ numbered = true }: { numbered?:boolean }) {

@@ -91,6 +91,15 @@
 .dr-transfer p { margin-top:12px; }
 .dr-discovery { animation:dr-unseal .42s ease-out; }
 .dr-discovery .dr-sigil { animation:dr-coin .6s ease-out; }
+/* Only the player who actually received the print sees it develop. */
+@media (prefers-reduced-motion:no-preference) {
+  .dr-discovery .dr-clue-card[data-clue="photo"] .dr-sigil { animation:dr-develop 1.4s ease-out both; }
+  @keyframes dr-develop {
+    from { filter:brightness(.18) sepia(1) blur(2px); }
+    65% { filter:brightness(1.25) contrast(1.2); }
+    to { filter:none; }
+  }
+}
 @keyframes dr-unseal { from { opacity:0; transform:translateY(12px) scale(.94); } }
 @keyframes dr-coin { from { opacity:0; transform:rotateY(-105deg); } }
 .dr-witness { min-width:0; display:flex; flex-direction:column; gap:7px; }

@@ -2,6 +2,17 @@
 
 本页包含两部剧本的调查点变化，适合剧本作者和美术查看。
 
+## 创作和交接
+
+作者可以只交文字。开始制作前，请说明每项必要素材怎么生成、用在哪里、调查前后哪些地方变、哪些地方不许变、用什么办法检查。可直接参考[创作规范](../tools/mystery-audit/standard.md)、[空白模板](../tools/mystery-audit/template.md)、[纯文字示例](../tools/mystery-audit/example.md)和[交稿自查表](../tools/mystery-audit/review.md)。下面的文件名和坐标供制作人员使用。
+
+在项目根目录运行 `npm run export:mystery` 会重新生成两个独立压缩包。需要项目各端依赖、前端开发证书和本地 Chromium 浏览器。Windows 自带的 tar 可以打包，其他平台需要 zip 和 unzip。
+
+- 给创作者发 `mystery-author-kit.zip`。包里只有创作资料和校验清单。示例涉及个别现有线索。
+- 给审计人员发 `mystery-audit.zip`。含两部剧本的完整剧透和原始美术。请完整解压后打开 `art.html` 对照画面，或从 `full.md` 的链接进入具体条目。
+
+画册通过本地开发入口渲染。每项调查取自一条实际回放路线，原件与合成图分开保存。需要复查操作顺序、还原、掉线、触屏手势或其他人数时，另在对局中走一遍。更新画面时同步核对 [descriptions.mjs](../tools/mystery-audit/descriptions.mjs) 和 [personal.mjs](../tools/mystery-audit/personal.mjs) 中的文字。
+
 ## 每个场景准备两张图
 
 1. 在 `frontend/src/components/games/assets/` 放入同镜位的 `inspect-房间名.webp` 和 `inspect-房间名-open.webp`。第一张是原样，第二张集中绘制所有调查后的变化。避开不同物件的重叠区域，留出能柔和过渡的边缘。
@@ -16,7 +27,7 @@
 | 格 | 来源场景 | 地点和幕号 | 中心与半径 (%) |
 | --- | --- | --- | --- |
 | 0 | foyer | `clock:1` | 40.5 / 82.5 / 14 / 17.5 |
-| 1 | hall | `screen:3` | 52 / 88.75 / 18 / 11.25 |
+| 1 | hall | `screen:3` | 52 / 88 / 22 / 12 |
 | 2 | hall | `tray:3` | 82.5 / 84 / 17.5 / 15 |
 | 3 | east | `cabinet:2` | 42 / 31 / 15 / 31 |
 | 4 | east | `kitchen:3` | 34 / 65 / 9 / 10 |
@@ -45,10 +56,11 @@
 - `loose` 放可以带走的物件，只在 `preview` 期间显示。`attached` 跟随现场痕迹，恢复时撤下。两者的五个定位参数依次是图上中心横纵坐标、宽高百分比和顺时针倾角。图层和点击区、放大镜都跟着场景镜头一起移动。
 - 工具尚未到手时，只有可以先挪动的外层物件才启用 `previewBeforeTools`。移开枕头能看见上锁的木匣，拿到半印之前仍然不能取出里面的契纸。
 - [inspect-bed-fold.webp](../frontend/src/components/games/assets/inspect-bed-fold.webp) 来自西厢原画的局部重绘。原画尺寸 1672 × 941，截取区域左上角为 (0, 216)，宽 544，高 400。沿褥子和刀盒边缘裁切，保留枕匣的独立状态。
-- [inspect-props.webp](../frontend/src/components/games/assets/inspect-props.webp) 是四行四列的透明图集，按行从零编号。柜门上的簪子、门柱里的断尖、票窗的票根、设备台的两种带子分别有独立图层。
+- [供桌局部](../frontend/src/components/games/assets/inspect-offerings.webp) 同时用于现场和背包。手绘小件来自[细节图集](../frontend/src/components/games/assets/inspect-details.webp)，表背、刻度和指针来自[钟表图集](../frontend/src/components/games/assets/inspect-clockwork.webp)。核对这些实物时要把底图、局部和最后显示的图标放在一起看，避免重复绘制或留下原物的影子。
+- [inspect-props.webp](../frontend/src/components/games/assets/inspect-props.webp) 是四行四列的透明图集，按行从零编号。柜门上的簪子、门柱里的断尖（第 2 格）、抽屉里缺尖的匕身（第 3 格）、票窗的票根、设备台的两种带子分别有独立图层。
 - [inspect-wristwatch.webp](../frontend/src/components/games/assets/inspect-wristwatch.webp) 保留了断口和白线。前厅里用空位图块遮住原画上带扣的完整手表。翻表前只显示表背，翻过来后用 [Timepieces.tsx](../frontend/src/components/games/mystery/Timepieces.tsx) 在场景和背包中画出同一对指针。表停在 21:10，墙上的挂钟对应 21:20 封场的镜头。
 - [items-casework.webp](../frontend/src/components/games/assets/items-casework.webp) 有四行四列图标，由 [Items.tsx](../frontend/src/components/games/mystery/Items.tsx) 对应到证物和个人记录。场景小物件单独显示。顾伯拂掉铁盒上的灰，蜡封和盖子保持原状。思娘能看门环下的交班签，前门封纸不动。没有物证支持时，不显示比对结果。
-- `detailMasks` 保存长竿、话筒以及私人调查用的独立蒙版。导出稿直接读取这些坐标。担保书使用单独的[医院长信封](../frontend/src/components/games/assets/item-hospital-letter.webp)，不占用其他剧本的图标。
+- `detailMasks` 保存长竿、话筒以及私人调查用的独立蒙版。导出稿直接读取这些坐标。担保书使用单独的[医院长信封](../frontend/src/components/games/assets/item-hospital-letter.webp)，场景和背包共用同一个文件。桌面两张底图都不画信封，取走时撤掉信封图层，清理区一直覆盖到画面最下沿。
 - 运行 `cmd /c "npm run export:mystery"` 可校验蒙版、点击范围、私人动作与公共动作是否重叠。`node tests/illustrations.browser.mjs --bounds` 检查井栏、即时照片、显影和担保书，附上 `--mobile` 可检查手机触控。`node tests/illustrations.browser.mjs --private` 快速验证同一处的独立调查。
 - 跑 `node tests/illustrations.browser.mjs inn` 和 `node tests/illustrations.browser.mjs rain`，加上 `--mobile` 核对移动端。设置环境变量 `TABLE_SHOTS=1` 可以在 `local-audio-review/table-shots` 对照动作前、展开和收取后的截图。
 

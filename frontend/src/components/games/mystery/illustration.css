@@ -121,27 +121,73 @@
   background:url('../assets/inspect-bed-fold.webp') center / 100% 100% no-repeat;
   clip-path:polygon(0 0,23% 0,21% 47%,34% 48%,51% 46%,72% 42%,93% 39%,95% 64%,0 97%);
 }
-.dr-scene-object,.dr-buckle-diagram { position:absolute; filter:drop-shadow(0 2px 2px #120800b3); }
-.dr-scene-object { background:url('../assets/inspect-props.webp') no-repeat; background-size:400% 400%; }
-.dr-buckle-diagram { width:7%; left:58%; top:26%; transform:rotate(-4deg); }
+.dr-scene-object { position:absolute; filter:drop-shadow(0 2px 2px #120800b3); }
+.dr-scene-object:not(.dr-painted) { background:url('../assets/inspect-props.webp') no-repeat; background-size:400% 400%; }
+
+/* Registered to the original 1672 × 941 plate. Blend only the tabletop,
+   including both old bowls, without replacing the lantern or the vase. */
+.dr-sigil.dr-cup-note {
+  background:url('../assets/inspect-offerings.webp') 26% 58% / 310% auto no-repeat;
+}
+.dr-offerings {
+  position:absolute; left:42%; top:37%; transform:translate(-50%,-50%);
+  width:22.7273%; height:16.1533%;
+  background:url('../assets/inspect-offerings.webp') center / 100% 100% no-repeat;
+  mask-image:radial-gradient(ellipse 40% 30% at 48% 55%,black 74%,transparent 100%);
+}
+/* The 3 × 3 painted sheet is shared by the close-up, loupe, panorama and bag. */
+.dr-painted { background-image:url('../assets/inspect-details.webp'); background-repeat:no-repeat; }
+.dr-paint .dr-painted, .dr-sigil.dr-painted { background-size:300% 300%; }
+.dr-paint .dr-painted {
+  position:absolute; transform:translate(-50%,-50%) skewY(var(--slope,0deg)) rotate(var(--tilt,0deg)) scaleY(var(--depth,1));
+  filter:brightness(var(--light,1)) drop-shadow(0 1px 1px #130806cf);
+}
+.dr-duty-tag { background-position:0 0; }
+.dr-paint .dr-duty-tag { left:67.75%; top:39.1%; width:5.8%; height:10.6%; --tilt:-4deg; --light:.8; }
+.dr-tin-seal { background-position:50% 0; left:56.25%; top:71.4%; width:4%; height:7.1%; --tilt:-3deg; }
+.dr-paint .dr-tin-seal[data-clean="false"] { filter:sepia(.36) saturate(.65) brightness(.88) drop-shadow(0 1px 1px #100705); }
+.dr-buckle-diagram { background-position:100% 0; }
+.dr-paint .dr-buckle-diagram { left:61.5%; top:22.6%; width:3.7%; height:6.8%; --tilt:-2deg; --light:.73; }
+.dr-locker-stub { background-position:0 50%; }
+.dr-paint .dr-locker-stub { left:38.1%; top:21.2%; width:4.5%; height:8%; --tilt:4deg; --light:.75; --slope:-6deg; --depth:.86; }
+.dr-clipboard { background-position:50% 50%; }
+.dr-paint .dr-clipboard { left:35.9%; top:48.5%; width:5.8%; height:10.3%; --tilt:-3deg; --light:.75; --slope:6deg; --depth:.9; }
+.dr-refund { background-position:100% 50%; }
+.dr-paint .dr-refund { left:32.2%; top:72%; width:5.4%; height:7%; --tilt:-9deg; --light:.83; --slope:4deg; --depth:.7; }
+.dr-film-strip { background-position:0 100%; }
+.dr-paint .dr-film-strip { left:67.2%; top:87%; width:6%; height:8%; --tilt:-12deg; --light:.83; }
+.dr-instant-print { background-position:50% 100%; }
+.dr-paint .dr-instant-print { left:93.5%; top:72.05%; width:5.7%; height:8.8%; --tilt:34deg; --light:.71; }
+.dr-painted.dr-roster { background-position:100% 100%; --slope:-4deg; --depth:.92; --light:.77; }
+.dr-paint :is(.dr-buckle-diagram,.dr-clipboard,.dr-roster,.dr-locker-stub,.dr-refund) {
+  filter:saturate(.85) brightness(var(--light)) drop-shadow(1px 1px 1px #160701ca) drop-shadow(-1px 3px 2px #18090091);
+}
+.dr-guarantee {
+  position:absolute; left:52%; top:90%; width:20%; aspect-ratio:1;
+  background:url('../assets/item-hospital-letter.webp') center / contain no-repeat;
+  transform:translate(-50%,-50%) skewX(11deg) scaleY(.73) rotate(2deg);
+  filter:brightness(.82) sepia(.14) drop-shadow(1px 3px 2px #1e0a01cf);
+}
 .dr-cleared[data-region="clock:1"] { clip-path:polygon(0 0,35% 0,50% 42%,63% 51%,100% 100%,0 100%); mask-image:radial-gradient(ellipse 50% 69% at 50% 69%,black 78%,transparent 100%); }
 .dr-wristwatch {
   display:block; position:relative; aspect-ratio:1; width:100%;
   background:no-repeat center / contain; filter:drop-shadow(0 2px 2px #170d06a6);
 }
-.dr-wristwatch[data-face="back"]::after {
-  content:""; position:absolute; left:25.5%; top:26.5%; width:45.5%; aspect-ratio:1; border-radius:50%;
-  background:radial-gradient(circle,transparent 53%,#743e19 56%,#bc8545 59%,transparent 61%),
-    linear-gradient(132deg,#6e3e17,#ddb673 37%,#875025 71%,#39210f);
+.dr-wristwatch[data-face="back"]::after, .dr-lobby-dial, .dr-clock-hand::before {
+  position:absolute; background:url('../assets/inspect-clockwork.webp') no-repeat; background-size:200% 200%;
 }
-.dr-wristwatch { clip-path:polygon(0 0,100% 0,100% 73%,60% 73%,56% 76%,50% 74%,45% 76%,39% 73%,0 73%); }
-.dr-desk-details { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
-.dr-desk-details g { filter:drop-shadow(0 1px 1px #190b05cc); }
-.dr-duty-tag { width:2.6%; left:66.45%; top:35.45%; }
-.dr-offerings,.dr-tin-seal,.dr-duty-tag { position:absolute; pointer-events:none; filter:drop-shadow(0 1px 1px #1d100a); }
-.dr-offerings { width:8.2%; left:35.4%; top:36.1%; }
-.dr-tin-seal { width:6.6%; left:55.4%; top:65.4%; transform:rotate(-1deg); }
-.dr-tin-seal[data-clean="true"] { filter:drop-shadow(0 0 4px #ffac5c88) brightness(1.17); }
+.dr-wristwatch[data-face="back"]::after { content:""; left:19.8%; top:21.5%; width:57%; height:57%; }
+.dr-watch-face { position:absolute; left:25.8%; top:26.7%; width:45%; height:45%; }
+.dr-lobby-dial { left:58.55%; top:6.25%; width:6%; height:12.9%; background-position:100% 0; }
+.dr-clock-hand { position:absolute; inset:0; }
+.dr-lobby-dial .dr-clock-hand { inset:-1% 0 1%; }
+.dr-clock-hand::before {
+  content:""; left:50%; top:50%; transform:translate(-50%,-86.6%);
+  width:55%; height:32%; background-position:0 100%;
+}
+.dr-minute::before { width:73%; height:47%; background-position:100% 100%; }
+.dr-watch-face .dr-hour::before { width:64%; height:41%; }
+.dr-watch-face .dr-minute::before { width:87%; height:51%; }
 .dr-independent,.dr-thread-study { position:absolute; z-index:7; left:12px; top:10px;
   display:flex; gap:6px; flex-wrap:wrap; align-items:center; border:1px solid #d9b77b80; border-radius:8px;
   color:#ffebbf; background:#150f11ed; padding:7px 10px; font-size:13px; max-width:65%; }
@@ -152,16 +198,12 @@
 .dr-thread-study b { color:#ffca28; }
 .dr-thread-study strong { color:#fff; }
 .dr-thread-study em { color:#35dfec; }
-.dr-wristwatch svg { display:block; width:100%; height:100%; }
 .dr-paint .dr-wristwatch {
   position:absolute; width:11%; left:40.5%; top:86%;
-  transform:translate(-50%,-50%) scaleY(.81) rotate(-28deg);
+  transform:translate(-50%,-50%) skewX(-12deg) scaleY(.68) rotate(-28deg);
+  filter:brightness(.86) drop-shadow(0 2px 1px #120600ea) drop-shadow(-2px 5px 3px #250e05b3);
 }
-.dr-paint .dr-wristwatch[data-face="dial"] { transform:translate(-50%,-50%) scaleY(.89); }
-.dr-lobby-dial {
-  position:absolute; left:59.55%; top:8.15%; width:4.05%; height:8.55%;
-  background:radial-gradient(ellipse closest-side,#ddb47d 56%,#e0b67ef5 80%,transparent);
-}
+.dr-paint .dr-wristwatch[data-face="dial"] { transform:translate(-50%,-50%) skewX(-8deg) scaleY(.74) rotate(-6deg); }
 .dr-paint::after { content:""; mix-blend-mode:soft-light; }
 .dr-paint[data-act="2"]::after { background:linear-gradient(22deg,#22668665,transparent 80%); }
 .dr-paint[data-act="3"]::after { background:linear-gradient(186deg,#e9906688,#fcd79321 46%,transparent); }

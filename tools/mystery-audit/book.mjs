@@ -42,6 +42,7 @@ export function chapterFile({book:b,pack,replay,relations,readings},ui) {
   const add=(...lines)=>out.push(...lines);
   const jump=(name,k)=>link(name,'#'+id+'-'+k);
   const head=(depth,name,k)=>add(anchor(id+'-'+k),'#'.repeat(depth)+' '+name);
+  const gallery=(key,title='查看对应画面')=>link(title,'art.html#'+id+'-'+key);
   const style=design[id];
   const role=(skill)=>jump(cast.find(p=>p.id===skill).name,'role-'+skill);
   const chapters=acts.map((a,i)=>({ ...a,n:i+1,clues:a.clues.map(c=>({...c,n:i+1})) }));
@@ -61,6 +62,7 @@ export function chapterFile({book:b,pack,replay,relations,readings},ui) {
   const entry = (name,body)=>{add('#### '+name,body);};
   function record(key) {
     const frame=replay.frames[key];
+    add(gallery((byId(key)?'clue-':'action-')+key,'并排核对进入、展开、完成和背包图标'));
     const [icon,change]=props[key]||[personalIcons[key],personalChanges[key]||'专属行动只增加个人记录。现场若有其他变化，按同地点的主调查或其他角色行动处理。'];
     assert.ok(icon && change,key+' 缺少文字素材说明');
     const state = items=>items.filter(e=>e.at===frame.at)
@@ -105,10 +107,11 @@ export function chapterFile({book:b,pack,replay,relations,readings},ui) {
     table(['图集序号','角色','职业','阵营','启用人数','任务和专长'],cast.map((p,i)=>[i,role(p.id),p.job,p.id===b.culprit?'凶手':'平民',
       Math.max(i+1,b.min)+' 人起',actions.filter(a=>a.owner===p.id).map(personal).join('、')])),
     '角色序号从 0 开始。地图小人保留立绘的发型、衣色与随身物件，四个朝向依次为下、左、上、右。个人印象只对实际入座的其他角色显示。下文保留所有人数版本的人际关系。背包中的同款图标只说明共用画法，不代表两条记录属于同一物件。');
+  add(gallery('roles','查看人物立绘、行走图和视角标记'));
   for (const [i,p] of cast.entries()) {
     head(4,p.name+' · '+p.job+' · '+(p.id===b.culprit?'凶手':'平民'),'role-'+p.id);
     const eye=ui.eyes[p.id];
-    add(pair('立绘与地图辨识',portraits[p.id]),
+    add(gallery('role-'+p.id,'核对'+p.name+'的立绘与四向小人'),pair('立绘与地图辨识',portraits[p.id]),
       pair('公开身份',p.public),
       pair('视角',eye.name+' · 取景倍率 '+eye.zoom+' · '+eye.note),
       pair('视角标记',emblems[p.id]+'，强调色 '+mono(eye.color)+'。'),
@@ -140,6 +143,7 @@ export function chapterFile({book:b,pack,replay,relations,readings},ui) {
   }
 
   head(3,'地图、场景连接与调查点索引','maps');
+  add(gallery('overview','查看全局地图与各场景'));
   add('左上角是 (0, 0)，向右为 x 正方向，向下为 y 正方向。P 表示可调查格，D 表示门，数字在本图内编号。原始网格的每个字符占一格，句点可走，井号为外墙，其余标记为场景障碍。示意图中双井号是障碍，双点是通路，XX 表示遗体。遗体与观察者站立格分开列出，是否能走以原始网格为准。',pair('格子外观',style.tiles),
     table(['场景','全局图位置 %','尺寸','调查格数','门'],maps.map(m=>[jump(m.title,'map-'+m.id),xy(m.chart),m.tiles[0].length+' × '+m.tiles.length,
       m.places.length,doors(m).map(d=>jump(maps.find(p=>p.id===d.to).title,'map-'+d.to)).join('、')])),
@@ -147,7 +151,7 @@ export function chapterFile({book:b,pack,replay,relations,readings},ui) {
     '插画坐标和网格坐标分开记录。点击区依次为中心 x、中心 y、宽、高，单位为整张插画的百分比。蒙版后两个数是横纵半径。专属动作若有自己的位置，以角色条目为准。未配置当幕主证据时，即使有通用插画坐标也不能凭空取物。');
   for (const m of maps) {
     head(4,m.title+' · '+m.id,'map-'+m.id);
-    add(pair('场景画面',scenes[m.id]),
+    add(gallery('map-'+m.id,'核对像素地图、调查点、全景和原始图层'),pair('场景画面',scenes[m.id]),
       pair('起点和候选位',list([m.start,...(m.entries||[])].map(xy))),
       pair('光源中心',xy(ui.lights[m.id])+'，按画面百分比定位。'),
       table(['门','坐标','目标','对面门'],doorsOf(m).map(d=>{
@@ -179,6 +183,7 @@ export function chapterFile({book:b,pack,replay,relations,readings},ui) {
 
   head(3,'序幕 · 逐句演出','opening');
   add('真人朗读时限与无人代播时限分别列出。下表的系统行不点名开麦，点名行按该局的角色、存活与练习席情况决定朗读者。序幕结束后进入独立读本。');
+  add(gallery('opening','查看序幕逐句演出'));
   lines(b.opening);
   add(pair('集合过场',b.gathering));
   const inputs=c=>{
@@ -188,12 +193,14 @@ export function chapterFile({book:b,pack,replay,relations,readings},ui) {
   for (const a of chapters) {
     head(3,'第 '+a.n+' 幕 · '+a.title,'act-'+a.n);
     add(pair('探索目标',a.lead),pair('讨论推荐问题',a.question),'#### 集中演出');
+    add(gallery('act-'+a.n,'查看本幕逐句演出'));
     lines(a.scene);
     if (a.castCue) {
       const {role:skill,replace,line}=a.castCue;
       const size=cast.findIndex(p=>p.id===skill)+1;
       add('**人数变体**　'+size+' 人及以上时，'+role(skill)+'的以下台词'+
         (replace===undefined?'追加在本幕演出末尾':'替换上表第 '+(replace+1)+' 行')+'。其余人数按上表演出。演出记录保留实际版本。');
+      add(gallery('act-'+a.n+'-variant','查看人数变化后的演出'));
       lines([line]);
     }
     add('#### 本幕新增的全局地图说明',

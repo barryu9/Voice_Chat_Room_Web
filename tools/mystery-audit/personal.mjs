@@ -1,6 +1,5 @@
 // Describe each reuse of an inventory glyph. Similar symbols are not proof
 // that the underlying private notes are the same physical item.
-const letter='旧信封的封口压着裂开的红色火漆';
 const ink='砚台旁斜放一支蘸了墨的毛笔';
 const tiles='两片青瓦错开，能辨出弯曲的瓦槽';
 const papers='浅色纸条叠成一束，用蓝带扎紧';
@@ -10,20 +9,20 @@ const key='带齿的长柄铁钥匙';
 const tape='耳机和一卷用于回听的磁带';
 const projector='放映机上方两只片盘，机头朝向画外';
 export const personalIcons = {
-  'brother-cover':letter, 'brother-task':'字迹密集的手写残页，纸边有撕口',
+  'brother-cover':'三只青花酒盅，空盅下面压着纸签', 'brother-task':'带着朱印的旧纸，纸边有撕口',
   'brother-power':'圆形放大镜下是一小截反光的钢刃', 'brother-insight':'带斜槽和新旧磨痕的磨刀石',
   'hostess-cover':ink, 'hostess-task':'药草束压在一卷旧药方上',
   'hostess-power':'一把拨动了珠子的算盘，旁边放着铜钱', 'hostess-insight':'摊开的字帖，纸上看得出笔锋',
   'porter-cover':'白鸽衔着小信笺', 'porter-task':'泛黄的图纸上画出山脊和行路方向',
-  'porter-power':tiles, 'porter-insight':'磨旧的井绳穿过铜箍',
-  'fighter-cover':papers, 'fighter-task':'一柄旧放大镜，镜片对准细纹',
+  'porter-power':tiles, 'porter-insight':'磨旧的井绳穿过铜箍，绳上没有水滴',
+  'fighter-cover':'木签上从上往下写着“交班”，上面穿着红绳', 'fighter-task':'一柄旧放大镜，镜片对准细纹',
   'fighter-power':'两把刀交叉，刀刃朝外', 'fighter-insight':'深色刀鞘末端垂着一穗红线',
   'projection-cover':papers, 'projection-task':'黑白斜纹的场记板，上方的板条抬起',
   'projection-power':projector, 'projection-insight':'一截带齿孔的废胶片',
-  'press-cover':photo, 'press-task':'黑白底片里有一道人影，片边能见齿孔',
-  'press-power':photo, 'press-insight':'一支照在白墙上的手电筒',
-  'tickets-cover':tickets, 'tickets-task':tickets,
-  'tickets-power':'夹板上的复写纸和压痕', 'tickets-insight':tickets,
+  'press-cover':'大头钉钉住一张边缘撕开的存根', 'press-task':'白边即时照片里有段楼梯，门框旁露出一截背带',
+  'press-power':photo, 'press-insight':'一支黑色的老式手电筒，灯头有反光',
+  'tickets-cover':tickets, 'tickets-task':'退票单右下角盖着一枚圆形红印',
+  'tickets-power':'木夹板上的蓝色复写纸翘起一角，旁边压着一支笔', 'tickets-insight':tickets,
   'repair-cover':'旧提包上有提手和搭扣', 'repair-task':'浅色信封正中印着红色医疗十字',
   'repair-power':'闭门器里的金属弹簧', 'repair-insight':tape,
   'singer-cover':tickets, 'singer-task':'圆形卷带盘，边沿露出一段带子',

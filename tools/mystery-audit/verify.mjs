@@ -194,29 +194,37 @@ export function verification(cases) {
     '**核验边界**　记录依据导出时工作区的剧本数据、前端呈现和服务端规则。素材外观由人工描述，坐标及交互状态另从定义与对局提取。文本命中检查不证明视觉一致性或推理难度。回放没有穷举每种走位、并发、故意隐瞒或断线顺序。自由发言和临场笔记由玩家产生。建议另测的情形不计入已通过的回放。'].join('\n\n');
 }
 
+// All links, including thumbnails, must still resolve after unzipping offline.
 export function verifyFiles(folder) {
-  const names=listFiles(folder);
-  const refs=new Map();
+  const names=new Set(listFiles(folder));
+  const refs=new Map(), linked=new Set();
   let count=0;
-  for(const name of names) {
-    assert.ok(name.endsWith('.md'),name);
-    assert.doesNotMatch(readFileSync(join(folder,name),'utf8'),/!\[|https?:\/\/|\.(?:jpg|jpeg|webp|png|svg|mp3|wav|ogg)\b|<(?:img|audio|video)\b/i,name);
-    const text=readFileSync(join(folder,name),'utf8').replace(/^`{3,}[^\n]*\n[\s\S]*?^`{3,}\s*$/gm,'');
-    if (name==='inn.md' || name==='mystery.md') checkBounds(text,name);
-    const anchors=Array.from(text.matchAll(/<a id="([^"]+)"/g),m=>m[1]);
-    unique(anchors,name+' duplicate anchor');
-    refs.set(name,{text,anchors});
-  }
-  for(const [name,{text}] of refs) {
-    for(const [,url] of text.matchAll(/\]\(([^)\n]+)\)/g)) {
-      const [path,id]=url.split('#');
-      assert.ok(names.includes(path||name),name+' → '+url);
-      if (id) assert.ok(refs.get(path||name)?.anchors.includes(id),name+' → '+url);
-      count++;
+  for (const name of names) {
+    const file=join(folder,name);
+    assert.ok(statSync(file).size>0,name);
+    if (!name.endsWith('.md') && name!=='art.html') {
+      assert.match(name,/^(?:art\.json|SHA256SUMS\.txt|art\/lucide-license\.txt|art\/[\w/-]+\.(?:jpg|png|webp))$/,name);
+      continue;
     }
+    const html=name==='art.html';
+    const text=readFileSync(file,'utf8').replace(/^`{3,}[^\n]*\n[\s\S]*?^`{3,}\s*$/gm,'');
+    assert.doesNotMatch(text,/https?:\/\/|<(?:script|audio|video|iframe)\b|\burl\s*\(/i,name);
+    if (!html) assert.doesNotMatch(text,/<img\b/i,name);
+    if (name==='inn.md' || name==='mystery.md') checkBounds(text,name);
+    const anchors=Array.from(text.matchAll(/<[^>]+\bid="([^"]+)"/g),m=>m[1]);
+    unique(anchors,name+' duplicate anchor');
+    const urls=Array.from(text.matchAll(html?/\b(?:href|src)="([^"]+)"/g:/\]\(([^)\n]+)\)/g),m=>m[1]);
+    refs.set(name,{urls,anchors:new Set(anchors)});
   }
-  for(const path of names) {
-    assert.ok(statSync(join(folder,path)).size>0,path);
+  for (const [name,{urls}] of refs) for (const url of urls) {
+    const [path,id]=url.split('#');
+    assert.ok(names.has(path||name),name+' → '+url);
+    if (id) assert.ok(refs.get(path||name)?.anchors.has(id),name+' → '+url);
+    linked.add(path);
+    count++;
+  }
+  for (const name of names) if (name.startsWith('art/')) {
+    assert.ok(linked.has(name),'没有链接到美术文件 '+name);
   }
   return count;
 }

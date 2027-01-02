@@ -148,18 +148,10 @@ export function drawRoom(canvas: HTMLCanvasElement, room: CaseMap) {
     box(227, 7, 218, 54, gold);
     box(229, 9, 214, 50, '#f0e9cc');
     box(232, 11, 208, 44, '#fff7d8');
-    // A film still with a small coastal lighthouse on the screen.
-    for (let i=0;i<8;i++) {
-      box(232,39+i*2,208,2,i%2 ? '#9aa598' : '#879b91');
-      for (let j=0;j<6;j++) box(234+32*j+(i*j*3)%19,39+i*2,11,1,'#dbcda5');
-      box(356+i,40-i,74-i*7,1,'#596e70');
-    }
-    box(372,20,7,18,'#f5dfb0');
-    box(370,17,11,5,ink);
-    box(372,18,7,3,light);
-    box(372,29,7,4,red);
-    for (let i=0;i<100;i++) box(370-i,19-Math.floor(i/15),1,2+Math.floor(i/7),'#fff3ac');
-    glow(w / 2, 38, 148, '#fffac5');
+    // The static floor plan is shared with the opening. Only the inspected
+    // screen can reveal a film still, once the projector is adjusted.
+    for (let row=0; row<5; row++) box(232,11+row,208,1,'#95785c10');
+    box(232,54,208,1,'#d8c7aa');
     drape(210, 1, 62);
     drape(430, 1, 62);
     // Rear projection booth, facing the north screen. Its side window

@@ -53,6 +53,31 @@ async function mouseCamera(page, panel, target, reset) {
   assert.deepEqual(await camera.boundingBox(),initial);
 }
 
+// Inspect the actual composited painting, leaving SVG controls outside it alone.
+async function checkArtwork(panel, room) {
+  const painting = panel.locator('.dr-camera .dr-paint');
+  assert.equal(await painting.locator('svg').count(), 0, room + ' should use painted props');
+  const selectors = {
+    lodge:['.dr-offerings','.dr-duty-tag'],
+    foyer:['.dr-locker-stub','.dr-clipboard','.dr-refund','.dr-lobby-dial'],
+    hall:['.dr-film-strip','.dr-instant-print','.dr-tin-seal'],
+  }[room];
+  const textures = await painting.evaluate(async (el, selectors) => {
+    const urls = selectors.map(selector => {
+      const layer = el.querySelector(selector);
+      if (!layer || !layer.offsetWidth || !layer.offsetHeight) throw Error('missing layer ' + selector);
+      return getComputedStyle(layer).backgroundImage.slice(5,-2);
+    });
+    return Promise.all([...new Set(urls)].map(async url => {
+      const image = new Image();
+      image.src = url;
+      await image.decode();
+      return image.naturalWidth;
+    }));
+  }, selectors);
+  assert.ok(textures.every(size => size >= 768), room);
+}
+
 async function snap(page, name) {
   if (!process.env.TABLE_SHOTS) return;
   await page.mouse.move(1, 1);
@@ -74,6 +99,7 @@ async function play(book) {
     .map(n => guest(fixture,n,id,errors,viewport))));
   const next = async phase => { await deadline(table); await waitStage(pages,phase); };
   const button = (page, kind) => page.locator('[data-detail-action="' + kind + '"]');
+  const checkedArt = new Set();
   async function visit(page, at, stayClosed=false) {
     await page.locator('.dr-closeup').waitFor({state:'hidden'});
     const overview = async () => {
@@ -95,6 +121,10 @@ async function play(book) {
     const panel = page.locator('.dr-closeup');
     await panel.waitFor();
     await panel.locator('img').evaluateAll(imgs => Promise.all(imgs.map(i => i.decode())));
+    if (['lodge','foyer','hall'].includes(dest.id) && at !== dest.body?.at && !checkedArt.has(dest.id)) {
+      await checkArtwork(panel,dest.id);
+      checkedArt.add(dest.id);
+    }
     const checkTargets = async () => {
       const issues = await panel.evaluate(async el => {
         const camera = el.querySelector('.dr-camera');
@@ -364,7 +394,7 @@ async function play(book) {
         await visit(p,c.at);
         const regionKey = c.at + ':' + (index+1);
         const object = p.locator('.dr-camera .dr-scene-object[data-region="' + regionKey + '"]');
-        const loose = ['sword','pin','tip','scabbard','pawn','portrait','service','lamp','call','shift','stub'].includes(c.id);
+        const loose = ['sword','pin','tip','plum','scabbard','pawn','portrait','service','lamp','call','shift','stub'].includes(c.id);
         if (loose || ['duty','labels'].includes(c.id)) {
           await object.waitFor({timeout:3000});
           await object.evaluate(async el => {
@@ -379,12 +409,20 @@ async function play(book) {
           const mask = await p.locator('.dr-camera .dr-altered').evaluate(el=>el.style.maskImage);
           assert.doesNotMatch(mask,/at 15% 71%/,'lifting the curtain must not draw the blade');
         }
+        if (c.id === 'plum') {
+          // Slot 3 contains only the broken blade. The separate point is kept in the yard.
+          assert.equal(await object.evaluate(el=>el.style.backgroundPosition), '100% 0%');
+          assert.equal(await p.locator('.dr-camera [data-region="privy:3"]').count(),0);
+        }
+        if (c.id === 'letter') await p.locator('.dr-camera .dr-guarantee').waitFor({timeout:3000});
         if (c.id === 'rack') await p.locator('.dr-camera .dr-buckle-diagram').waitFor();
         if (c.id === 'watch') {
           const watch = p.locator('.dr-camera .dr-wristwatch[data-face="dial"]');
           await watch.waitFor({timeout:3000});
-          assert.deepEqual(await watch.locator('path').evaluateAll(paths=>paths.map(el=>el.getAttribute('transform'))),
-            ['rotate(275)','rotate(60)']);
+          assert.equal(await watch.evaluate(el=>getComputedStyle(el).clipPath), 'none');
+          const rotations = dial => dial.locator('.dr-clock-hand').evaluateAll(hands=>hands.map(el=>el.style.transform));
+          assert.deepEqual(await rotations(watch), ['rotate(275deg)','rotate(60deg)']);
+          assert.deepEqual(await rotations(p.locator('.dr-camera .dr-lobby-dial')), ['rotate(280deg)','rotate(120deg)']);
           await snap(p,'watch-dial');
         }
         if (c.observation) {
@@ -426,6 +464,19 @@ async function play(book) {
           assert.equal(await p.locator('.dr-camera .dr-wristwatch').count(),0);
           await snap(p,'watch-bag');
         }
+        if (c.id === 'letter') {
+          assert.equal(await p.locator('.dr-camera .dr-guarantee').count(),0);
+          await p.locator('.dr-item [data-art="letter"]').waitFor({timeout:3000});
+        }
+        if (c.id === 'rack' || c.id === 'duty') {
+          const selector = c.id === 'duty' ? '.dr-roster' : '.dr-buckle-diagram';
+          const texture = node => node.evaluate(el => {
+            const style = getComputedStyle(el);
+            return [style.backgroundImage,style.backgroundSize,style.backgroundPosition];
+          });
+          assert.deepEqual(await texture(p.locator('.dr-item [data-art="' + c.id + '"]')),
+            await texture(p.locator('.dr-camera ' + selector)));
+        }
         if (c.id === 'gem') {
           const sheet = await p.locator('.dr-item [data-art="gem"]').evaluate(el => getComputedStyle(el).backgroundSize);
           assert.equal(sheet,'400% 400%');
@@ -443,7 +494,7 @@ async function play(book) {
         if (['timer','hook','scrap','gem','dispatch','sword','register','photo','letter','plum','watch'].includes(c.id)) {
           await snap(p,c.id);
         }
-        if (['gem','dispatch','register','photo','letter','print','watch','scrap'].includes(c.id)) {
+        if (['gem','dispatch','register','photo','letter','plum','print','watch','scrap'].includes(c.id)) {
           const region = p.locator('.dr-camera .dr-cleared[data-region="' + c.at + ':' + (index+1) + '"]');
           await region.waitFor();
           assert.match(await region.evaluate(el=>getComputedStyle(el).maskImage),/gradient/);

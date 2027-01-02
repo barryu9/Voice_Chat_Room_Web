@@ -41,6 +41,34 @@ const sprite = [
   '   ####  ####   ',
 ];
 
+// Right-facing profile. Mirror the full silhouette for a left turn.
+const profile = [
+  '     ######     ',
+  '   ##hhhhhh##   ',
+  '  #hhhhhhhhhh#  ',
+  ' #hhhhhhHHhhhh# ',
+  ' #hhhhhhhhhhfh# ',
+  ' #hhhhhhhfffff# ',
+  ' #hhhhhhffffff# ',
+  ' #hhhhhfpf##ff# ',
+  ' #hhhhhfff##fff#',
+  ' #hhhhhfff##ff# ',
+  '  #hhhhfffpfff# ',
+  '   #hhhffffff#  ',
+  '    ##dffff##   ',
+  '    #ddccaa#    ',
+  '    #cccccca#   ',
+  '    #dccdcca#   ',
+  '    #dccdcca#   ',
+  '    #dccdcca#   ',
+  '    #dffddda#   ',
+  '    #dddddcd#   ',
+  '     #dd#dd#    ',
+  '     #dd#dd#    ',
+  '     #hh#hhh#   ',
+  '     ########   ',
+];
+
 export function drawFigure(canvas: HTMLCanvasElement, who: string, { face, step }: Figure) {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
@@ -51,12 +79,44 @@ export function drawFigure(canvas: HTMLCanvasElement, who: string, { face, step 
     ctx!.fillRect(x, y, w, height);
   }
   ctx.clearRect(0, 0, 16, 24);
+  if (face === 'left' || face === 'right') {
+    ctx.save();
+    if (face === 'left') { ctx.translate(16,0); ctx.scale(-1,1); }
+    const stride = step === 0 ? 0 : step % 2 ? 1 : -1;
+    profile.forEach((row,y)=>[...row].forEach((k,x)=>{
+      if (k === ' ') return;
+      const leg = y<20 ? 0 : x<8 ? -stride : stride;
+      const shift = y >= 20 ? leg * (y >= 22 ? 2 : 1) : 0;
+      if (k==='H') paint(x,y,1,1,'h');
+      paint(x+shift,y-(leg<0 && y>=22 ? 1 : 0),1,1,k);
+    }));
+    if (['brother','fighter','hostess'].includes(who)) {
+      paint(3,0,6,3,'h'); paint(3,2,6,1,'a');
+      if (who==='brother') { paint(10,11,4,2,'h'); paint(10,13,2,1,'h'); }
+      else { paint(1,7,3,11,'h'); paint(2,2,3,2,'c'); }
+    }
+    if (who==='porter' || who==='tickets') {
+      paint(2,1,12,3,'c'); paint(2,3,12,1,'a');
+      if (who==='tickets') paint(8,4,8,1,'d');
+      else paint(1,4,2,5,'c');
+    }
+    if (who==='projection' || who==='repair') {
+      ctx.fillStyle='#e4e4db';
+      for (const y of [14,16]) ctx.fillRect(5,y,4,1);
+      if (who==='projection') paint(9,13,3,3,'a');
+    }
+    if (who==='singer') { paint(1,8,3,10,'h'); paint(6,9,1,2,'a'); }
+    if (who==='press' || who==='keeper') {
+      paint(7,7,8,1,'#'); paint(10,8,4,3,'#'); paint(11,8,2,2,'a');
+      if (who==='keeper') paint(10,11,4,1,'h');
+    }
+    ctx.restore();
+    return;
+  }
   const reverse = face === 'up';
-  const dx = face === 'left' ? -1 : face === 'right' ? 1 : 0;
   sprite.forEach((row, y) => [...row].forEach((k, x) => {
     if (k === ' ') return;
     if (reverse && y >= 5 && y <= 12 && x > 1 && x < 14) k = 'h';
-    if (!reverse && dx && y >= 8 && y <= 9 && x >= 4 && x <= 11) k = row[x - dx];
     if (y > 13 && y < 19 && reverse && x > 5 && x < 10) k = 'c';
     if (k === 'H') paint(x, y, 1, 1, 'h');
     const foot = y >= 20 && (step % 2 ? x < 8 : x >= 8);
@@ -117,11 +177,11 @@ export function drawFigure(canvas: HTMLCanvasElement, who: string, { face, step 
   }
   if (reverse) return;
   if (who === 'press' || who === 'keeper') {
-    paint(3 + dx, 7, 10, 1, '#');
+    paint(3, 7, 10, 1, '#');
     for (const x of [3, 9]) {
-      paint(x + dx, 8, 4, 3, '#');
-      paint(x + dx + 1, 8, 2, 2, 'a');
+      paint(x, 8, 4, 3, '#');
+      paint(x + 1, 8, 2, 2, 'a');
     }
-    if (who === 'keeper') paint(5 + dx, 11, 6, 2, 'h');
+    if (who === 'keeper') paint(5, 11, 6, 2, 'h');
   }
 }

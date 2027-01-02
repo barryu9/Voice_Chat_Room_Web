@@ -16,7 +16,7 @@ import { powerSpots, roleSpots, sceneSite } from './inspection';
 import type { Spot } from './inspection';
 import { useInspectionView } from './useInspectionView';
 import { eyes, Painting, plate, position, sceneArt } from './Perspective';
-import { Lanterns, Sigil } from './Items';
+import { Lanterns, Sigil, ThreadStudy } from './Items';
 import { clueSound, gesture, investigationSound } from './effects';
 import { Extension } from './Extension';
 import { ActivityFeed } from './Activity';
@@ -314,10 +314,7 @@ export function Illustration({ table, room, title, close: leave }: Omit<Props,'c
         <div className="dr-glass" aria-hidden />
         {game.round === 3 && open && (at === 'loom' || at === 'laundry' || (at === 'wardrobe' && !needs &&
           ['stitches','labels'].every(id => drama.evidence?.some(e => e.id === id)))) &&
-          <div className="dr-thread-study">
-            {at !== 'laundry' && <span>衣样　<b>×</b> 黄一　<strong>━</strong> 白二　<em>╱</em> 青三</span>}
-            {at !== 'loom' && <span>贴腕 → 向外　<strong>━　━</strong>　<b>×</b></span>}
-          </div>}
+          <ThreadStudy at={at} />}
         {game.round === 1 && open && (at === 'gong' || at === 'lamp' || (at === 'palm' && !needs)) &&
           <div className="dr-study"><Lanterns numbered={at === 'gong' || !!drama.evidence?.some(e => e.id === 'bells')} /></div>}
         {!open && hasPrivate && pending &&

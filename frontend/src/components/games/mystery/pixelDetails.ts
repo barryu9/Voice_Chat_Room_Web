@@ -31,29 +31,15 @@ export function details(canvas:HTMLCanvasElement, room:CaseMap) {
     block(x-1,y-2,4,5,tint);
     block(x-4,y+2,3,1,tint);
   }
-  function lantern(x:number, i:number) {
-    const fill = ['#ff9038','#ed5851','#469e9b'][i];
-    block(x-1,-29,2,48,gold);
-    block(x-6,-16,12,32,ink);
-    block(x-9,-12,18,24,ink);
-    if (i===0) {
-      block(x-6,-13,12,26,fill);
-      block(x-8,-10,16,20,fill);
-      oval(x,0,5,5,paper);
-      for (const d of [-9,7]) block(x-1,d,3,3,paper);
-    } else if (i===1) {
-      oval(x,0,11,13,fill);
-      for (let j=0;j<5;j++) oval(x+Math.round(5*Math.cos(j*1.257)),Math.round(5*Math.sin(j*1.257)),2,3,paper);
-      oval(x,0,2,2,wine);
-    } else {
-      block(x-10,-13,20,26,ink);
-      block(x-9,-12,18,24,fill);
-      oval(x,0,6,7,paper);
-      oval(x+3,-2,5,6,fill);
-    }
-    for (const y of [-15,13]) block(x-6,y,12,2,gold);
-    block(x-2,17,5,5,fill);
-    glow(x,0,33,fill);
+  function corridorLamp() {
+    block(-1,-29,2,48,gold);
+    block(-11,-14,22,28,ink);
+    block(-9,-12,18,24,'#358783');
+    oval(0,0,6,7,paper);
+    oval(3,-2,5,6,'#358783');
+    for (const y of [-15,13]) block(-6,y,12,2,gold);
+    block(-2,17,5,5,wine);
+    glow(0,0,33,'#ffae59');
   }
   function archway() {
     block(-33,-65,66,54,'#151824c9');
@@ -177,16 +163,13 @@ export function details(canvas:HTMLCanvasElement, room:CaseMap) {
         glow(0,-5,40,'#ff9b54');
         break;
       case 'seal':
-        for (let i=-12;i<=12;i++) {
-          block(i,i-2,2,6,paper);
-          block(i,-i-2,2,6,paper);
-        }
-        block(-3,-3,7,7,wine);
+        for (let i=-12;i<=12;i++) block(i,-i-2,2,6,paper);
+        for (let i=-10;i<=10;i+=5) block(i,-i,2,2,wine);
         break;
       case 'lamp':
         block(-39,-28,78,5,ink);
         block(-39,-26,78,1,gold);
-        for (const i of [0,1,2]) lantern(24*i-24,i);
+        corridorLamp();
         break;
       case 'books': case 'scroll': case 'map':
         block(-19,-12,39,19,ink);
@@ -205,7 +188,7 @@ export function details(canvas:HTMLCanvasElement, room:CaseMap) {
         block(-23,-20,46,3,gold);
         for (const i of [0,1,2]) {
           const x=-17+i*12;
-          block(x,-17,11,26,[green,wine,'#ca7640'][i]);
+          block(x,-17,11,26,(p.id==='loom' ? [green,'#faf6ed',gold] : [green,wine,'#ca7640'])[i]);
           block(x+1,-15,2,24,'#ffffd740');
           block(x,3,11,2,gold);
         }
@@ -309,7 +292,7 @@ export function details(canvas:HTMLCanvasElement, room:CaseMap) {
     // Clothed figure on the floor. This is scenery, never an obstacle or a search slot.
     c.translate((room.body.x+.5)*unit,(room.body.y+.5)*unit);
     c.scale(unit/24,unit/24);
-    const coat = night ? '#668798' : '#977969';
+    const coat = night ? '#815538' : '#31374a';
     glow(0,0,33,'#efb877');
     oval(0,3,22,7,'#100f1ec7');
     block(-11,-6,14,12,ink);
