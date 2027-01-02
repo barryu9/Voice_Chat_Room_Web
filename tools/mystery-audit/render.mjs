@@ -33,7 +33,7 @@ function inputs(cases) {
     if (m.body) files.add('inspect-'+m.body.at+'.webp');
   }
   for (const f of readdirSync(assets)) {
-    if (/^(?:inn|cinema|inspect|items?)-/.test(f)) files.add(f);
+    if (/^(?:inn|cinema|campus|inspect|items?)-/.test(f)) files.add(f);
   }
   return {files:[...files].sort(),symbols:[...symbols].sort()};
 }

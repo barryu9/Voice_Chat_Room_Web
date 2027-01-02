@@ -12,7 +12,9 @@ import { Explore } from './Explore';
 import { CaseAtlas } from './CaseAtlas';
 import { manual } from './manual';
 import { innManual } from './innManual';
+import { campusManual } from './campusManual';
 import './mystery.css';
+import './campus.css';
 
 type Props = { table: TableController };
 
@@ -32,12 +34,15 @@ function Cast({ table }: Props) {
 function Screening({ table }: Props) {
   const { game } = table;
   const { lines = [], line:index = 0 } = game.me.drama!;
-  const shot = game.phase === 'opening' && index < 2 ? 'night' : 'booth';
+  const shot = game.kind === 'campus'
+    ? game.phase === 'opening' ? ['night','hall','bust','bust','bust','bust','bust','well','night'][index]
+      : ['well','hall','night'][game.round - 1]
+    : game.phase === 'opening' && index < 2 ? 'night' : 'booth';
   const cast = game.schema?.script?.cast ?? [];
   const actors = cast.filter(c => lines.some(([speaker]) => speaker === c.name));
   const current = actors.find(c => c.name === lines[index]?.[0]);
   return <section className="dr-screen" data-shot={shot} data-speaking={!!current}>
-    <div className="dr-stamp"><Film />{game.me.drama?.title ?? (game.kind === 'inn' ? '序幕 · 凉城' : '序幕 · 玉兰影院')}{game.options.stageTalk && ' · 自由开麦'}</div>
+    <div className="dr-stamp"><Film />{game.me.drama?.title ?? (game.kind === 'campus' ? '序幕 · 海城大学' : game.kind === 'inn' ? '序幕 · 凉城' : '序幕 · 玉兰影院')}{game.options.stageTalk && ' · 自由开麦'}</div>
     {current && <div className="dr-actors" aria-hidden>
       {actors.map(c => <span key={c.id} data-speaking={current === c}><Emblem spec={table.spec} skill={c.id} /></span>)}
     </div>}
@@ -95,6 +100,7 @@ function Reading({ table }: Props) {
 
 function Board({ table, center }: BoardProps) {
   const { game } = table;
+  const school = game.kind === 'campus';
   const inn = game.kind === 'inn';
   switch (game.phase) {
     case 'opening':
@@ -113,11 +119,11 @@ function Board({ table, center }: BoardProps) {
     case 'lobby':
     case 'countdown': return <div className="dr-lobby">
       <div className="dr-marquee">
-        <div className="dr-stamp"><Film />{inn ? '凉城 · 1170' : '玉兰影院 · 1998'}</div>
+        <div className="dr-stamp"><Film />{school ? '海城大学 · 2012' : inn ? '凉城 · 1170' : '玉兰影院 · 1998'}</div>
         <h2>{game.schema?.script?.title}</h2>
-        {inn ? <p>一夜封门，五人饮酒。<br />酒醒时，只剩四人说书。</p> :
+        {school ? <p>六个人翻墙进了学校。<br />午夜点名时，谁多了，谁又不见了？</p> : inn ? <p>一夜封门，五人饮酒。<br />酒醒时，只剩四人说书。</p> :
           <p>一卷胶片，少了八十四秒。<br />一个人，没能等到散场。</p>}
-        <small>剧本杀　 /　 {inn ? '4 人　 /　 进阶' : '4–6 人　 /　 新手'}</small>
+        <small>剧本杀　 /　 {school ? '5 人　 /　 中等　 /　 45–60 分钟' : inn ? '4 人　 /　 进阶' : '4–6 人　 /　 新手'}</small>
         <Casting table={table} />
       </div>
       <div className="dr-ticket"><Cast table={table} />{center}</div>
@@ -159,4 +165,9 @@ export const mystery: GameSpec = {
 
 export const inn: GameSpec = {
   ...mystery, columns: 2, icons: { brother: 0, hostess: 1, porter: 2, fighter: 3 }, manual: innManual,
+};
+
+export const campus: GameSpec = {
+  ...mystery, columns: 5, manual: campusManual,
+  icons: { liChuan: 0, wangMian: 1, zhaoYue: 2, linXia: 3, haoNing: 4 },
 };

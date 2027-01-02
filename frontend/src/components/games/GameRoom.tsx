@@ -58,7 +58,7 @@ export default function GameRoom(props: RoomProps) {
     return () => document.removeEventListener('visibilitychange', hide);
   }, [dialog, table.open]);
 
-  return <div className="game-viewport"><main className={'gt gt-' + game.kind + (game.kind === 'inn' ? ' gt-mystery' : '')} data-mobile={mobile} data-dark={spec.dark(game)} data-reading={reading}
+  return <div className="game-viewport"><main className={'gt gt-' + game.kind + (game.schema?.script && game.kind !== 'mystery' ? ' gt-mystery' : '')} data-mobile={mobile} data-dark={spec.dark(game)} data-reading={reading}
     data-phase={game.phase} aria-label={title + '游戏桌'}>
     <div className="gt-scene" aria-hidden />
     <div className="gt-main" data-header={showHeader}>

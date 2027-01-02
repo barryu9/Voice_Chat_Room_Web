@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowLeft, ArrowUpRight, DoorOpen, Image, LockKeyhole, Map, MapPin, X } from 'lucide-react';
 import { useModalDialog } from '../../../hooks/useModalDialog';
@@ -20,9 +20,41 @@ type Navigate = (room?: CaseMap, place?: string) => void;
 const doors = (room:CaseMap) => [room.door,...(room.exits ?? [])];
 const ratio = (map:CaseMap) => map.tiles[0].length + '/' + map.tiles.length;
 
+// The campus exits are offset from the centre of each wall. Use layout
+// dimensions so the same coordinates work when the phone UI is rotated.
+function campusRoute(from:CaseMap, to:CaseMap, size:number[]) {
+  const [width,height]=size;
+  function endpoint(map:CaseMap, destination:string) {
+    const door=doors(map).find(d=>d.to===destination)!;
+    const [x,y]=map.chart;
+    return [x+width*((door.x+.5)/map.tiles[0].length-.5),
+      y+height*((door.y+.5)/map.tiles.length-.5)];
+  }
+  const [x,y]=endpoint(from,to.id), [u,v]=endpoint(to,from.id);
+  return from.chart[1]===to.chart[1]
+    ? `M ${x} ${y} H ${(x+u)/2} V ${v} H ${u}`
+    : `M ${x} ${y} V ${(y+v)/2} H ${u} V ${v}`;
+}
+
 function Overview({ table, navigate, tracking }: Props & { navigate:Navigate }) {
   const { game } = table;
   const maps = game.schema!.script!.maps;
+  const chart=useRef<HTMLDivElement>(null);
+  const [scale,setScale]=useState([0,0]);
+  const campus=game.kind==='campus';
+  useLayoutEffect(()=>{
+    const root=chart.current, mini=root?.querySelector<HTMLButtonElement>('.dr-mini');
+    if (!campus || !root || !mini) return;
+    const measure=()=>{
+      if (root.clientWidth && root.clientHeight)
+        setScale([100*mini.clientWidth/root.clientWidth,100*mini.clientHeight/root.clientHeight]);
+    };
+    measure();
+    const observer=new ResizeObserver(measure);
+    observer.observe(root);
+    observer.observe(mini);
+    return ()=>observer.disconnect();
+  },[campus]);
   const notes = game.me.drama?.atlas ?? [];
   const pointers = game.me.drama?.pointers ?? [];
   const inn = game.kind === 'inn';
@@ -31,10 +63,13 @@ function Overview({ table, navigate, tracking }: Props & { navigate:Navigate }) 
   const edge = (from:string,to:string) => !!route?.rooms.some((id,i,all) => id === from && all[i+1] === to);
   const alive = game.seats.some(s => s.no === game.me.no && s.alive);
   return <>
-    <div className="dr-chart" data-count={maps.length}>
+    <div ref={chart} className="dr-chart" data-count={maps.length}>
       <svg className="dr-routes" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden>
         {maps.flatMap(m => doors(m).filter(d => m.id < d.to).map(d => {
-          const [x1,y1] = m.chart, [x2,y2] = maps.find(next => next.id === d.to)!.chart;
+          const target=maps.find(next => next.id === d.to)!;
+          if (campus) return <path key={m.id+d.to} fill="none" d={campusRoute(m,target,scale)}
+            data-path={edge(m.id,d.to) || edge(d.to,m.id)} vectorEffect="non-scaling-stroke" />;
+          const [x1,y1] = m.chart, [x2,y2] = target.chart;
           return <line key={m.id+d.to} data-path={edge(m.id,d.to) || edge(d.to,m.id)} x1={x1} y1={y1} x2={x2} y2={y2} vectorEffect="non-scaling-stroke" />;
         }))}
       </svg>

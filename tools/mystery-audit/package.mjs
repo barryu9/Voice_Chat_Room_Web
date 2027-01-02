@@ -10,7 +10,7 @@ const staging=join(root,'local-audio-review');
 const hashes=dir=>listFiles(dir).map(file=>digest(readFileSync(join(dir,file)))+'  '+file).join('\n')+'\n';
 
 const kit='mystery-author-kit';
-const writing=['standard.md','template.md','review.md','rules.md','example.md'];
+const writing=['standard.md','template.md','review.md','rules.md','example.md','lessons.md','playtest.md'];
 
 function pack(tmp,folder) {
   const dir=join(tmp,folder);
@@ -45,6 +45,8 @@ export async function publish(write) {
     for(const file of writing) copyFileSync(join(dir,file),join(authors,file));
     writeFileSync(join(authors,'README.md'),[
       '# 剧本杀作者资料 · v1.1',
+      '开新本前可先看[两部剧本的创作复盘](lessons.md)，了解以前哪些地方让玩家猜不下去，哪些美术问题得看整张图才能发现。含局部剧透。',
+      '邀请新玩家试玩时，请单独发[空白试玩单](playtest.md)，把作者和审稿人用的资料留在自己手里。',
       '**可以只交文字。** 进入制作前，写清每项必要素材怎么生成、何时出现、操作后怎么变化，以及怎样算做对了。无需提供图片、录音或程序。',
       '1. 先看[创作规范](standard.md)，了解初稿和可制作稿分别要写到什么程度。\n2. 参考[《末班车》纯文字示例](example.md)，复制[空白模板](template.md)另存为自己的稿子。\n3. 不确定玩家能做什么时查[共用规则](rules.md)。交稿前按[自查表](review.md)走一遍。',
       '规范和自查表用到了两部现有剧本的局部线索。这个包不含完整剧情、角色私密读本、美术原件或对局回放。请保留原始压缩包，重新导出时同名文件会更新。',

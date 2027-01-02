@@ -6,7 +6,7 @@ import { flushSync } from 'react-dom';
 import * as icons from 'lucide-react';
 import '../src/index.css';
 import '../src/components/games/game.css';
-import { inn, mystery } from '../src/components/games/mystery/MysteryBoard';
+import { campus, inn, mystery } from '../src/components/games/mystery/MysteryBoard';
 import { CaseAtlas } from '../src/components/games/mystery/CaseAtlas';
 import { Emblem } from '../src/components/games/shared/Primitives';
 import { drawFigure } from '../src/components/games/mystery/sprites';
@@ -35,7 +35,8 @@ document.head.appendChild(rules);
 
 let table;
 function start(script) {
-  const spec = script.id === 'inn' ? inn : mystery;
+  main.classList.toggle('gt-campus', script.id === 'campus');
+  const spec = script.id === 'campus' ? campus : script.id === 'inn' ? inn : mystery;
   main.classList.toggle('gt-inn', script.id === 'inn');
   table = {spec,voice:{connected:false},game:{kind:script.id,schema:{script},phase:'discuss',
     round:script.acts.length,options:{},seats:[],me:{no:0,ghost:true,drama:{}}}};
@@ -90,7 +91,7 @@ async function render({type,id,round=1,at,room,scenery=[],lines,line,names}) {
       break;
     case 'painting': {
       const art = sceneArt(table,room,at);
-      paint(<div id="shot" style={{position:'relative',width:1600,height:900}}>
+      paint(<div id="shot" style={{position:'relative',width:art === 'campusUpper' || art === 'campusGround' ? 1350 : 1600,height:900}}>
         <Painting table={table} room={room} art={art}/>
       </div>);
       break;

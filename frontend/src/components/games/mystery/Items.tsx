@@ -1,6 +1,9 @@
 import meng from '../assets/inspect-mengBody.webp';
 import song from '../assets/inspect-songBody.webp';
 import relics from '../assets/items-relics.webp';
+import campusItems from '../assets/items-campus.webp';
+import campusNotes from '../assets/items-campus-notes.webp';
+import campusPhone from '../assets/item-campus-phone.webp';
 import inn from '../assets/items-inn.webp';
 import cinema from '../assets/items-cinema.webp';
 import foyer from '../assets/inspect-foyer.webp';
@@ -64,7 +67,22 @@ const observations: Record<string, [string,string]> = {
   mengGrip:[meng,'9% 88%'], mengPouch:[meng,'51% 68%'], mengSeam:[meng,'90% 48%'],
   songStrap:[song,'30% 98%'], songSleeve:[song,'29% 50%'], songLapel:[song,'79% 41%'],
 };
+const campusMain: string[] = ["bodySmile","campusWatch","sinkBlood","guardLog","wellStone","campusMap","bodyBack","beethovenNote","pitDummy","forestTrack","waterBottle","toiletLid","noteTorn","lockerList","bodyPocket","chloroformCloth","hallucinogenDrop","wellPowder","testKit","cottonSwab","powderMatch","marriageContract"];
+const campusPrivate: string[] = ["liChuan-cover","liChuan-task","liChuan-power","liChuan-insight","wangMian-cover","wangMian-task","wangMian-power","wangMian-insight","zhaoYue-cover","zhaoYue-task","zhaoYue-power","zhaoYue-insight","linXia-cover","linXia-task","linXia-power","linXia-insight","haoNing-cover","haoNing-task","haoNing-power","haoNing-insight"];
 export function Sigil({ id }: {id:string}) {
+  if (id === 'wangMian-insight') return <span className="dr-sigil cp-icon" aria-hidden data-art={id} style={{
+    backgroundImage:'url("' + campusPhone + '")', backgroundSize:'contain', backgroundPosition:'center',
+  }} />;
+  const note = campusPrivate.indexOf(id);
+  const indexCampus = note < 0 ? campusMain.indexOf(id) : note;
+  if (indexCampus >= 0) {
+    const cols = note < 0 ? 6 : 5;
+    return <span className="dr-sigil cp-icon" data-art={id} aria-hidden style={{
+      backgroundImage:'url("' + (note < 0 ? campusItems : campusNotes) + '")',
+      backgroundSize:cols * 100 + '% 400%',
+      backgroundPosition:indexCampus % cols * 100 / (cols-1) + '% ' + Math.floor(indexCampus / cols)*100/3 + '%',
+    }} />;
+  }
   if (id === 'watch') return <span className="dr-sigil" aria-hidden data-art={id}><Watch /></span>;
   if (id === 'brother-cover') return <span className="dr-sigil dr-cup-note" aria-hidden data-art={id} />;
   if (detailArt[id]) return <span className={'dr-sigil dr-painted ' + detailArt[id]} aria-hidden data-art={id} />;

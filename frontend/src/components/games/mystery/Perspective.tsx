@@ -12,6 +12,11 @@ export function plate(room: string, open = false) {
 // Each character has a focal length, an accent and a visual way of noticing detail.
 interface Eye { name: string; zoom: number; color: string; path: string; note: string }
 export const eyes: Record<string, Eye> = {
+  "liChuan": {"name":"认人","note":"别听他们瞎编，先核对谁长什么样、平时干啥习惯。","color":"#ffca7a","zoom":1.38,"path":"M6 51Q51 1 94 51Q53 99 6 51M50 33a17 17 0 1 1-1 0"},
+  "wangMian": {"name":"验剂","note":"别凭感觉瞎猜，东西沾了什么成分，拿生物室的法子测一测就明白。","color":"#a1dff2","zoom":1.38,"path":"M35 10H65M42 10V41L14 86H86L58 41V10M31 60H69"},
+  "zhaoYue": {"name":"估重","note":"别光听嘴说，看看石头有多重、拖痕往哪儿走，力气和时间骗不了人。","color":"#99c2ff","zoom":1.38,"path":"M12 32H88M50 16V80M23 82H77M25 32L9 60H41ZM75 32L59 60H91Z"},
+  "linXia": {"name":"辨妆","note":"女孩子身上的小细节最容易骗人，先分清哪点是日常妆，哪点真能认出人。","color":"#ffbbcf","zoom":1.38,"path":"M14 74Q43 47 88 12Q65 53 38 78L14 86Z"},
+  "haoNing": {"name":"查痕","note":"别光听人嘴上怎么吹，顺着泥地上的印子看，脚往哪儿迈骗不了人。","color":"#a0e4bd","zoom":1.38,"path":"M29 15Q57 0 48 43L26 49Q16 26 29 15M28 58L45 55L47 68L32 72ZM61 40Q85 21 86 59L66 65ZM69 73L86 69L88 81L73 87Z"},
   brother: { name:'刃光', zoom:1.24, color:'#ffda92', path:'M7 73Q25 20 92 21Q38 24 7 73M18 80L43 67',
     note:'斜着光看，磕碰的痕迹最瞒不过我。' },
   hostess: { name:'勾稽', zoom:1.34, color:'#ffb999', path:'M12 9H88V91H12ZM78 9V91M12 22H88M12 79H88M18 17L21 20L28 11',
@@ -143,12 +148,67 @@ export function sceneArt(table: TableController, room: string, focus?: string) {
   return body && body.at === focus ? body.at : room;
 }
 
+// Hard edges sit between objects or along panel joints. Coordinates are
+// [left, top, right, bottom] in the same plane as the interaction targets.
+const campusPanels: Record<string,[number, number, number, number]> = {
+  'cpPath:2':[0,0,33.33,50], 'cpWell:1':[66.67,0,100,50], 'cpPit:2':[0,50,33.33,100],
+  'cpGuard:1':[33.33,73,51.25,100], 'cpGuard:3':[51.25,60,66.67,89],
+  'cpLocker:3':[33.33,0,42,49], 'cpLocker:2':[58.5,0,66.67,49],
+  'cpStall:2':[87.5,54,100,100], 'cpTank:2':[87.5,54,100,100],
+  'cpSink:1':[0,0,33.33,50], 'cpKit:3':[89.45,0,100,14.2],
+  'cpDesk:3':[67,13.2,78.63,24.7], 'cpBin:3':[78,26,92,49],
+  'cpBeethoven:2':[0,50,33.33,100], 'cpWindow:2':[33.33,50,66.67,100],
+  'cpStand:3':[66.67,50,100,100],
+};
+// The glass cabinet behind the card is in a different position on the
+// after plate. Reveal just the tilted test card, leaving the code key intact.
+const campusOverlays: Record<string,[number,number][]> = {
+  'cpDesk:3':[[80.67,14.82],[88.77,14.22],[90.24,22.35],[81.93,22.98]],
+};
+
+// Small details from the third plate. The stall and tank share a door,
+// but the foil and the paper have independent discovery and reset states.
+const campusFinds: Record<string,Patch> = {
+  'cpGrass:1':[83,88,10.8,8.5], 'cpGrass:3':[91.2,67.7,8.8,9.6],
+  'cpKit:3':[94.8,9.4,5.1,5.8], 'cpLocker:3':[39.1,38.5,2.6,5.6],
+  'cpStall:2':[91.8,95.5,1.9,2.5], 'cpTank:2':[95.5,63,2.5,3.4],
+};
+
+function CampusPainting({room, table}: {room:string; table:TableController}) {
+  const {game} = table;
+  const places = game.schema?.script?.maps.find(map => map.id === room)?.places;
+  const active = new Set<string>();
+  const details: string[] = [];
+  for (const { at, round, preview, secondary } of game.me.drama!.scenery ?? []) {
+    if (secondary || !places?.some(p => p.id === at)) continue;
+    const key = at + ':' + round;
+    active.add(key);
+    if (campusFinds[key] && (preview || at === 'cpStall' || at === 'cpTank')) {
+      details.push(paint(campusFinds[key],96));
+    }
+  }
+  // The common door is drawn only once, and stays open if either clue remains.
+  if (active.has('cpStall:2')) active.delete('cpTank:2');
+  return <div className="dr-paint" data-act={game.round} aria-hidden>
+    <img src={plate(room)} alt="" draggable={false} />
+    {Object.entries(campusPanels).map(([key,[left,top,right,bottom]]) => active.has(key) &&
+      <img key={key} src={plate(room,true)} alt="" draggable={false} data-panel={key}
+        style={{clipPath:`inset(${top}% ${100-right}% ${100-bottom}% ${left}%)`}} />)}
+    {Object.entries(campusOverlays).map(([key,points]) => active.has(key) &&
+      <img key={key} src={plate(room,true)} alt="" draggable={false}
+        style={{clipPath:'polygon('+points.map(([x,y])=>x+'% '+y+'%').join(',')+')'}} />)}
+    {details.length > 0 && <img className="dr-altered" alt="" draggable={false}
+      src={images['../assets/inspect-'+room+'-search.webp']} style={{maskImage:details.join(',')}} />}
+  </div>;
+}
+
 export function Painting({ room, table, art }: { room: string; table: TableController; art: string }) {
   const game = table.game;
   const drama = game.me.drama!;
   if (art !== room) return <div className="dr-paint" data-act={game.round} data-study={art} aria-hidden>
     <img src={plate(art)} alt="" draggable={false} />
   </div>;
+  if (room.startsWith('campus')) return <CampusPainting room={room} table={table} />;
   const light = lights[room];
   const changes = new Set<string>();
   const empty = new Set<string>();

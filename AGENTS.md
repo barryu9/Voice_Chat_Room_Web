@@ -1,5 +1,13 @@
 # Project: voice-chat-room
 
+## 新增、改编或审查剧本杀
+
+- 开工先读[两部剧本的创作复盘](tools/mystery-audit/lessons.md)、[创作规范](tools/mystery-audit/standard.md)和[共用规则](tools/mystery-audit/rules.md)。按[交稿自查表](tools/mystery-audit/review.md)记录实际覆盖和未测项。新案件沿用房间、流程和语音引擎，案件资料与美术独立。
+- 保留已润好的大白话。先对时间、路线、动机、物件去向和每个人当时能知道的事。公开文案按零调查视角审读。分别验证最少人数、藏起唯一证据、专长角色出局和零任务时能否推进，以及玩家只凭当时可见信息能否解谜、推理和反驳。
+- 分开核对全桌发现、现场状态、个人确认、持有使用权和知情范围。新机关先让不知答案的人试。自动回放只证明已覆盖的流程，不能据此宣称玩家能解或胜率平衡。
+- 每幕每场先看游戏实际合成的整图，再看近景、背包、多人同图和手机操作。核对尺度、落点、光影、遮挡、相邻物件不同操作顺序及取空和复原状态。别只抽看几张素材或检查坐标。作者可以只交文字，须写清素材怎么生成和验收。
+- 运行 `node --test tests/mystery-audit.test.mjs` 检查收录和藏证回放，再用 `npm run export:mystery` 导出。审稿人另存生成的 `mystery-audit/scene-review.md` 逐幕核实，盲测玩家只收[空白试玩单](tools/mystery-audit/playtest.md)，不要把含答案的审计包发给玩家。
+
 ## Stack
 - **Frontend**: React 18 + TypeScript + Vite + TailwindCSS + Zustand + mediasoup-client + Socket.io-client
 - **Backend**: Node.js + Express + Socket.io + Mediasoup 3.x + Mongoose (+ mongodb-memory-server for dev)

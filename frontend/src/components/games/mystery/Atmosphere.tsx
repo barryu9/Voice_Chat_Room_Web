@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Music, Music2 } from 'lucide-react';
 import { useMediaStore } from '../../../stores/mediaStore';
 import type { GameView } from '../../../types/game';
+import { clueSound } from './effects';
 import { Tool } from '../shared/Primitives';
 
 const key = 'vc_mystery_music';
@@ -13,6 +14,13 @@ export function Atmosphere({ game }: { game: GameView }) {
   const silent = useMediaStore(s => s.isAllMuted);
   const ref = useRef<HTMLAudioElement>(null);
   const muted = !enabled || silent || ['discuss','end','lobby','countdown'].includes(game.phase);
+  const gate = game.kind === 'campus' && (game.phase === 'gather' ||
+    (game.phase === 'opening' && game.me.drama?.line === 2));
+  const played = useRef(false);
+  useEffect(() => {
+    if (gate && !played.current && !muted) clueSound('campus-gate');
+    played.current = gate;
+  },[gate,muted]);
   const low = game.phase === 'explore' || !!game.speaker;
   useEffect(() => {
     const track = ref.current!;
@@ -35,7 +43,7 @@ export function Atmosphere({ game }: { game: GameView }) {
     };
   }, [muted, low]);
   return <>
-    <audio ref={ref} loop preload="none" src={'/sounds/mystery-' + (game.kind === 'inn' ? 'inn' : 'rain') + '.mp3'} />
+    <audio ref={ref} loop preload="none" src={'/sounds/mystery-' + (game.kind === 'mystery' ? 'rain' : game.kind) + '.mp3'} />
     <Tool title={enabled ? '关闭背景音乐' : '开启背景音乐'} active={enabled} onClick={() => {
       try { localStorage.setItem(key, enabled ? 'off' : 'on'); } catch { /* session only */ }
       set(!enabled);

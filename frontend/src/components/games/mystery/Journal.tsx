@@ -31,7 +31,7 @@ export function CaseRules({ table }: Props) {
     }
   }
   return <DialogBox title="本桌房规" close={close} variant="dr-rules">
-    <h3><Film />{schema.script.title} · {game.kind === 'inn' ? '进阶本' : '新手本'}</h3>
+    <h3><Film />{schema.script.title} · {game.kind === 'campus' ? '中等难度' : game.kind === 'inn' ? '进阶本' : '新手本'}</h3>
     <fieldset disabled={!editable || busy}>
       <label>游戏人数<select aria-label="游戏人数" value={value.size}
         onChange={e => change({ ...value, size: Number(e.target.value) })}>
@@ -51,7 +51,7 @@ export function CaseRules({ table }: Props) {
       <p>演出包括开幕、每幕剧情和集合过场。开启后，存活玩家可自由交谈，台词仍由朗读者推进。幽灵和出局者仅旁听。</p>
       <label>隐藏调查完成标记<input type="checkbox" checked={!!value.hideChecked}
         onChange={e => change({...value,hideChecked:e.target.checked})} /></label>
-      {game.kind === 'inn' && <label>答错三次可查看解法<input type="checkbox" checked={value.puzzleHelp !== false}
+      {game.kind !== 'mystery' && <label>答错三次可查看解法<input type="checkbox" checked={value.puzzleHelp !== false}
         onChange={e => change({...value,puzzleHelp:e.target.checked})} /></label>}
       {schema.script.votes.length ? <label>第 {schema.script.votes.join('、')} 幕后可投票<input type="checkbox" checked={!!value.interim}
         onChange={e => change({ ...value, interim: e.target.checked })} /></label> : <p>本剧本只在最后一幕投票。</p>}

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { anchor, link } from './book.mjs';
+import { anchor, link, table } from './book.mjs';
 import { portraits, scenes, props, emblems, design } from './descriptions.mjs';
 import { personalIcons, personalChanges } from './personal.mjs';
 
@@ -26,6 +26,7 @@ export function sceneSequence(map,room,frames) {
   return views;
 }
 const originalNames = {
+  'campus-cast':'海城大学五人立绘','campus-stage':'校园四幕场景','items-campus':'校园证物','items-campus-notes':'校园个人行动','item-campus-phone':'王勉的手机记录',
   'inn-night':'客栈夜景','cinema-night':'影院外景','cinema-booth':'放映间',
   'inn-cast':'客栈人物立绘','cinema-cast':'影院人物立绘','items-cinema':'影院道具、人物记录及三廊灯样',
   'items-inn':'客栈道具','items-relics':'证物与个人记录','items-casework':'补充证物与专长记录',
@@ -46,7 +47,7 @@ function catalog(cases,ui,art) {
     const {id,title,cast,maps}=b;
     const a=art.books[id];
     const ref=key=>id+'.md#'+id+'-'+key;
-    const short=id==='inn'?'inn':'cinema';
+    const short=id==='mystery'?'cinema':id;
     const role=who=>cast.find(p=>p.id===who);
     const people=group(id+'-roles',title+' · 人物',design[id].look+' 行走图从左到右是下、左、上、右，从上到下是站立和两种迈步姿势。');
     people(id+'-cast','立绘原图','检查发型、衣色和同一排人物的裁切边界。',[picture('整张图集',raw(short+'-cast'))],ref('roles'));
@@ -68,6 +69,10 @@ function catalog(cases,ui,art) {
       originals[name+'-open']=m.title+'变化图';
       const images=[picture('像素底图',r.map,'floor'),picture('调查点编号',r.plan),picture('初始全景',r.initial),
         picture('绘制底图',raw(name)),picture('变化图层',raw(name+'-open'))];
+      if (id==='campus') {
+        originals[name+'-search']=m.title+'搜查时的局部素材';
+        images.push(picture('搜查状态',raw(name+'-search')));
+      }
       if (m.body) {
         const body='inspect-'+m.body.at;
         originals[body]=m.body.name+'的遗体近景';
@@ -79,7 +84,7 @@ function catalog(cases,ui,art) {
 
     const stage=group(id+'-stage',title+' · 演出','逐句检查字幕、出场角色、说话人的亮度和背景。按不同人数分开展示有台词变化的幕。采用字幕演出，不包含玩家的麦克风操作。');
     stage(id+'-backdrop','演出背景',design[id].wide+' '+design[id].close,
-      [picture('夜景',raw(short+'-night')),...(id==='inn'?[]:[picture('放映间',raw('cinema-booth'))])],ref('config'));
+      id==='campus' ? [picture('校园、校长像、枯井、走廊',raw('campus-stage'))] : [picture('夜景',raw(short+'-night')),...(id==='inn'?[]:[picture('放映间',raw('cinema-booth'))])],ref('config'));
     for(const [i,row] of a.stages.entries()) {
       const key=row.round?'act-'+row.round:'opening';
       const caption=row.round?'第 '+row.round+' 幕 · '+b.acts[row.round-1].title:'序幕';
@@ -120,7 +125,7 @@ function catalog(cases,ui,art) {
       const first=f.entry==='button'?'独立按钮对应部位':f.entry==='open'?'直接查看':'进入现场';
       const imageSource='art/originals/'+f.texture.source;
       assert.ok(art.originals.some(o=>o.path===imageSource),imageSource);
-      (act?personal:primary)(id+'-'+jump,itemTitle,where+'　'+change+'　背包中显示'+icon+'。',[
+      (act?personal:primary)(id+'-'+jump,itemTitle,where+'　'+change+'　背包中显示'+(icon.endsWith('。')?icon:icon+'。'),[
         picture(first,f.before,'view',f.start),picture('展开或直查',f.preview,'view',f.target),
         picture('完成后',f.after,'view'),picture('背包图标',f.icon,'item'),
       ],ref(jump),replay.records[key]);
@@ -152,13 +157,40 @@ function figure({label,path,kind,spot},sizes) {
   return '<a class="picture '+kind+'" href="'+escape(path)+'" target="_blank" rel="noopener"><span><img loading="lazy" width="'+width+'" height="'+height+'" src="'+escape(path)+'" alt="'+escape(label)+'">'+box+'</span><b>'+escape(label)+'</b></a>';
 }
 
+// Keep review notes separate from the generated results. An exported
+// screenshot is a reference for the reviewer, never a completed inspection.
+export function sceneReview(cases,art) {
+  const out=['# 逐幕看图与试玩记录',
+    '> 仅供审稿人使用，含剧情线索。请先另存一份再填写，重新导出会覆盖模板。给新玩家只发单独的[空白试玩单](playtest.md)。',
+    '填写日期、版本、人数、角色、设备和浏览器。每项从“未测”改为“通过”“待修改”或“不适用”，留下截图或复现步骤。模拟触控和手机实测分开记。自动回放见[核验报告](checks.md)。',
+    '1. 先看整幅合成图，从初始画面切到对应幕末。再看各调查点的前后状态与背包图。核对物件大小、光影、支撑、文字和旁边的遮挡。',
+    '2. 回到游戏，挑相邻两件东西分别操作、换顺序操作，再试取空、复原和旁人复查。画册只走了一种顺序，个人行动按首幕回放，其他顺序和后续幕次需要进游戏另试。',
+    '3. 带着游戏界面试鼠标缩放、拖动和点选，再用手机横屏和竖握试一遍。问旁人看到哪种动作，核对秘密是否仍由本人掌握。'];
+  for (const {book:b} of cases) {
+    const rooms=art.books[b.id].rooms;
+    const picture=(text,key)=>link(text,'art.html#'+b.id+'-'+key);
+    out.push('## '+b.title+' · '+b.edition,
+      table(['幕次','全景回放','本幕末图','主调查与背包对照','整图和相邻物件','桌面','模拟触控','真机','记录'],
+        b.acts.flatMap((act,i)=>b.maps.map(m=>{
+          const clues=act.clues.filter(c=>m.places.some(p=>p.id===c.at));
+          return [link('第 '+(i+1)+' 幕',b.id+'.md#'+b.id+'-act-'+(i+1)),picture(m.title,'scene-'+m.id),
+            link('看整图',rooms[m.id].rounds[i]),clues.map(c=>picture(c.title,'clue-'+c.id)).join('　')||'无主调查',
+            '未测','未测','未测','未测',''];
+        }))),
+      table(['角色','个人任务与专长画面','缺条件提示与私人奖励','旁人视角','记录'],
+        b.cast.map(p=>[picture(p.name,'role-'+p.id),
+          [...p.tasks,...p.powers].map(a=>picture(a.label||a.name,'action-'+p.id+'-'+a.id)).join('　'),'未测','未测',''])));
+  }
+  return out.join('\n\n')+'\n';
+}
+
 export function gallery(cases,ui,art,css) {
   const groups=catalog(cases,ui,art);
   const md=['# 剧本杀美术核对目录','> **全剧透，仅供审计。** 解压整个资料包后打开[离线画册](art.html)。保留相对路径即可离线看图。',guidance,
-    '也可查阅[素材清单](art.json)、[自查表](review.md)和[完整文字稿](full.md)。',groups.map(g=>link(g.title,'#'+g.id)).join('　·　')];
+    '也可查阅[逐幕看图与试玩记录](scene-review.md)、[素材清单](art.json)、[自查表](review.md)和[完整文字稿](full.md)。',groups.map(g=>link(g.title,'#'+g.id)).join('　·　')];
   const html=['<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>剧本杀 · 美术审计</title><style>'+css+'</style></head><body id="top">',
     '<aside><strong>剧本杀　/　美术审计</strong><nav>'+groups.map(g=>tag('#'+g.id,g.title)).join('')+'</nav>',
-    tag('art.md','文字索引')+tag('review.md','审计表')+tag('art.json','素材清单')+'</aside>',
+    tag('art.md','文字索引')+tag('scene-review.md','逐幕记录')+tag('review.md','审计表')+tag('art.json','素材清单')+'</aside>',
     '<main><header><small>内部审阅　 /　 包含完整剧透</small><h1>从现场到证物</h1><p>'+guidance+'</p><p>点击图片打开大图。用 Ctrl + F 搜索角色、地点、物品或编号。正文链接指向包内 Markdown 文件。</p></header>',
     '<div class="toolbar"><label><input id="areas" type="checkbox">显示调查区域</label>'+tag('#top','回到目录')+'</div>'];
   for (const g of groups) {
@@ -185,5 +217,5 @@ export function gallery(cases,ui,art,css) {
     html.push('</section>');
   }
   html.push('</main></body></html>');
-  return {'art.md':md.join('\n\n')+'\n','art.html':html.join('\n')+'\n','art.json':JSON.stringify(art,null,2)+'\n'};
+  return {'scene-review.md':sceneReview(cases,art),'art.md':md.join('\n\n')+'\n','art.html':html.join('\n')+'\n','art.json':JSON.stringify(art,null,2)+'\n'};
 }

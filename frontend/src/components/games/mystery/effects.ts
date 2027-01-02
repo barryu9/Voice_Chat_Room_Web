@@ -5,8 +5,15 @@ import { useMediaStore } from '../../../stores/mediaStore';
 import { useSoundStore } from '../../../stores/soundStore';
 
 const clips = new Map<string, HTMLAudioElement>();
-type Cue = 'inspect' | 'discover' | 'boards' | 'rope' | 'gong' | 'tape' | 'receiver' | 'cone';
+type Cue = 'campus-paper' | 'campus-leaves' | 'campus-latch' | 'campus-glass' | 'campus-gate'
+  | 'inspect' | 'discover' | 'boards' | 'rope' | 'gong' | 'tape' | 'receiver' | 'cone';
 export function investigationSound(at:string, round:number, kind:string, role:string): Cue {
+  if (at.startsWith('cp')) {
+    if (['cpDesk','cpKit','cpWindow'].includes(at)) return 'campus-glass';
+    if (['cpLocker','cpStall','cpDrawer','cpSink','cpTank'].includes(at)) return 'campus-latch';
+    if (['cpGrass','cpPit','cpPath','cpTree','cpWell'].includes(at)) return 'campus-leaves';
+    return 'campus-paper';
+  }
   if (kind==='power') {
     if (at==='rail') return 'boards';
     if (at==='well') return 'rope';

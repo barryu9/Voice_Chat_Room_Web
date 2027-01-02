@@ -1,7 +1,7 @@
 // Server projections only. Never put the private deck, raw tickets or other
 // players' decisions in these types or in the UI's shared game state.
 import type { CaseView, ScriptInfo, Motion } from './mystery';
-export type GameKind = 'moon' | 'harbor' | 'mystery' | 'inn';
+export type GameKind = 'moon' | 'harbor' | 'mystery' | 'inn' | 'campus';
 
 export interface TableSummary {
   watchLimit?: number;

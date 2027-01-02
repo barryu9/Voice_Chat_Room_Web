@@ -38,6 +38,19 @@ function createMystery(book) {
   const site = key => places.find(p => p.id === key);
   const clues = acts.flatMap(a => a.clues);
   const clue = key => clues.find(c => c.id === key);
+  // A missed, non-exclusive fact can be re-read at an authored site.
+  // These are personal notes, never a new discovery for this act's vote.
+  const investigations = acts.map((a,index)=>{
+    const byPlace = new Map(a.clues.map(c=>[c.at,c]));
+    for (const ref of a.rechecks || []) {
+      const original = clue(ref.id);
+      const source = acts.findIndex(previous=>previous.clues.includes(original));
+      check(source >= 0 && source < index && site(ref.at) && !byPlace.has(ref.at) &&
+        !original.unique && !original.item && !original.puzzle && !original.needs, '只能回查前幕无前置的公开现场');
+      byPlace.set(ref.at,{...original,at:ref.at,observation:true,sourceRound:source+1});
+    }
+    return byPlace;
+  });
   const inputs = c => [].concat(c?.needs || []);
   const toolFor = c => inputs(c).find(key => clue(key).item);
   const toolsFor = c => [toolFor(c), ...(c?.alternatives || [])].filter(Boolean);
@@ -106,16 +119,18 @@ function createMystery(book) {
       }
       check(!c.unique || !c.readOpen, '唯一物件不能留在现场供人直读');
       if (c.forRole) check(c.item && cast.slice(0,min).some(p => p.id === c.forRole));
-      if (c.item) check(c.unique && a.clues.some(t => toolsFor(t).includes(c.id)), '工具必须有本幕用途');
+      if (c.sharedSupply) check(c.item && !c.unique && !c.forRole && !c.spentText && !c.needs, '公用耗材须允许每人独立领取');
+      if (c.item) check((c.unique || c.sharedSupply) && a.clues.some(t => toolsFor(t).includes(c.id)), '工具必须有本幕用途');
       for (const needed of inputs(c)) {
-        check(a.clues.slice(0, a.clues.indexOf(c)).some(x => x.id === needed), '证物依赖顺序错误');
+        check(a.clues.slice(0, a.clues.indexOf(c)).some(x => x.id === needed) ||
+          a.rechecks?.some(ref=>ref.id===needed), '证物依赖顺序错误');
         check(c.thoughts?.[needed], '缺少角色内心提示');
         check((c.unique && !c.puzzle) || !clue(needed).unique, '固定痕迹和机关不得依赖独占原件');
       }
       check(inputs(c).filter(key => clue(key).item).length <= 1, '替代工具应与普通前置线索分开');
       if (c.alternatives) {
         const tools = toolsFor(c);
-        check(toolFor(c) && !c.consumes && !c.puzzle && new Set(tools).size === tools.length &&
+        check(toolFor(c) && !c.consumes && (!c.puzzle || clue(toolFor(c)).sharedSupply) && new Set(tools).size === tools.length &&
           tools.every(key => a.clues.slice(0,a.clues.indexOf(c)).some(t => t.id === key && t.item && !t.spentText)),
         '备用工具应能独立取得且不可消耗');
       }
@@ -135,7 +150,7 @@ function createMystery(book) {
     return { size, edition, hideChecked:!!input.hideChecked, puzzleHelp:input.puzzleHelp ?? true,
       stageTalk:!!input.stageTalk, readTalk:!!input.readTalk, interim: !!votes.length && input.interim, clocks: timers, roles: cast.slice(0, size).map(occupations) };
   }
-  const defaults = size => configure({ size, edition, interim: true,
+  const defaults = size => configure({ size, edition, interim: book.defaultInterim ?? true,
     clocks: Object.fromEntries(clocks.map(c => [c.key, c.seconds])) }, max);
   function schema(cap) {
     return { skills: [], clocks, presets: Array.from({ length: cap - min + 1 }, (_, i) => defaults(min + i)),
@@ -345,7 +360,8 @@ function createMystery(book) {
     const input = clue(key).item && toolsFor(next).map(clue).find(t => t.forRole && bag.owned(g,seat,t.id));
     if (input) {
       const specialist = cast.find(p => p.id === input.forRole);
-      return roleOf(seat).voice + lead + '这东西在我手里也使不好。得找' + specialist.name + '当面接过去试试。';
+      const backup = clue(key).sharedSupply ? next.thoughts[key] : '';
+      return roleOf(seat).voice + lead + '这东西在我手里也使不好。得找' + specialist.name + '当面接过去试试。' + backup;
     }
     if (!next.alternatives && clue(key).unique && seat.emptySites?.includes(clue(key).at)) {
       return roleOf(seat).voice + lead + '刚才那处已经空了。问问同伴有没有人收着，或许能一起查。';
@@ -359,14 +375,15 @@ function createMystery(book) {
     const profile = roleOf(seat);
     const personal = profile.tasks.find(t => t.at === place.id);
     const power = profile.powers.find(p => p.at === place.id);
-    const current = act(g).clues.find(c => c.at === place.id);
+    const current = investigations[g.round-1].get(place.id);
     if (cmd.action === 'inspect') {
       if (!seat.detail) {
         const spent = !!(current?.unique && found(g,current.id) && !bag.owned(g,seat,current.id));
         const quiet = !current && !personal && !power;
         const recalled = !current && seat.notes?.some(n => n.at === place.id);
         // Knowing the contents of a closed object does not open it again.
-        const resume = current?.puzzle && seat.challenge === current.id && !exposed(g,current);
+        const resume = current?.puzzle && seat.challenge === current.id && !exposed(g,current) &&
+          (!toolFor(current) || usableTools(g,seat,current).includes(seat.challengeTool));
         if (!resume) delete seat.challenge;
         const open = !!(quiet || recalled || resume || exposed(g,current) || (current?.observation && checked(seat,current)));
         seat.detail = { at:place.id, step:here.step, open, spent, quiet, panorama:cmd.at !== undefined };
@@ -398,7 +415,8 @@ function createMystery(book) {
     check(!hint, hint);
     const locked = current.puzzle && !exposed(g,current);
     const tool = !exposed(g,current) && toolFor(current);
-    check(tool ? usableTools(g,seat,current).includes(cmd.tool) : cmd.tool === undefined, '工具已变化，请重新查看近景');
+    const selected = cmd.action === 'solve' ? seat.challengeTool : cmd.tool;
+    check(tool ? usableTools(g,seat,current).includes(selected) : selected === undefined, '工具已变化，请重新查看近景');
     if (cmd.action === 'solve') {
       check(locked && seat.challenge === current.id && cmd.clue === current.id, '机关已变化，请重新调查');
       check(!seat.retryAt || seat.retryAt <= now, '请稍候再试');
@@ -412,12 +430,13 @@ function createMystery(book) {
       if (seat.lastLock !== current.id) { seat.mistakes = 0; seat.retryAt = 0; }
       seat.lastLock = current.id;
       seat.challenge = current.id;
+      seat.challengeTool = cmd.tool;
       return;
     }
     // A solved lock invalidates every suspended attempt, even if this
     // investigator closes the lock again before the next visit.
     if (locked) for (const s of g.seats) {
-      if (s.challenge === current.id) delete s.challenge;
+      if (s.challenge === current.id) { delete s.challenge; delete s.challengeTool; }
       if (s.lastLock !== current.id) continue;
       delete s.lastLock;
       delete s.retryAt;
@@ -555,6 +574,12 @@ function createMystery(book) {
         if (visited) done++;
         if (!seat.ghost && g.phase === 'explore') (visited ? confirmed : locations).push(c.at);
       }
+      // Optional catch-up locations are visible on the map. They are not
+      // new chapter discoveries and do not gate this chapter's panorama.
+      if (!seat.ghost && g.phase === 'explore') for (const ref of act(g).rechecks || []) {
+        if (site(ref.at).map === m.id)
+          (checked(seat,ref) ? confirmed : locations).push(ref.at);
+      }
       if (done === points.length) panoramas.push(m.id);
       if (!seat.ghost && !g.options.hideChecked) counts[m.id] = { done, total:points.length };
     }
@@ -562,7 +587,7 @@ function createMystery(book) {
   }
   // One projection for close-ups, spectators, discussion and the epilogue.
   // Nothing here identifies a finder, the contents or an entered answer.
-  function scenery(g,visible) {
+  function scenery(g,visible,viewer) {
     if (!visible) return;
     const changes = [];
     const shown = at => visible.includes(site(at).map);
@@ -571,10 +596,10 @@ function createMystery(book) {
       if (exposed(g,c)) {
         const entry = g.data.evidence.find(e => e.id === c.id);
         if (entry) changes.push({ at:c.at, round:entry.round });
-      } else if (g.phase === 'explore' && act(g).clues.includes(c) &&
+      } else if (g.phase === 'explore' && investigations[g.round-1].get(c.at)?.id === c.id &&
         (c.previewOpen ?? (!c.puzzle && !c.irreversible)) &&
-        g.seats.some(s => s.detail?.at === c.at && s.detail.open && (c.previewBeforeTools || !missing(g,s,c)))) {
-        changes.push({ at:c.at, round:g.round, preview:true });
+        (c.privatePreview ? [viewer] : g.seats).some(s => s.detail?.at === c.at && s.detail.open && (c.previewBeforeTools || !missing(g,s,c)))) {
+        changes.push({ at:c.at, round:investigations[g.round-1].get(c.at).sourceRound ?? g.round, preview:true });
       }
     }
     for (const s of g.seats) {
@@ -598,10 +623,11 @@ function createMystery(book) {
     const chapter = act(g);
     const profile = seat.ghost ? null : roleOf(seat);
     const detail = g.phase === 'explore' && seat.detail;
-    const current = detail && chapter.clues.find(c => c.at === detail.at);
+    const current = detail && investigations[g.round-1].get(detail.at);
     const action = interaction(g,seat,current);
     const focused = action ? current : undefined;
-    const puzzle = focused?.puzzle && !exposed(g,focused) && seat.challenge === focused.id ? focused : undefined;
+    const puzzle = focused?.puzzle && !exposed(g,focused) && seat.challenge === focused.id &&
+      (!toolFor(focused) || usableTools(g,seat,focused).includes(seat.challengeTool)) ? focused : undefined;
     const hint = detail?.open ? missing(g,seat,focused) : undefined;
     function lead(action) {
       const spot = site(action.at);
@@ -638,7 +664,7 @@ function createMystery(book) {
           exposed:!!(action === 'take' && opened(g,focused)), lock:!!focused?.puzzle && !exposed(g,focused) && !hint } : undefined,
         challenge: puzzle && !hint ? { id: puzzle.id, at: puzzle.at, question: puzzle.puzzle.question,
           digits: puzzle.puzzle.answer.length, mistakes: seat.mistakes,
-          materials: [].concat(puzzle.needs || []),
+          materials: inputs(puzzle).map(key=>key===toolFor(puzzle)?seat.challengeTool:key),
           hint: seat.mistakes >= 2 ? puzzle.puzzle.hint : undefined,
           solution: seat.mistakes >= 3 && g.options.puzzleHelp ?
             { answer:puzzle.puzzle.answer, steps:puzzle.puzzle.explain } : undefined } : undefined,
@@ -650,7 +676,7 @@ function createMystery(book) {
         atlas, ...fieldwork,
         pointers:g.phase === 'discuss' ? living(g).filter(s => site(s.mapPoint))
           .map(s => ({ no:s.no, at:s.mapPoint })) : undefined,
-        activities:activity.activities(g,seat), scenery:scenery(g,visible), ...inventory, reports:g.data.reports,
+        activities:activity.activities(g,seat), scenery:scenery(g,visible,seat), ...inventory, reports:g.data.reports,
         collected:inventory.evidence.filter(e => e.key && e.round === g.round).length,
         call: canCall(g, seat), resolution: g.result ? g.data.resolution : undefined,
       },

@@ -60,6 +60,7 @@ export function chapterFile({book:b,pack,replay,relations,readings},ui) {
   const manual=ui.manuals[id];
   const {clocks}=pack.schema(b.max);
   const cinema=id==='mystery';
+  const columns=id==='campus'?5:cinema?3:2;
   const entry = (name,body)=>{add('#### '+name,body);};
   function record(key) {
     const frame=replay.frames[key];
@@ -72,7 +73,7 @@ export function chapterFile({book:b,pack,replay,relations,readings},ui) {
     const patch=personalChanges[key] && ui.detailMasks[frame.at];
     const cleared=ui.clearedTiles[frame.at]?.[1];
     const area=!patch?'':cleared?'预览范围 '+xy(patch)+'，空位范围 '+xy(cleared)+'。':'局部范围 '+xy(patch)+'。';
-    add(pair('背包图标',icon+'。'),pair('画面变化',change+area),
+    add(pair('背包图标',icon.endsWith('。')?icon:icon+'。'),pair('画面变化',change+area),
       pair('实走示例',chapter(frame.round)+' · '+role(frame.role)+' · '+pos(frame.at)+'　'+
       (states.every(s=>s===states[0])?'三步均为'+states[0]:states.join(' → '))));
   }
@@ -82,7 +83,8 @@ export function chapterFile({book:b,pack,replay,relations,readings},ui) {
       const sec=Math.max(7,Math.ceil(text.length/5));
       const night=rows===b.opening && i<2;
       return [i+1,p?role(p.id):name,text,p?'本人 25 秒，代播 '+sec+' 秒':sec+' 秒',
-        night?'夜景':cinema?'放映间':'夜景局部'];
+        id==='campus' ? (rows===b.opening ? ['校园','走廊','校长像','校长像','校长像','校长像','校长像','枯井','校园'][i] :
+          ['枯井','走廊','校园'][acts.findIndex(a=>a.scene===rows)]) : night?'夜景':cinema?'放映间':'夜景局部'];
     })));
   }
 
@@ -91,7 +93,7 @@ export function chapterFile({book:b,pack,replay,relations,readings},ui) {
     acts.length+' 幕 · '+maps.length+' 地图 · '+places.length+' 调查格 · '+clues.length+' 条分幕记录 · '+actions.length+' 项个人行动',
     ['开局','故事','角色','地图','序幕',...acts.map((_,i)=>'第 '+(i+1)+' 幕'),'真相与结局','图鉴与词条'].map((title,i)=>
       jump(title,['config','story','roles','maps','opening',...chapters.map(a=>'act-'+a.n),'truth','manual'][i])).join('　·　'),
-    '主调查只能在条目指定的幕中进行。个人行动从首幕起就可做。实走示例记录满员局中调查格的三次现场状态，依次为进入近景、展开后、行动成功后。原状指这个调查点没有额外变化。开过其他物件的场景可能仍有旧痕。参阅[全局流程与判定](#rules)。');
+    '除特别标出的补查外，主调查只能在条目指定的幕中进行。个人行动从首幕起就可做。实走示例记录满员局中调查格的三次现场状态，依次为进入近景、展开后、行动成功后。原状指这个调查点没有额外变化。开过其他物件的场景可能仍有旧痕。参阅[全局流程与判定](#rules)。');
 
   head(3,'开局、人数与房规','config');
   add(table(['玩家席','可用角色','默认幕间表决'],pack.schema(b.max).presets.map(opt=>[
@@ -117,7 +119,7 @@ export function chapterFile({book:b,pack,replay,relations,readings},ui) {
       pair('视角',eye.name+' · 取景倍率 '+eye.zoom+' · '+eye.note),
       pair('视角标记',emblems[p.id]+'，强调色 '+mono(eye.color)+'。'),
       pair('提示语气',p.voice),pair('个人反思',p.reflection),
-      pair('角色编号',mono(p.id)+' · 立绘第 '+(Math.floor(i/(cinema?3:2))+1)+' 行第 '+(i%(cinema?3:2)+1)+' 列'),
+      pair('角色编号',mono(p.id)+' · 立绘第 '+(Math.floor(i/columns)+1)+' 行第 '+(i%columns+1)+' 列'),
       '##### 个人剧本');
     p.story.split('\n').forEach((line,k)=>{if(p.headings?.[k]) add('**'+p.headings[k]+'**'); if(line) add(line);});
     add(pair('我的秘密',p.secret),pair('我想问的事',p.question),
@@ -163,7 +165,7 @@ export function chapterFile({book:b,pack,replay,relations,readings},ui) {
       '　'+scenes[m.body.at]));
     add('**位置示意**','```text\n'+grid(m)+'\n```','**原始网格**','```text\n'+m.tiles.join('\n')+'\n```',
       table(['编号','地点','格坐标',...chapters.map(a=>'第 '+a.n+' 幕'),'个人行动'],places.filter(s=>s.map===m).map(s=>
-        [s.code,jump(s.name,'site-'+s.id),xy(s),...chapters.map(a=>list(a.clues.filter(c=>c.at===s.id).map(c=>clue(c.id)))),
+        [s.code,jump(s.name,'site-'+s.id),xy(s),...chapters.map(a=>list([...a.clues,...a.rechecks||[]].filter(c=>c.at===s.id).map(c=>clue(c.id)))),
           list(actions.filter(t=>t.at===s.id).map(t=>role(t.owner)+' · '+personal(t)))])));
     for(const s of places.filter(p=>p.map===m)) {
       head(5,s.code+' · '+s.name+' '+xy(s)+' · '+s.id,'site-'+s.id);
@@ -210,6 +212,8 @@ export function chapterFile({book:b,pack,replay,relations,readings},ui) {
       '下表顺序是一条可验证的调查路线。无依赖的行动可以并行。标为关键的条目会影响讨论提示，不能据此推断每条都必须由同一人持有。',
       table(['编号','证据','调查格','性质','前置逻辑','关键'],a.clues.map(c=>[mono(c.id),clue(c.id),pos(c.at),kind(c),
         inputs(c),a.keys.includes(c.id)?'是':'否'])));
+    if (a.rechecks?.length) add(pair('补查旧记录',a.rechecks.map(r=>pos(r.at)+' → '+clue(r.id)).join('、')+
+      '。仍记在首发幕，只补本人的旧记录，不增加本幕召集数。'));
     const common=a.clues.filter(c=>!c.observation&&!c.unique);
     const call=[...(b.callCount?['本人可用的本幕非遗体主调查记录至少 '+b.callCount+' 条']:[]),
       ...(a.callNeeds||[]).map(k=>'本人可用 '+clue(k)),
@@ -254,6 +258,17 @@ export function chapterFile({book:b,pack,replay,relations,readings},ui) {
         if(c.id==='timer') add('灯样按东、南、西顺序显示日纹 6、花纹 2、月纹 9。图样按廊位排列，输入顺序按点灯记录推理。');
       }
       const layers=[];
+      if (ui.campusFinds[k]) layers.push('近景搜查蒙版 '+xy(ui.campusFinds[k])+
+        (c.unique?'，只有展开时可见，原件移走即隐藏':'，保留痕迹时也可见'));
+      if (ui.campusPanels[k]) {
+        const [left,top,right,bottom]=ui.campusPanels[k];
+        layers.push('展开层按直边裁切，左 '+left+'%，上 '+top+'%，右 '+right+'%，下 '+bottom+'%');
+      }
+      if (ui.campusOverlays[k]) layers.push('比对卡沿纸边单独裁切，按顺时针依次连接 '+
+        ui.campusOverlays[k].map(([x,y])=>x+'% / '+y+'%').join('、')+'，保留后面的分类卡和柜门');
+      if (c.id==='marriageContract') layers.push('取走纸张后，一号柜内只留下侧袋敞开的画具袋');
+      if (c.at==='cpStall'||c.at==='cpTank') layers.push('两处共用一扇门，分别显示地砖上的铝箔和水箱边的纸角');
+      if (c.privatePreview) layers.push('搜查时只有操作人看清细节，拿走原件后旁人看不到上面的数字');
       for(const [name,data] of [['展开时的物件',ui.loose[k]],['持续可见的物件',ui.attached[k]]]) {
         if (!data) continue;
         const [,x,y,w,angle,depth=1]=data;

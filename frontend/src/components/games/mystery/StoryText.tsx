@@ -4,6 +4,14 @@ import type { TableController } from '../types';
 import { DialogBox, Emblem } from '../shared/Primitives';
 
 // Public definitions only. Do not identify aliases or connect secret evidence.
+const campus = {
+  海城大学:'沿海老城区的大学。故事发生在已经封闭的老校区。',
+  中元节:'农历七月十五。赵越把试胆的日期定在这一天。',
+  张耀:'大三学生。本地地产商的儿子，平时常欺负同学。',
+  老陈:'当晚看守校门的门卫。', 老周:'校工，当晚留校值班。',
+  新教学楼:'在建的楼，工地四周有围栏，不能直接穿过。', 校长雕像:'校园中庭的石像，大家约好半夜在这里碰头。'
+};
+
 const inn = {
   凉城:'江湖客栈所在的城镇。商队往来频繁，城里有驿站，能替人往外捎信。',
   江湖客栈:'孟三春和张金银十年前合开的客栈。客堂两侧是东西厢，穿过廊道便到后庭。',
@@ -60,7 +68,7 @@ export function StoryText({table,children}:{table:TableController;children:strin
   const [word,pick] = useState('');
   const script = game.schema?.script;
   if (!script) return <>{children}</>;
-  const terms:Record<string,string> = {...(game.kind === 'inn' ? inn : rain)};
+  const terms:Record<string,string> = {...(game.kind === 'campus' ? campus : game.kind === 'inn' ? inn : rain)};
   for (const c of script.cast) terms[c.name] = c.job + '。' + c.bio;
   const names = Object.keys(terms).sort((a,b) => b.length - a.length);
   const fragments = children.split(new RegExp('('+names.join('|')+')','g'));

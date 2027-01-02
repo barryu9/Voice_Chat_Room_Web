@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import type { ComponentPropsWithoutRef } from 'react';
 import type { CaseMap, Point } from '../../../types/mystery';
 import { drawRoom } from './theaterPixels';
+import { drawCampus } from './campusPixels';
 import { drawInn } from './innPixels';
 import { details } from './pixelDetails';
 
@@ -17,6 +18,7 @@ export function MapFloor({ map, inn, ...props }: ComponentPropsWithoutRef<'canva
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     if (!canvas.current) return;
+    if (map.id.startsWith('campus')) return drawCampus(canvas.current,map);
     (inn ? drawInn : drawRoom)(canvas.current, map);
     details(canvas.current, map);
   }, [map, inn]);

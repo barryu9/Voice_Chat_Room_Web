@@ -88,12 +88,15 @@
   border:1px solid var(--rim); border-radius:6px; box-shadow:0 6px 17px #0007; background:var(--base);
 }
 .dr-chart[data-count="4"] .dr-mini { width:min(29cqw,70cqh); }
+.dr-chart[data-count="3"] .dr-mini { width:min(37cqw,52cqh); }
+.dr-chart[data-count="3"] .dr-mini b { max-width:100%; font-size:clamp(11px,2cqw,16px); white-space:normal; }
 .dr-chart[data-count="2"] .dr-mini { width:min(59cqh,90cqw); }
 .dr-chart .dr-mini b {
   display:flex; position:absolute; left:50%; bottom:0; transform:translate(-50%,24%);
   align-items:center; gap:5px; white-space:nowrap; padding:5px 11px; font-size:clamp(14px,3.1cqh,18px);
   background:var(--panel); color:var(--gold); border:1px solid var(--rim); border-radius:5px;
 }
+.gt-campus .dr-chart .dr-mini:first-of-type b { bottom:auto; top:0; transform:translate(-50%,-24%); }
 .dr-mini:is(:hover,:focus-visible) b { background:var(--gold); color:var(--ink); }
 .dr-blueprint { position:relative; width:min(97cqw,155cqh); border-radius:6px; }
 .dr-chart .dr-pin,.dr-site-list b {

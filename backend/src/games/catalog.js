@@ -37,6 +37,7 @@ const { createMystery } = require('./mystery');
 const games = [
   deduction(require('./moon')), deduction(require('./harbor')),
   createMystery(require('./mystery/rain')), createMystery(require('./mystery/inn')),
+  createMystery(require('./mystery/campus')),
 ];
 
 function getPack(id) {

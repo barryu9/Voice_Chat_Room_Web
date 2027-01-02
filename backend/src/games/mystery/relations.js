@@ -1,5 +1,6 @@
 // Directed impressions are read only by the narrator of each private booklet.
 module.exports = {
+  ...require('./campusNotes.json').relations,
   brother: {
     hostess:'弟弟的忌日，她总多备一只盅。可每次问起她的家乡，她又只管拨算盘。',
     fighter:'思娘那把刀比我的还快。她今夜紧跟着掌柜娘子，到底在护着谁？',

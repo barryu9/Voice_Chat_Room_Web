@@ -1,6 +1,7 @@
 // Editorial reading paths, kept separate from command/ending logic.
 // The section labels distinguish deductions from actual clues in the dossier.
 export const routes={
+  "campus": [["何时倒下",["campusWatch","bodySmile","bodyBack","wellStone"],["zhaoYue-power"],"停表、拖擦痕和井边石块对照，区分先倒地和后来移尸。","停表只能给时间锚点。不能仅凭有力气推石头就认定谁杀了人。"],["谁布置了怪谈",["sinkBlood","beethovenNote","forestTrack","pitDummy","guardLog"],["liChuan-power","haoNing-power"],"把手电、假人和脚印分别放回各自地点。核对有人敲窗后老陈的行动。","恶作剧和灭口要分开判断。"],["三条货号各是什么",["lockerList","hallucinogenDrop","chloroformCloth","wellPowder","waterBottle"],["wangMian-power"],"把残角同总单比，排除让人昏迷和致幻的两条。","货号不能指认具体买家。"],["谁能赶到井边",["campusMap","noteTorn","toiletLid","powderMatch","bodyPocket"],["zhaoYue-insight","haoNing-insight"],"有表时从停表时间往前推。没人出示表时，先问 23:22 谁在隔间门外，谁正赶去树林，再用封盖、说明书、李川和王勉受惊离开的时间，推算服药后的有效时段。最后核对谁能赶到井边。","亮粉有不止一个来源。伸手的时间不等于服药时间，缺表时不能单凭绕路时间洗清嫌疑，也推不出遇害的准确分钟。"],["谁有理由动手",["marriageContract","bodySmile","wellPowder"],["linXia-power"],"把退婚和威胁同井边接触分开查，最后互相校验。","人人都有隐情，动机本身不能定罪。"]],
   inn:[
     ['何时动手，何时发现', ['bells','lamps','threshold','timer','lime','shut'], [],
       '碎瓷对应第三次报滴，约 23:11。发现尸体时已是 23:20 的堂钟。进出脚印和门槛油滴能检验提灯者的叙述。',

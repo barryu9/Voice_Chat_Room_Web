@@ -164,7 +164,8 @@ function WalkMap({ table, map, motion, alive, track, marked }: Props & Tracking 
             data-busy={!!lock} data-checked={checked} data-quiet={quiet} data-task={privateTask} data-common={common} data-low={p.y >= map.tiles.length - 4}
             data-route={route?.target === p} data-power={!!ability} title={label} aria-label={label} disabled={!enabled} style={at(p, map)}
             onClick={() => go(p, true)}>
-            {quiet ? <Eye /> : checked ? <Check /> : ability ? <WandSparkles /> : privateTask ? <KeyRound /> : <Sparkles />}<span>{p.name}</span>
+            {quiet ? <Eye /> : checked ? <Check /> : ability ? <WandSparkles /> : privateTask ? <KeyRound /> : <Sparkles />}
+            <span>{game.kind==='campus' ? p.name.split(' · ').pop() : p.name}</span>
           </button>;
         })}
         {doors.map(door => <button key={door.to} className="dr-hot dr-door" data-route={route?.target === door} style={at(door, map)} disabled={!enabled}
@@ -249,7 +250,7 @@ function Inspector({ table, alive, track, marked }: Props & Tracking & { alive: 
         {!game.me.ghost && <h4><Sparkles />随身关键证物　{drama.collected}</h4>}
         <p>{game.me.ghost ? '点眼睛看场景插画，接入语音旁听同场景的玩家。' :
           drama.gathering ? drama.gathering + '，缓冲期间仍可搜证和递交。' :
-          game.kind === 'mystery' ? '本幕持有两条可用发现，其中至少一条关键证物，即可召集。个人记录不计入。' :
+          game.kind !== 'inn' ? '本幕持有两条可用发现，其中至少一条关键证物，即可召集。个人记录不计入。' :
           '原件先到先得。机关解开后，查齐本幕固定痕迹也能召集。'}</p>
         {drama.profile && <Itinerary profile={drama.profile} marked={marked} track={track} inactive={!alive} />}
       </>}

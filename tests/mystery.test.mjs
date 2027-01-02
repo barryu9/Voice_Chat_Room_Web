@@ -7,6 +7,7 @@ const { getPack } = backend('./src/games/catalog');
 const { routesFor } = backend('./src/games/tableAudio');
 const book = backend('./src/games/mystery/rain');
 const inn = backend('./src/games/mystery/inn');
+const campus = backend('./src/games/mystery/campus');
 const pack = getPack(book.id);
 const schema = pack.schema(book.max);
 
@@ -1200,8 +1201,8 @@ test('the inn links the family jewel to corroborating finds without publishing a
   assert.match(inn.truth.join(''),/夜明珠.*蔡家/);
 });
 
-test('both cases put a single victim on the grid, separate from doors and searches', () => {
-  for (const [script, room, name] of [[book,'hall','宋延'],[inn,'yard','孟三春']]) {
+test('each case puts a single victim on the grid, separate from doors and searches', () => {
+  for (const [script, room, name] of [[book,'hall','宋延'],[inn,'yard','孟三春'],[campus,'campusGround','张耀']]) {
     const maps = getPack(script.id).schema(script.max).script.maps.filter(m=>m.body);
     assert.equal(maps.length,1);
     const [m] = maps;
@@ -2257,4 +2258,201 @@ test('inn puzzles are solvable from each chapter alone and hints do not reveal h
   const defense=view(owner).me.drama.profile.question;
   assert.match(defense,/灶间旧公鞋.*思娘.*红生.*平票/);
   assert.ok(!JSON.stringify(view(n)).includes(defense));
+});
+
+function campusTable(interim=false) {
+  const t=setup(5,interim,campus);
+  t.start();
+  const me=n=>t.view(n).me.drama;
+  const take=(n,at,tool)=>{
+    const point=t.reveal(n,at);
+    t.act(n,'take',{...point,tool});
+    return point;
+  };
+  function find(n,at) {
+    t.act(n,'leaveSite',take(n,at));
+  }
+  function next(target=0) {
+    t.due('discuss');
+    if(interim) {
+      t.due('ballot');
+      t.vote(target);
+    }
+    t.due('scene');
+    t.due('explore');
+  }
+  return {...t,me,take,find,next};
+}
+
+test('campus witness accounts, watch and closing account agree without giving away a hidden watch',()=>{
+  const role=id=>campus.cast.find(p=>p.id===id);
+  const clue=id=>campus.acts.flatMap(a=>a.clues).find(c=>c.id===id);
+  const light=role('wangMian').powers.find(p=>p.id==='insight');
+  for (const text of [light.proof,light.reward,role('wangMian').story,role('zhaoYue').story])
+    assert.match(text,/23:24/);
+  const scene=role(campus.culprit);
+  const minute='23:34';
+  assert.doesNotMatch(JSON.stringify(campus),/未接来电|老陈回拨|拨给门卫室/);
+  const shared=campus.acts.flatMap(a=>a.clues).filter(k=>!k.unique);
+  assert.doesNotMatch(JSON.stringify(shared),/23:34/);
+  const assay=role('wangMian').powers.find(p=>p.id==='power');
+  assert.doesNotMatch(assay.reward,/绝不会让人脸上留下|致命粉末/);
+  assert.doesNotMatch(clue('powderMatch').text,/死亡微笑|本案虚构/);
+  assert.doesNotMatch(clue('powderMatch').thoughts.noteTorn,/半张|纸角|说明书/);
+  assert.doesNotMatch(clue('powderMatch').thoughts.toiletLid,/反光|封盖|铝箔/);
+  assert.doesNotMatch(role('haoNing').powers.find(p=>p.id==='insight').reward,/平底鞋|高跟鞋/);
+  for (const text of [clue('campusWatch').text,scene.story,scene.secret,
+    scene.timeline.find(([time])=>time.startsWith('23:33'))[1],campus.truth.join('\n')]) {
+    assert.ok(text.includes(minute));
+    assert.doesNotMatch(text,/23:35/);
+  }
+});
+
+test('campus keeps legible numbers private while a unique prop is being inspected',()=>{
+  const {me,reveal,act,next,identity,watch}=campusTable();
+  watch(-1);
+  const n=identity('linXia'), peer=identity('haoNing');
+  for(const round of [1,3]) {
+    if (round===3) { next(); next(); }
+    const spot=reveal(n,'cpGrass');
+    const shown=i=>me(i).scenery.some(v=>v.at==='cpGrass'&&v.round===round&&v.preview);
+    assert.ok(shown(n));
+    assert.ok(!shown(peer) && !shown(-1));
+    act(n,'take',spot);
+    assert.ok(!shown(n));
+    act(n,'leaveSite',spot);
+  }
+});
+
+test('campus has five private scripts, no public answers, and a silent spectator',()=>{
+  const pack=getPack('campus');
+  assert.equal(pack.defaults(5).interim,false);
+  assert.equal(pack.schema(5).presets.length,1);
+  assert.throws(()=>pack.defaults(4));
+  const {g,watch,me,view,find,identity}=campusTable();
+  watch(-1);
+  assert.equal(me(-1).profile,undefined);
+  assert.equal(g.seats.length,5);
+  const publicBook=JSON.stringify(pack.schema(5));
+  for(const role of campus.cast) {
+    const n=identity(role.id);
+    const file=me(n).profile;
+    assert.ok(file.story.split('\n').length>=8);
+    assert.equal(file.impressions.length,4);
+    assert.equal(file.tasks.length,2);
+    assert.equal(file.powers.length,2);
+    assert.ok(!publicBook.includes(role.secret));
+    for(const other of g.seats) if(other.no!==n) assert.ok(!JSON.stringify(view(other.no)).includes(role.secret));
+  }
+  const actor=identity('linXia');
+  find(actor,'cpGrass');
+  assert.ok(me(actor).evidence.some(e=>e.id==='campusWatch'));
+  for(const seat of [...g.seats,...g.ghosts]) if(seat.no!==actor)
+    assert.doesNotMatch(JSON.stringify(view(seat.no)),/23:34/);
+  for(const c of campus.acts.flatMap(a=>a.clues).filter(c=>c.puzzle)) {
+    assert.ok(!publicBook.includes(c.puzzle.answer));
+    assert.ok(!publicBook.includes(c.puzzle.explain));
+  }
+});
+
+test('campus missed observations can be recovered, without adding to current call count or duplicating facts',()=>{
+  const {act,me,next,reveal,take,find,identity,wait}=campusTable();
+  const n=identity('liChuan');
+  next();
+  let point=reveal(n,'cpLocker');
+  assert.match(me(n).detail.needs,/布告栏/);
+  assert.throws(()=>act(n,'take',point));
+  act(n,'leaveSite',point);
+  find(n,'cpBoard');
+  assert.equal(me(n).evidence.find(c=>c.id==='campusMap').round,1);
+  point=reveal(n,'cpLocker');
+  assert.match(me(n).detail.needs,/音乐室/);
+  assert.doesNotMatch(me(n).detail.needs,/423|黑市/);
+  act(n,'leaveSite',point);
+  find(n,'cpBeethoven');
+  function lock(at,id,answer,tool) {
+    const point=take(n,at,tool);
+    const solve=code=>act(n,'solve',{...point,clue:id,answer:code});
+    for(let i=1;i<=3;i++) {
+      solve('0'.repeat(answer.length));
+      const q=me(n).challenge;
+      assert.equal(q.mistakes,i);
+      assert.equal(!!q.hint,i>=2);
+      assert.ok(!q.hint?.includes(answer));
+      assert.equal(q.solution?.answer,i===3?answer:undefined);
+      wait(3050);
+    }
+    solve(answer);
+    assert.ok(me(n).evidence.some(c=>c.id===id));
+    return point;
+  }
+  act(n,'leaveSite',lock('cpLocker','lockerList','423'));
+  next();
+  assert.ok(me(n).locations.includes('cpStall'));
+  for(const [need,at] of [[/长椅/,'cpRecord'],[/隔间/,'cpStall'],[/水箱/,'cpTank'],[/门卫室/,'cpGuard']]) {
+    point=reveal(n,'cpDesk');
+    assert.match(me(n).detail.needs,need);
+    assert.doesNotMatch(me(n).detail.needs,/2110|死亡微笑|半张纸|纸角|有东西反光|铝箔/);
+    assert.equal(me(n).challenge,undefined);
+    act(n,'leaveSite',point);
+    find(n,at);
+  }
+  assert.equal(me(n).call,false);
+  assert.deepEqual(me(n).evidence.slice(-4).map(c=>c.round),[1,2,2,3]);
+  point=lock('cpDesk','powderMatch','2110','cottonSwab');
+  assert.ok(me(n).call);
+  act(n,'arrange',{...point,serial:me(n).receipt.serial,leaveOpen:false});
+  act(n,'leaveSite',point);
+  point=reveal(n,'cpDesk');
+  act(n,'confirmSite',{...point,tool:'cottonSwab'});
+  assert.equal(me(n).challenge.mistakes,0);
+  act(n,'solve',{...point,clue:'powderMatch',answer:'2110'});
+  assert.equal(me(n).evidence.filter(c=>c.id==='powderMatch').length,1);
+});
+
+test('campus accepts specialist handoff and leaves the shared supply available to multiple players',()=>{
+  const {act,me,next,find,take,identity,visit,reveal}=campusTable();
+  const specialist=identity('wangMian'), peer=identity('liChuan');
+  next(); next();
+  for(const n of [specialist,peer]) for(const at of ['cpRecord','cpStall','cpTank']) find(n,at);
+  find(peer,'cpKit');
+  const blocked=reveal(peer,'cpDesk');
+  assert.match(me(peer).detail.needs,/王勉/);
+  assert.match(me(peer).detail.needs,/门卫室/);
+  assert.throws(()=>act(peer,'take',{...blocked,tool:'testKit'}));
+  act(peer,'leaveSite',blocked);
+  visit(specialist,'cpDrawer');
+  act(peer,'offer',{target:specialist,clue:'testKit'});
+  assert.ok(!me(specialist).evidence.some(e=>e.id==='testKit'));
+  act(specialist,'exchange',{decision:'accept',token:me(specialist).offer.token});
+  assert.ok(!me(peer).evidence.some(e=>e.id==='testKit'));
+  for(const n of [specialist,peer]) find(n,'cpGuard');
+  const point=take(specialist,'cpDesk','testKit');
+  assert.deepEqual(me(specialist).challenge.materials,['bodySmile','toiletLid','noteTorn','testKit']);
+  act(specialist,'solve',{...point,clue:'powderMatch',answer:'2110'});
+  act(specialist,'leaveSite',point);
+  find(peer,'cpDesk');
+  assert.ok(me(peer).evidence.some(c=>c.id==='powderMatch'));
+});
+
+test('campus survives two civilian eliminations and rejects an old lock session after a tool transfer',()=>{
+  const {g,act,me,next,find,take,identity,visit,due,vote}=campusTable(true);
+  const n=identity('zhaoYue'), other=identity('linXia');
+  next(identity('wangMian'));
+  next(identity('haoNing'));
+  for(const at of ['cpRecord','cpStall','cpTank','cpKit','cpGuard']) find(n,at);
+  assert.match(me(n).evidence.find(c=>c.id==='testKit').text,/入门图解/);
+  visit(other,'cpKit');
+  const point=take(n,'cpDesk','testKit');
+  assert.ok(me(n).challenge);
+  act(n,'offer',{target:other,clue:'testKit'});
+  act(other,'exchange',{decision:'accept',token:me(other).offer.token});
+  assert.equal(me(n).challenge,undefined);
+  const solve=()=>act(n,'solve',{...point,clue:'powderMatch',answer:'2110'});
+  assert.throws(solve);
+  act(n,'take',{...point,tool:'cottonSwab'});
+  solve();
+  assert.equal(me(n).evidence.filter(c=>c.id==='powderMatch').length,1);
+  due('discuss');due('ballot');vote(other);
+  assert.equal(g.result.winner,'平民');
 });

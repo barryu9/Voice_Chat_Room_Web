@@ -8,21 +8,32 @@ import { camera, framing } from './Perspective';
 type XY = { x:number; y:number };
 type Box = { width:number; height:number };
 type Shot = Box & { left:number; top:number };
-const ratio = 1672/941;
 const clamp = (value:number, low:number, high:number) => Math.max(low,Math.min(high,value));
 const mid = (a:XY,b:XY) => ({x:(a.x+b.x)/2,y:(a.y+b.y)/2});
 const distance = (a:XY,b:XY) => Math.max(1,Math.hypot(a.x-b.x,a.y-b.y));
 
-function project(bounds:Box, width:number, left:number, top:number):Shot {
+function project(bounds:Box, ratio:number, width:number, left:number, top:number):Shot {
   const height = width/ratio;
   const offset = (size:number, span:number, value:number) =>
     size <= span ? (span-size)/2 : clamp(value,span-size,0);
   return { width,height,left:offset(width,bounds.width,left),top:offset(height,bounds.height,top) };
 }
 
+// Keep a single close-up inside its painted panel if all active targets
+// fit. A split interaction or a manual pan may still use the entire sheet.
+function panelCenter(center:number, span:number, cells:number) {
+  const size=100/cells;
+  if (span+1>=size) return center;
+  const edge=Math.floor(center/size)*size;
+  const pad=span/2+.5;
+  return clamp(center,edge+pad,edge+size-pad);
+}
+
 // Frame all currently available actions. A manual view lasts only for this
 // step and viewport, so a second object can never open off screen.
-export function useInspectionView(zoom:number, targets:Spot[], step:string, allowFull = false) {
+export function useInspectionView(zoom:number, targets:Spot[], step:string, allowFull = false, art = '') {
+  const panels=art.startsWith('campus');
+  const ratio=art==='campusUpper' || art==='campusGround' ? 1.5 : 1672/941;
   const surface = useRef<HTMLDivElement>(null);
   const [bounds,measure] = useState<Box>({width:0,height:0});
   const [manual,move] = useState<{key:string; shot:Shot}>();
@@ -30,7 +41,7 @@ export function useInspectionView(zoom:number, targets:Spot[], step:string, allo
   const origin = useRef<XY>();
   const moved = useRef(false);
   const {width,height} = bounds;
-  const key = [step,allowFull,width,height,...targets.map(t=>t[4])].join('/');
+  const key = [art,step,allowFull,width,height,...targets.map(t=>t[4])].join('/');
   useLayoutEffect(() => {
     const el = surface.current;
     if (!el) return;
@@ -48,10 +59,17 @@ export function useInspectionView(zoom:number, targets:Spot[], step:string, allo
   const fit = Math.min(width,height*ratio);
   const center = {x:width/2,y:height/2};
   function automatic() {
-    if (!targets.length) return project(bounds,fit,0,0);
+    if (!targets.length || !fit) return project(bounds,ratio,fit,0,0);
     const {x,y} = framing(targets);
     const span = Math.max(fit,Math.min(fit*2.28*zoom,width*79/x.size,height*ratio*79/y.size));
-    return project(bounds,span,center.x-span*x.center/100,center.y-span*y.center/(100*ratio));
+    const axis = (dim:typeof x, view:number, cells:number) => {
+      if (!panels) return dim.center;
+      const preferred=panelCenter(dim.center,view,cells);
+      const margin=(view-dim.size)/2;
+      return clamp(preferred,dim.center-margin,dim.center+margin);
+    };
+    const cx=axis(x,width*100/span,3), cy=axis(y,height*100*ratio/span,2);
+    return project(bounds,ratio,span,center.x-span*cx/100,center.y-span*cy/(100*ratio));
   }
   const initial = automatic();
   // A multi-object interaction may need a wider frame than a single clue.
@@ -65,11 +83,11 @@ export function useInspectionView(zoom:number, targets:Spot[], step:string, allo
     if (!old.width) return;
     const span = clamp(old.width*scale,minimum,fit*5);
     // Keep the same image pixel under the cursor or the midpoint of a pinch.
-    const next = project({width,height},span,to.x-(from.x-old.left)*span/old.width,to.y-(from.y-old.top)*span/old.width);
+    const next = project({width,height},ratio,span,to.x-(from.x-old.left)*span/old.width,to.y-(from.y-old.top)*span/old.width);
     if (next.width===old.width && next.left===old.left && next.top===old.top) return;
     current.current = next;
     move({key,shot:next});
-  },[fit,height,key,minimum,width]);
+  },[fit,height,key,minimum,width,ratio]);
   useLayoutEffect(() => {
     const el = surface.current;
     if (!el) return;

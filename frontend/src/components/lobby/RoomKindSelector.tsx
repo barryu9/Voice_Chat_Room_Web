@@ -17,7 +17,7 @@ export function RoomKindSelector({ kind, limit, onChange }: Props) {
         const game = gameCatalog[id];
         const max = Math.min(limit, game.max);
         return <option key={id} value={id} disabled={max < game.min}>
-          {(id === 'mystery' || id === 'inn') && '剧本杀 · '}{game.name} · {max < game.min ? '至少 ' + game.min + ' 人' :
+          {(id === 'mystery' || id === 'inn' || id === 'campus') && '剧本杀 · '}{game.name} · {max < game.min ? '至少 ' + game.min + ' 人' :
             max === game.min ? max + ' 人' : game.min + '–' + max + ' 人'}
         </option>;
       })}

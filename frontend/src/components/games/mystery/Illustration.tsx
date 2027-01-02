@@ -57,7 +57,7 @@ export function MicSwitch({ table }: { table: TableController }) {
 
 // The body has a separate close-up painting. Anchor its entrance to the doorway
 // or seats in the room, not to the hand or clothing in the close-up.
-const bodyAnchors: Record<string,[number,number]> = { mengBody:[74,31], songBody:[54,53] };
+const bodyAnchors: Record<string,[number,number]> = { cpBody:[81,43], mengBody:[74,31], songBody:[54,53] };
 
 function PanoramaSpots({ table, room, inspect, select }: {
   table:TableController; room:string; inspect:boolean; select:(at:string)=>void;
@@ -112,7 +112,7 @@ export function SceneView({ table, room, title, close, focus, fromPanorama }: Pr
   const shot = focus && sceneSite(focus,game.round);
   const changed = game.me.drama?.scenery?.some(e => !e.secondary && e.at === focus && e.round === game.round);
   const modal = useModalDialog(close);
-  const view = useInspectionView(1.2,shot ? [changed ? shot.end : shot.start] : [],focus ?? 'panorama',true);
+  const view = useInspectionView(art.startsWith('campus') ? 1.38 : 1.2,shot ? [changed ? shot.end : shot.start] : [],focus ?? 'panorama',true,art);
   const back = fromPanorama ? '全景' : '地图';
   return createPortal(<div ref={modal} className="dr-closeup dr-spectate" data-panorama={panorama} tabIndex={-1} role="dialog"
     aria-label={title + (panorama ? '插画全景' : '旁观插画')} aria-modal="true" style={{ backgroundImage:'url("' + plate(art) + '")' }}>
@@ -125,7 +125,7 @@ export function SceneView({ table, room, title, close, focus, fromPanorama }: Pr
         {!game.me.drama?.gathering && <Timer until={game.until} />}
       </div>
     </header>
-    <div className="dr-viewport"><div className="dr-frame" ref={view.surface} {...view.handlers}>
+    <div className="dr-viewport"><div className="dr-frame" data-plate={art} ref={view.surface} {...view.handlers}>
       <div className="dr-camera" data-adjusted={view.adjusted} style={view.style}>
         <Painting art={art} room={room} table={table} />
         {panorama && <PanoramaSpots table={table} room={room} inspect={inspect} select={select} />}
@@ -191,7 +191,7 @@ export function Illustration({ table, room, title, close: leave }: Omit<Props,'c
   const active = stop ? reviewSpot : open && !awaiting && hasPrivate ? extra : primary;
   const panoramic = drama.panoramas?.includes(room);
   const shot = useInspectionView(eye.zoom,open && awaiting && hasPrivate ? [primary,extra] : [active],
-    at + '-' + (open ? stop ? 'review' : 'inspect' : 'start'), panoramic);
+    at + '-' + (open ? stop ? 'review' : 'inspect' : 'start'), panoramic, art);
   const { surface, style:frame } = shot;
   const taskName = power?.name || task?.label || '';
   const insight = !pending && !found && personal ? (power?.text ?? task?.hint ?? taskName) : site.follow;
@@ -291,7 +291,7 @@ export function Illustration({ table, room, title, close: leave }: Omit<Props,'c
       </div>
     </header>
     <div className="dr-viewport">
-      <div className="dr-frame" ref={surface} data-lens={lens && !table.mobile} {...shot.handlers}
+      <div className="dr-frame" data-plate={art} ref={surface} data-lens={lens && !table.mobile} {...shot.handlers}
         onPointerMove={follow} onPointerDown={e => {
           shot.handlers.onPointerDown(e);
           if (lens) aim(e.clientX,e.clientY);

@@ -1,14 +1,80 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
+import catalog from '../backend/src/games/catalog.js';
 import innMaps from '../backend/src/games/mystery/innMaps.js';
 import { checkCutout } from '../frontend/tools/mystery-cutouts.mjs';
-import { sceneSequence } from '../tools/mystery-audit/gallery.mjs';
-import { presentation } from '../tools/mystery-audit/read.mjs';
+import { sceneReview, sceneSequence } from '../tools/mystery-audit/gallery.mjs';
+import { auditBooks, presentation } from '../tools/mystery-audit/read.mjs';
+import { rehearse } from '../tools/mystery-audit/replay.mjs';
 import { checkBounds, verifyFiles } from '../tools/mystery-audit/verify.mjs';
+
+test('the audit cannot silently omit a registered script or use an older edition', () => {
+  const [first,...rest]=auditBooks();
+  assert.throws(()=>auditBooks(rest),/审计稿与房间目录不一致/);
+  assert.throws(()=>auditBooks([{...first,edition:'outdated'},...rest]),/outdated/);
+});
+
+test('a separate civilian rechecks all empty sites and calls each discussion without receiving originals', () => {
+  for (const book of auditBooks()) {
+    const {reports,frames}=rehearse(book,catalog.getPack(book.id));
+    const checks=reports.filter(r=>r.route==='withheld');
+    const variants=book.votes.length?[true,false]:[false];
+    assert.equal(checks.length,(book.max-book.min+1)*variants.length);
+    for (let size=book.min;size<=book.max;size++) for (const interim of variants) {
+      const report=checks.find(r=>r.size===size && r.interim===interim);
+      assert.ok(report,book.id+' '+size+' '+interim);
+      assert.equal(report.fallback,0);
+      assert.equal(report.title,book.endings.escaped[0]);
+      assert.equal(report.trace.length,book.acts.length);
+      book.acts.forEach(({clues},i)=>{
+        const trace=report.trace[i];
+        assert.notEqual(trace.caller,book.culprit);
+        assert.ok(book.cast.slice(0,size).some(c=>c.id===trace.caller));
+        assert.equal(trace.empty,clues.filter(c=>c.unique).length);
+        assert.equal(trace.shared,clues.filter(c=>!c.unique).length);
+        assert.equal(trace.panoramas,book.maps.length);
+      });
+    }
+    // The gallery must still come from the full route, including private actions.
+    for (const p of book.cast) for (const a of [...p.tasks,...p.powers]) assert.ok(frames[p.id+'-'+a.id]);
+  }
+});
+
+test('human review covers every scene, clue and private action and starts unverified', () => {
+  const cases=auditBooks().map(book=>({book}));
+  const art={books:{}};
+  for (const {book:b} of cases) {
+    const rooms={};
+    for (const m of b.maps) rooms[m.id]={rounds:b.acts.map((_,i)=>b.id+'-'+m.id+'-'+i+'.jpg')};
+    art.books[b.id]={rooms};
+  }
+  const sheet=sceneReview(cases,art);
+  assert.doesNotMatch(sheet,/undefined|\| 通过 \|/);
+  for (const {book:b} of cases) {
+    for (const {rounds} of Object.values(art.books[b.id].rooms)) for (const path of rounds) {
+      const rows=sheet.split('\n').filter(row=>row.includes('('+path+')'));
+      assert.equal(rows.length,1);
+      assert.equal(rows[0].split('未测').length-1,4);
+    }
+    for (const act of b.acts) for (const c of act.clues) assert.ok(sheet.includes('#'+b.id+'-clue-'+c.id+')'));
+    for (const p of b.cast) for (const a of [...p.tasks,...p.powers]) {
+      assert.ok(sheet.includes('#'+b.id+'-action-'+p.id+'-'+a.id+')'));
+    }
+  }
+});
+
+test('the standalone first play sheet contains no audit links, named suspects or puzzle answers', () => {
+  const sheet=readFileSync(new URL('../tools/mystery-audit/playtest.md',import.meta.url),'utf8');
+  assert.doesNotMatch(sheet,/\]\(|https?:\/\/|href\s*=/i);
+  for (const b of auditBooks()) {
+    for (const role of b.cast) assert.ok(!sheet.includes(role.name));
+    for (const act of b.acts) for (const c of act.clues) if (c.puzzle) assert.ok(!sheet.includes(c.puzzle.answer));
+  }
+});
 
 test('dossier checks private clicks, normal masks and both clearances, including exact edges', () => {
   const page = [
@@ -23,13 +89,42 @@ test('dossier checks private clicks, normal masks and both clearances, including
     '**独立图层**　长竿净空区域 (12, 25, 6, 25) 和 (17, 52, 7, 32)。',
     '**画面变化**　局部范围 (48, 74, 10, 8)。',
   ].join('\n');
-  assert.deepEqual(checkBounds(page,'test'),{rectangles:3,ellipses:4});
+  assert.deepEqual(checkBounds(page,'test'),{rectangles:3,ellipses:4,panels:0,overlays:0});
+  const layers=page+'\n**独立图层**　展开层按直边裁切，左 68%，上 0%，右 100%，下 25%。按顺时针依次连接 81% / 15%、89% / 14%、90% / 23%。';
+  assert.deepEqual(checkBounds(layers,'test'),{rectangles:3,ellipses:4,panels:1,overlays:1});
+  assert.throws(()=>checkBounds(layers.replace('右 100%','右 101%'),'test'),/越界/);
+  assert.throws(()=>checkBounds(layers.replace('81% / 15%','-1% / 15%'),'test'),/越界/);
   for (const [valid,broken] of [
     ['12, 25, 6, 25','12, 25, 6, 28'], ['17, 52, 7, 32','17, 52, 18, 32'],
     ['10, 90, 10, 10','10, 90, 10, 11'], ['48, 74, 10, 8','48, 74, 53, 8'],
     ['5, 5, 10, 10','4, 5, 10, 10'], ['95, 95, 10, 10','95, 95, 10, 11'],
     ['92, 76, 10, 13','95.1, 76, 10, 13'],
   ]) assert.throws(()=>checkBounds(page.replace(valid,broken),'test'),/越界/,broken);
+});
+
+test('campus keeps room geometry and personal actions distinct through rechecks', () => {
+  const {sites,roleSpots}=presentation();
+  const book=auditBooks().find(b=>b.id==='campus');
+  for(const [i,act] of book.acts.entries()) {
+    for(const {at} of [...act.clues,...act.rechecks]) {
+      const site=sites[at+':'+(i+1)];
+      for(const role of book.cast) {
+        const personal=roleSpots[role.id+':'+at];
+        if(!personal) continue;
+        const [u,v,r,s]=personal;
+        for(const [x,y,w,h] of [site.start,site.end]) {
+          assert.ok(Math.abs(x-u)>=(w+r)/2 || Math.abs(y-v)>=(h+s)/2,role.id+' '+at+' '+(i+1));
+        }
+      }
+    }
+  }
+  const path=roleSpots['haoNing:cpPath'];
+  assert.ok(path[0]>=21 && path[1]>=31,'查痕应落在小径，不能指向树洞');
+  for(const [at,tile] of [['cpStall','C'],['cpTank','U'],['cpWindow','V'],['cpBin','R'],['cpWell','O']]) {
+    const map=book.maps.find(m=>m.places.some(p=>p.id===at));
+    const {x,y}=map.places.find(p=>p.id===at);
+    assert.ok([[0,1],[1,0],[0,-1],[-1,0]].some(([dx,dy])=>map.tiles[y+dy]?.[x+dx]===tile),at);
+  }
 });
 
 test('transparent margins do not hide a baked-in inventory background', () => {

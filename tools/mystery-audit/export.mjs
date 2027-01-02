@@ -3,12 +3,10 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import catalog from '../../backend/src/games/catalog.js';
-import inn from '../../backend/src/games/mystery/inn.js';
-import rain from '../../backend/src/games/mystery/rain.js';
 import relations from '../../backend/src/games/mystery/relations.js';
 import readings from '../../backend/src/games/mystery/revisits.js';
 
-import { presentation } from './read.mjs';
+import { auditBooks, presentation } from './read.mjs';
 import { rehearse } from './replay.mjs';
 import { chapterFile, anchor, table, link } from './book.mjs';
 import { auditText, digest, verification } from './verify.mjs';
@@ -23,7 +21,7 @@ function include(name,...parts) {
   assert.ok(!Object.hasOwn(docs,name));
   docs[name]=parts.join('\n\n').trim()+'\n';
 }
-const cases=[inn,rain].map(book=>{
+const cases=auditBooks().map(book=>{
   const pack=catalog.getPack(book.id);
   const replay=rehearse(book,pack);
   const current={book,pack,replay,relations,readings};
@@ -45,12 +43,16 @@ function volume(name,title,items){
 include('standard.md',source('standard.md'));
 include('example.md',source('example.md'));
 include('review.md',source('review.md'));
+include('lessons.md',source('lessons.md'));
+include('playtest.md',source('playtest.md'));
 include('template.md',source('template.md'));
-include('rules.md','# 两部剧本的共用规则',rules);
+include('rules.md','# 剧本杀共用规则',rules);
 include('revision.md',source('revision.md'));
-include('checks.md','# 剧本杀审计 · 生成核对报告',warning,checks(cases));
+include('checks.md','# 剧本杀审计 · 生成核对报告',warning,
+  paths+' 条重演全部通过。坐标越界 0 处。校园同一调查点的主调查、补查与本人专属点击区重叠 0 处。',
+  checks(cases));
 for(const c of cases) volume(c.book.id+'.md','《'+c.book.title+'》剧本与玩法审计稿',[c]);
-volume('full.md','剧本杀全本 · 江湖客栈与雨夜末场',cases);
+volume('full.md','剧本杀全本 · '+cases.map(c=>c.book.title).join('、'),cases);
 await publish(async dest=>{
   const art=await renderArt(cases,dest);
   Object.assign(docs,gallery(cases,ui,art,source('gallery.css')));
@@ -59,14 +61,16 @@ await publish(async dest=>{
     sum(b=>Object.keys(b.rooms).length)+' 张场景地图、'+sum(b=>Object.keys(b.frames).length)+' 项现场与背包对照、'+
     sum(b=>b.stages.reduce((n,s)=>n+s.pictures.length,0))+' 张演出画面（含人数变体），另有机关图示、幽灵和 '+art.symbols.length+' 个界面图标。';
   include('README.md','# 剧本杀 · 创作与审计资料',warning,
-    '**请完整解压后打开 [art.html](art.html) 看图，或先看 [full.md](full.md) 读剧本。** 全包可离线使用。两本分册与合订本均保留原来的文字说明、规则与回放结果。只交创作初稿时可以完全不附素材，制作稿须说明怎样生成和验收。',
+    '**请完整解压后打开 [art.html](art.html) 看图，或先看 [full.md](full.md) 读剧本。** 全包可离线使用。各分册与合订本均保留原来的文字说明、规则与回放结果。只交创作初稿时可以完全不附素材，制作稿须说明怎样生成和验收。',
     counts,
     table(['要做的事','从这里读'],[
       ['写一个新故事','[创作与交付标准 v1.1](standard.md)　[纯文字示例](example.md)　[含素材制作说明的空白模板](template.md)'],
       ['核对画面','[离线画册](art.html)　[文字索引](art.md)　[机器可读清单](art.json)'],
+      ['分开记下人工检查与玩家反馈','[审稿人逐幕记录](scene-review.md)　[单独发给玩家的空白试玩单](playtest.md)'],
       ['交稿前自查或反馈问题','[自查与第三方审计表](review.md)'],
-      ['审查某一本','[江湖客栈 · 4 人](inn.md)　[雨夜末场 · 4 至 6 人](mystery.md)'],
-      ['离线阅读全部玩法','[两本合订本](full.md)'],
+      ['新写或改编前回顾旧案','[两部剧本的创作复盘](lessons.md)'],
+      ['审查某一本',cases.map(({book:b})=>link(b.title+' · '+b.min+(b.min===b.max?'':' 至 '+b.max)+' 人',b.id+'.md')).join('　')],
+      ['离线阅读全部玩法','[剧本合订本](full.md)'],
       ['核对这轮审计怎么改的','[审计修改记录](revision.md)'],
       ['单查规则或测试','[共用规则](rules.md)　[核对报告](checks.md)'],
     ]),

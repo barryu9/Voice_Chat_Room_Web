@@ -1,6 +1,7 @@
 // These are private, post-investigation observations. Empty sites must not
 // identify the finder, the object that vanished, or the hidden solution.
 const memories = {
+  ...require('./campusNotes.json').memories,
   service:'皮带上留下一个方方的锈印，正好对着检修钥匙的方轴。',
   pin:'细绸上的勾丝一分为二，贴上簪尾便能合起来。',
   track: '我把那一小段又放了一遍。白色接头一过，海浪里就浮出同一句呼喊，分秒不差。',
@@ -55,6 +56,7 @@ const memories = {
 };
 
 const absent = {
+  ...require('./campusNotes.json').absent,
   service:'搭扣已经松开了，底座旁那根皮带空荡荡的。',
   pin:'捋平绸带，勾出的两根细丝又弹了起来，指尖什么也没碰着。',
   watch:'桌面上留着一道浅浅的带印，靠近灯光才看清。沿着印子摸了一圈，指尖只沾了点灰。',
@@ -85,6 +87,7 @@ const absent = {
 };
 
 const privateVisits = {
+  ...require('./campusNotes.json').privateVisits,
   'projection-cover':'叠回工单的折角，派工人的签字正好露在外面。',
   'projection-power':'我拨过两格片齿，压轮的那条细线还是一样直。',
   'projection-insight':'我又核了一遍，废片和机里那卷的编号一样，连灯塔那段重复的镜头都一样。',

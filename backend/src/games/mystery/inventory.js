@@ -159,7 +159,7 @@ function inventory(book, clue, roleOf) {
   function investigate(g,s,c,acquire) {
     if (acquire) {
       if (c.consumes) consume(g,s,c.consumes);
-      g.data.evidence.push({ round:g.round, id:c.id, by:s.no, owner:s.no });
+      g.data.evidence.push({ round:c.sourceRound ?? g.round, id:c.id, by:s.no, owner:s.no });
       notify(s,c.id);
     }
     if (!s.surveyed.includes(c.id)) s.surveyed.push(c.id);

@@ -1,0 +1,46 @@
+/* Four consecutive views share a sheet. Inset the framing just inside each edge. */
+.gt.gt-campus {
+  --cp-night:url('../assets/campus-stage.webp');
+  --gold:#ffdb96;
+  --rim:#45636d;
+}
+.gt.gt-mystery.gt-campus .gt-scene {
+  background:linear-gradient(100deg,#051324f5,#07132665 76%),var(--cp-night) 0 0/202% 202%;
+}
+.gt.gt-campus .dr-screen {
+  --cp-shot:0 0;
+  background:linear-gradient(#071323c4,transparent 38%,#06122661 57%,#061324),var(--cp-night) var(--cp-shot)/202% 202%;
+}
+.gt.gt-campus .dr-screen[data-shot="bust"] { --cp-shot:100% 0; }
+.gt.gt-campus .dr-screen[data-shot="hall"] { --cp-shot:100% 100%; }
+.gt.gt-campus .dr-screen[data-shot="well"] { --cp-shot:0 100%; }
+.gt.gt-mystery.gt-campus .gt-emblem {
+  background-image:url('../assets/campus-cast.webp'); background-repeat:no-repeat; image-rendering:auto;
+}
+.gt.gt-campus .dr-actors .gt-emblem {
+  background-size:500% 100% !important; aspect-ratio:0.52; border:none; box-shadow:none;
+}
+.gt-campus .dr-actors > span { width:min(19cqw,25cqh); }
+.gt-campus .dr-marquee h2 { font-size:clamp(24px,4.4cqw,76px); }
+/* Keep the late-night tint subtle on the three moonlit investigation plates. */
+.gt-campus .dr-paint[data-act="3"]:not([data-study])::after {
+  background:linear-gradient(186deg,#e9906622,#fcd79308 46%,transparent);
+}
+.gt-campus .dr-map .dr-hot > span { pointer-events:none; }
+.gt-campus .dr-map .dr-hot:is(:hover,:focus-visible) { z-index:5; }
+.gt-campus .dr-map .dr-door:has(.lucide-arrow-up) span { top:106%; bottom:auto; }
+.gt-campus .dr-map .dr-door:has(.lucide-arrow-left) span { left:50%; }
+.gt-campus .dr-map .dr-door:has(.lucide-arrow-right) span { right:50%; }
+.gt-campus .dr-map .dr-hot:is([data-at="cpKit"],[data-at="cpDesk"],[data-at="cpDrawer"],[data-at="cpRecord"],[data-low="true"]) span {
+  top:auto; bottom:107%;
+}
+.gt-campus .dr-map .dr-hot:is([data-at="cpKit"],[data-at="cpDesk"],[data-at="cpDrawer"]) span {
+  width:max-content; white-space:nowrap;
+}
+.gt-campus[data-mobile="false"] .dr-frame:is([data-plate="campusGround"],[data-plate="campusUpper"]) {
+  width:min(100cqw,150cqh); aspect-ratio:3/2;
+}
+.dr-sigil.cp-icon { background-color:#1a303f; }
+@container game (max-height:540px) {
+  .gt-campus .dr-actors > span { width:min(18cqw,22cqh); }
+}

@@ -37,10 +37,11 @@ test('isolated MongoDB, Socket.IO and real mediasoup worker', async t => {
   const { getRoom } = backend('./src/mediasoup/roomManager');
   const { getConnection } = backend('./src/socket/handlers/connection');
   const Channel = backend('./src/models/Channel');
+  const gameKinds = backend('./src/games/catalog').games.map(pack => pack.id);
   const { getConfig, setConfig } = backend('./src/services/configService');
 
   async function client() {
-    const socket = io(fixture.origin, { auth:{gameKinds:['moon','harbor','mystery','inn']}, transports: ['websocket'], reconnection: false, forceNew: true });
+    const socket = io(fixture.origin, { auth:{gameKinds}, transports: ['websocket'], reconnection: false, forceNew: true });
     clients.push(socket);
     await once(socket, 'connect');
     return socket;
@@ -78,7 +79,8 @@ test('isolated MongoDB, Socket.IO and real mediasoup worker', async t => {
     assert.ok(!Object.keys(config.config).some(key => key.includes('private:')));
     const diagnostics = await send(admin, 'admin:diagnostics-get', {}, 'admin:diagnostics');
     assert.deepEqual(memberLogin.rooms.filter(r => !r.gameKind).map(r => r.roomId), ['lobby', 'music', 'gaming']);
-    assert.deepEqual(memberLogin.rooms.filter(r => r.gameKind).map(r => r.gameKind), ['moon', 'harbor', 'mystery', 'inn']);
+    assert.deepEqual(memberLogin.rooms.filter(r => r.gameKind).map(r => r.gameKind), gameKinds);
+    assert.ok(memberLogin.rooms.some(r => r.roomId==='table-campus' && r.gameKind==='campus'));
     assert.equal(diagnostics.totals.rooms, memberLogin.rooms.length);
     assert.ok(Number.isFinite(diagnostics.workerResponseMs));
     assert.deepEqual(diagnostics.protocols, { udp: 0, tcp: 0, pending: 0 });

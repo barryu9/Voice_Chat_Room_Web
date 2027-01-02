@@ -49,6 +49,7 @@ function play(book, pack, size, route, interim) {
   const seat = id=>seats.findIndex(p=>p.id===id)+1;
   const trace = [], frames = {}, records = {}, votes = [];
   const full = route === 'perfect';
+  const withheld = route === 'withheld';
   const timeout = ()=>{ assert.ok(g.until>now,g.phase); engine.tick(g,now=g.until,context); };
   function through(phase) {
     let count=0;
@@ -91,11 +92,46 @@ function play(book, pack, size, route, interim) {
     records[key] = {revisit:result.detail.revisit, title:item.title, text:item.text};
     act(i,'leaveSite',stage.target);
   }
+  // A second player walks the same sites without anyone showing or handing
+  // over an original. Only the first pass contributes art frames.
+  function revisit(chapter) {
+    const reader = seats.find(p=>p.id!==book.culprit && chapter.clues.every(c=>frames[c.id].role!==p.id));
+    const label = book.title+' '+size+' 人第 '+g.round+' 幕';
+    assert.ok(reader,label+' 藏证回放需要安排一位未参与本幕首查的平民');
+    const i = seat(reader.id);
+    let empty = 0;
+    for (const c of chapter.clues) {
+      const {target} = approach(i,c.at);
+      const before = me(i);
+      const where = label+' '+reader.name+' 复查 '+c.id;
+      assert.ok(before.locations.includes(c.at),where+' 尚未亲自确认');
+      assert.equal(before.detail.action,c.unique?'confirmSite':'take',where);
+      assert.ok(!before.detail.needs && !before.detail.lock && !before.detail.tool,where);
+      act(i,before.detail.action,target);
+      const after = me(i);
+      assert.ok(after.confirmed.includes(c.at) && !after.challenge,where);
+      if (c.unique) {
+        assert.ok(before.detail.spent && before.detail.revisit,where+' 缺少空位描述');
+        assert.deepEqual(after.evidence,before.evidence,where+' 空位重复发物');
+        assert.equal(after.detail.review,undefined,where);
+        for (const view of [before,after]) {
+          assert.ok(!view.evidence.some(e=>e.id===c.id),where+' 收到了原件');
+          assert.ok(!JSON.stringify(view).includes(c.text),where+' 泄露了原件正文');
+        }
+        empty++;
+      } else {
+        assert.ok(after.evidence.some(e=>e.id===c.id),where+' 缺少个人记录');
+      }
+      act(i,'leaveSite',target);
+    }
+    assert.ok(me(i).call,label+' 复查者不能在没有原件时召集讨论');
+    return {caller:reader.id,empty,shared:chapter.clues.length-empty};
+  }
   for (const chapter of book.acts) {
     assert.equal(g.phase,'scene'); through('scene');
     assert.equal(g.phase,'explore');
-    if (full) {
-      if (g.round===1) seats.forEach((p,idx)=>{
+    if (full || withheld) {
+      if (full && g.round===1) seats.forEach((p,idx)=>{
         for (const a of [...p.tasks,...p.powers]) {
           const stage = approach(idx+1,a.at,!a.previewOpen);
           act(idx+1,a.name?'power':'personal',stage.target);
@@ -104,8 +140,8 @@ function play(book, pack, size, route, interim) {
       });
       for (const c of chapter.clues) {
         // Keep a newly made tool with the player who just used the material.
-        const tool = [].concat(c.needs || []).map(id=>chapter.clues.find(t=>t.id===id)).find(t=>t.item);
-        const i = seat(c.forRole || tool?.forRole || frames[tool?.id]?.role) || 1;
+        const tool = [].concat(c.needs || []).map(id=>chapter.clues.find(t=>t.id===id)).find(t=>t?.item);
+        const i = seat(c.forRole || tool?.forRole || frames[tool?.id]?.role) || (withheld ? seat(book.culprit) : 1);
         const stage = approach(i,c.at);
         const detail = me(i).detail;
         assert.equal(detail.needs,undefined,c.id);
@@ -113,15 +149,22 @@ function play(book, pack, size, route, interim) {
         if (c.puzzle) act(i,'solve',{...stage.target,clue:c.id,answer:c.puzzle.answer});
         record(c.id,i,stage);
       }
-      const caller = g.seats.find(s=>me(s.no).call);
-      if (caller) act(caller.no,'summon');
-      trace.push({round:g.round,caller:caller?.role.skill || null});
+      const check = withheld ? revisit(chapter) : {caller:g.seats.find(s=>me(s.no).call)?.role.skill || null};
+      if (check.caller) act(seat(check.caller),'summon');
+      trace.push({round:g.round,...check});
     }
     through('explore');
     assert.equal(g.phase,'gather'); timeout();
     assert.equal(g.phase,'discuss');
     const fallback = me(1).reports.some(r=>r.round===g.round);
-    assert.equal(fallback,!full);
+    assert.equal(fallback,!full && !withheld);
+    if (withheld) {
+      const check = trace.at(-1);
+      const discussion = me(seat(check.caller));
+      assert.deepEqual(discussion.shown,[]);
+      assert.deepEqual(discussion.panoramas,book.maps.map(m=>m.id));
+      check.panoramas = discussion.panoramas.length;
+    }
     through('discuss');
     if (g.phase==='ballot') {
       const target = route==='caught' ? seat(book.culprit) : 0;
@@ -133,7 +176,7 @@ function play(book, pack, size, route, interim) {
   }
   assert.equal(g.phase,'end');
   const resolution = me(1).resolution;
-  assert.equal(resolution.title,book.endings[route][0]);
+  assert.equal(resolution.title,book.endings[withheld?'escaped':route][0]);
   assert.equal(g.result.winner,route==='caught'?'平民':'凶手');
   return {frames,records,report:{size,route,interim,votes,trace,winner:g.result.winner,
     title:resolution.title,round:g.round,actions:Object.keys(frames).length, fallback:me(1).reports.length}};
@@ -145,7 +188,7 @@ export function rehearse(book,pack) {
   let samples;
   for (let size=book.min; size<=book.max; size++) {
     for (const interim of book.votes.length?[true,false]:[false]) {
-      for (const route of ['caught','escaped','perfect']) {
+      for (const route of ['caught','escaped','perfect','withheld']) {
         const result = play(book,pack,size,route,interim);
         reports.push(result.report);
         if (size===book.max && route==='perfect') samples ??= result;
